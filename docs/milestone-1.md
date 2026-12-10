@@ -132,7 +132,7 @@ task = orbis.load_task("examples/hello-file/task.yaml")
 agent = orbis.load_genome("examples/hello-file/agent.yaml")
 result = orbis.Harness.from_default_config().run(task, agent)
 
-print(result.status)        # "succeeded", "failed", "timed_out", ...
+print(result.status)  # "succeeded", "failed", "timed_out", ...
 print(result.run_id)
 for event in result.events():
     print(event.type, event.payload)

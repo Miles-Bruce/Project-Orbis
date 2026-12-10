@@ -1,0 +1,68 @@
+"""Model price table and cost estimation.
+
+Prices are list prices in US dollars per million tokens. They go out of date: every run records the
+prices it used, and operators can override or extend the table in their harness policy.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Iterable, Mapping
+from dataclasses import dataclass
+
+PRICES_AS_OF = "2026-11-03"
+
+# key: "provider/model" -> (input $/MTok, output $/MTok)
+DEFAULT_PRICES: dict[str, tuple[float, float]] = {
+    "anthropic/claude-fable-5-2": (8.00, 40.00),
+    "anthropic/claude-opus-5-5": (4.00, 20.00),
+    "anthropic/claude-opus-5": (5.00, 25.00),
+    "anthropic/claude-opus-4-8": (5.00, 25.00),
+    "anthropic/claude-sonnet-5-5": (2.00, 10.00),
+    "anthropic/claude-haiku-5-5": (0.10, 0.50),
+    # The scripted adapter is offline and free.
+    "scripted/scripted": (0.0, 0.0),
+}
+
+
+@dataclass(frozen=True)
+class ModelUsage:
+    """Token usage attributed to one model (one response can involve several, e.g. a fallback)."""
+
+    model: str
+    input_tokens: int
+    output_tokens: int
+
+
+@dataclass(frozen=True)
+class CostEstimate:
+    usd: float
+    conservative: bool  # True if an unknown model was priced at the provider's highest known rate
+
+
+def price_key(provider: str, model: str) -> str:
+    return f"{provider}/{model}"
+
+
+def estimate_cost(
+    prices: Mapping[str, tuple[float, float]],
+    provider: str,
+    usage: Iterable[ModelUsage],
+) -> CostEstimate:
+    """Estimate cost in USD. Never under-estimates silently: unknown models get the highest known rate
+    for the same provider and the estimate is flagged as conservative. If the provider has no known
+    prices at all, raises KeyError (the caller decides how to fail closed)."""
+    total = 0.0
+    conservative = False
+    for item in usage:
+        key = price_key(provider, item.model)
+        if key in prices:
+            rate_in, rate_out = prices[key]
+        else:
+            same_provider = [v for k, v in prices.items() if k.startswith(provider + "/")]
+            if not same_provider:
+                raise KeyError(key)
+            rate_in = max(v[0] for v in same_provider)
+            rate_out = max(v[1] for v in same_provider)
+            conservative = True
+        total += item.input_tokens * rate_in / 1_000_000 + item.output_tokens * rate_out / 1_000_000
+    return CostEstimate(usd=total, conservative=conservative)

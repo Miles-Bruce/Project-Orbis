@@ -1,0 +1,23 @@
+# An ORBIS Agent Genome: a portable, versioned definition of an agent.
+orbis_genome: "1"
+name: file-writer
+version: 0.1.0
+purpose: >
+  Writes small text files that satisfy a task's requirements exactly.
+instructions: >
+  Plan briefly, then use the file tools. When the deliverables are written, reply with a one-sentence
+  summary and no tool calls.
+model:
+  provider: anthropic
+  model: claude-opus-5-5
+  max_output_tokens: 16000
+  options:
+    effort: medium
+tools: [read_file, write_file]
+memory_scope: none
+autonomy: supervised
+limits:
+  max_steps: 8
+  max_cost_usd: 0.25
+evaluation:
+  min_verifiers: 1

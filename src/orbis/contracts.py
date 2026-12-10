@@ -1,0 +1,365 @@
+"""The three declarative objects that drive a run.
+
+- ``TaskContract``  : what must be done, what is allowed, limits, and how success is verified.
+- ``AgentGenome``   : a portable, versioned definition of an agent.
+- ``HarnessPolicy`` : the operator's hard boundaries. Task and genome files can only narrow them.
+
+All three are validated strictly: unknown fields are errors, so a typo can never silently disable a
+safety setting.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+from pathlib import Path
+from typing import Annotated, Any, Literal
+
+import yaml
+from pydantic import (
+    AfterValidator,
+    BaseModel,
+    ConfigDict,
+    Field,
+    ValidationError,
+    field_validator,
+    model_validator,
+)
+
+from .errors import ContractError
+from .paths import normalize_relative_path
+from .pricing import DEFAULT_PRICES
+
+MAX_CONTRACT_FILE_BYTES = 2_000_000
+
+RelPath = Annotated[str, AfterValidator(normalize_relative_path)]
+Slug = Annotated[str, Field(pattern=r"^[a-z0-9][a-z0-9-]{0,63}$")]
+ToolName = Annotated[str, Field(pattern=r"^[a-z][a-z0-9_]{0,63}$")]
+Autonomy = Literal["supervised", "bounded"]
+
+
+class _Strict(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+
+def _coerce_version(value: Any) -> Any:
+    # Accept `orbis_task: 1` as well as `orbis_task: "1"` in YAML.
+    return str(value) if isinstance(value, int) else value
+
+
+# --------------------------------------------------------------------------------------------- limits
+
+
+class Limits(_Strict):
+    """Optional limits. Unset values fall back to the policy defaults."""
+
+    max_steps: int | None = Field(None, ge=1, description="Maximum model turns.")
+    max_tool_calls: int | None = Field(None, ge=0, description="Maximum tool calls.")
+    max_tokens: int | None = Field(None, ge=1, description="Maximum input + output tokens.")
+    max_cost_usd: float | None = Field(None, ge=0, description="Maximum estimated cost in USD.")
+    timeout_seconds: float | None = Field(None, gt=0, description="Wall-clock limit for the run.")
+    max_attempts: int | None = Field(
+        None, ge=1, description="How many times the agent may try before verification fails."
+    )
+
+
+class ResolvedLimits(_Strict):
+    """A complete set of limits (used for policy ceilings/defaults and for a run's effective limits)."""
+
+    max_steps: int = Field(ge=1)
+    max_tool_calls: int = Field(ge=0)
+    max_tokens: int = Field(ge=1)
+    max_cost_usd: float = Field(ge=0)
+    timeout_seconds: float = Field(gt=0)
+    max_attempts: int = Field(ge=1)
+
+
+LIMIT_FIELDS: tuple[str, ...] = tuple(ResolvedLimits.model_fields)
+
+DEFAULT_CEILINGS = ResolvedLimits(
+    max_steps=50,
+    max_tool_calls=100,
+    max_tokens=500_000,
+    max_cost_usd=2.00,
+    timeout_seconds=1800,
+    max_attempts=3,
+)
+DEFAULT_LIMITS = ResolvedLimits(
+    max_steps=10,
+    max_tool_calls=20,
+    max_tokens=100_000,
+    max_cost_usd=0.50,
+    timeout_seconds=300,
+    max_attempts=1,
+)
+
+# ------------------------------------------------------------------------------------------ verifiers
+
+
+class FileExists(_Strict):
+    type: Literal["file_exists"]
+    path: RelPath
+
+
+class FileAbsent(_Strict):
+    type: Literal["file_absent"]
+    path: RelPath
+
+
+class FileContains(_Strict):
+    type: Literal["file_contains"]
+    path: RelPath
+    text: str = Field(min_length=1)
+
+
+class FileEquals(_Strict):
+    type: Literal["file_equals"]
+    path: RelPath
+    expected: str
+    normalize: bool = Field(
+        True,
+        description="Treat CRLF as LF and ignore trailing whitespace at the end of the file.",
+    )
+
+
+VerifierSpec = Annotated[FileExists | FileAbsent | FileContains | FileEquals, Field(discriminator="type")]
+
+# ------------------------------------------------------------------------------------------- task
+
+
+class InputFile(_Strict):
+    """A file placed in the workspace before the agent starts. Content is inline on purpose: a task file
+    can never pull arbitrary files from the host into a model prompt."""
+
+    path: RelPath
+    content: str = Field(max_length=1_000_000)
+
+
+class TaskContract(_Strict):
+    orbis_task: Literal["1"]
+    task_id: Slug | None = None
+    parent_task_id: Slug | None = None
+    objective: str = Field(min_length=1, max_length=4000)
+    deliverables: list[RelPath] = Field(default_factory=list)
+    requirements: list[str] = Field(default_factory=list)
+    constraints: list[str] = Field(default_factory=list)
+    acceptance_criteria: list[str] = Field(
+        default_factory=list,
+        description="Human-readable criteria shown to the agent. Verifiers are not shown.",
+    )
+    inputs: list[InputFile] = Field(default_factory=list)
+    allowed_tools: list[ToolName] = Field(default_factory=list)
+    autonomy: Autonomy = "supervised"
+    limits: Limits = Limits()
+    verification: list[VerifierSpec] = Field(
+        min_length=1, description="Machine checks run by the harness. At least one is required."
+    )
+
+    @field_validator("orbis_task", mode="before")
+    @classmethod
+    def _coerce_version_field(cls, value: Any) -> Any:
+        return _coerce_version(value)
+
+    @model_validator(mode="after")
+    def _unique_inputs(self) -> TaskContract:
+        paths = [i.path for i in self.inputs]
+        if len(paths) != len(set(paths)):
+            raise ValueError("inputs contain the same path more than once")
+        return self
+
+
+# ----------------------------------------------------------------------------------------- genome
+
+
+class ModelSpec(_Strict):
+    provider: Slug
+    model: str = Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$")
+    max_output_tokens: int = Field(16_000, ge=1, le=128_000)
+    options: dict[str, str | int | float | bool] = Field(
+        default_factory=dict, description="Provider-specific options, interpreted by the adapter."
+    )
+
+
+class Evaluation(_Strict):
+    min_verifiers: int = Field(1, ge=1)
+
+
+class AgentGenome(_Strict):
+    orbis_genome: Literal["1"]
+    name: Slug
+    version: str = Field(pattern=r"^\d+\.\d+\.\d+([-+][0-9A-Za-z.-]+)?$")
+    purpose: str = Field(min_length=1, max_length=4000)
+    instructions: str = Field("", max_length=20_000)
+    model: ModelSpec
+    tools: list[ToolName] = Field(default_factory=list)
+    memory_scope: Literal["none"] = Field(
+        "none", description="Only 'none' is supported until the memory milestone."
+    )
+    autonomy: Autonomy = "supervised"
+    limits: Limits = Limits()
+    evaluation: Evaluation = Evaluation()
+
+    @field_validator("orbis_genome", mode="before")
+    @classmethod
+    def _coerce_version_field(cls, value: Any) -> Any:
+        return _coerce_version(value)
+
+    @property
+    def ref(self) -> str:
+        return f"{self.name}@{self.version}"
+
+
+# ----------------------------------------------------------------------------------------- policy
+
+
+class Price(_Strict):
+    input_per_mtok: float = Field(ge=0)
+    output_per_mtok: float = Field(ge=0)
+
+
+def _default_prices() -> dict[str, Price]:
+    return {k: Price(input_per_mtok=i, output_per_mtok=o) for k, (i, o) in DEFAULT_PRICES.items()}
+
+
+class HarnessPolicy(_Strict):
+    """Operator-controlled boundaries. Loaded once at start-up; no tool can modify it."""
+
+    orbis_policy: Literal["1"] = "1"
+    ceilings: ResolvedLimits = DEFAULT_CEILINGS
+    defaults: ResolvedLimits = DEFAULT_LIMITS
+    allowed_tools: list[ToolName] | None = Field(
+        None, description="If set, only these registered tools may ever be granted."
+    )
+    allowed_providers: list[Slug] = Field(default_factory=lambda: ["anthropic", "scripted"])
+    max_file_bytes: int = Field(1_000_000, ge=1)
+    workspace_quota_bytes: int = Field(10_000_000, ge=1)
+    max_tool_output_chars: int = Field(50_000, ge=100)
+    prices: dict[str, Price] = Field(default_factory=_default_prices)
+    secret_env_vars: list[str] = Field(
+        default_factory=lambda: [
+            "ANTHROPIC_API_KEY",
+            "ANTHROPIC_AUTH_TOKEN",
+            "OPENAI_API_KEY",
+        ]
+    )
+
+    @field_validator("orbis_policy", mode="before")
+    @classmethod
+    def _coerce_version_field(cls, value: Any) -> Any:
+        return _coerce_version(value)
+
+    @field_validator("prices", mode="before")
+    @classmethod
+    def _merge_prices(cls, value: Any) -> Any:
+        # Operator entries extend or override the built-in table instead of replacing it.
+        if isinstance(value, dict):
+            merged: dict[str, Any] = dict(_default_prices())
+            merged.update(value)
+            return merged
+        return value
+
+    @model_validator(mode="after")
+    def _defaults_within_ceilings(self) -> HarnessPolicy:
+        for name in LIMIT_FIELDS:
+            if getattr(self.defaults, name) > getattr(self.ceilings, name):
+                raise ValueError(f"defaults.{name} is above ceilings.{name}")
+        return self
+
+    def price_table(self) -> dict[str, tuple[float, float]]:
+        return {k: (p.input_per_mtok, p.output_per_mtok) for k, p in self.prices.items()}
+
+
+# ---------------------------------------------------------------------------------------- helpers
+
+
+def content_hash(obj: BaseModel) -> str:
+    """Stable SHA-256 of a validated object, recorded on every run for reproducibility."""
+    canonical = json.dumps(
+        obj.model_dump(mode="json"), sort_keys=True, separators=(",", ":"), ensure_ascii=False
+    )
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+
+def _format_validation_error(kind: str, source: str, err: ValidationError) -> str:
+    lines = [f"invalid {kind} ({source}):"]
+    for e in err.errors():
+        loc = ".".join(str(p) for p in e["loc"]) or "(top level)"
+        lines.append(f"  - {loc}: {e['msg']}")
+    return "\n".join(lines)
+
+
+def _read_yaml(path: Path) -> Any:
+    try:
+        size = path.stat().st_size
+    except OSError as exc:
+        raise ContractError(f"cannot read {path}: {exc.strerror or exc}") from None
+    if size > MAX_CONTRACT_FILE_BYTES:
+        raise ContractError(f"{path} is larger than {MAX_CONTRACT_FILE_BYTES} bytes")
+    try:
+        # safe_load never constructs arbitrary Python objects.
+        return yaml.safe_load(path.read_text(encoding="utf-8"))
+    except yaml.YAMLError as exc:
+        raise ContractError(f"{path} is not valid YAML: {exc}") from None
+    except UnicodeDecodeError:
+        raise ContractError(f"{path} is not UTF-8 text") from None
+
+
+_KINDS: dict[str, tuple[str, type[BaseModel]]] = {
+    "orbis_task": ("task contract", TaskContract),
+    "orbis_genome": ("agent genome", AgentGenome),
+    "orbis_policy": ("harness policy", HarnessPolicy),
+}
+
+
+def parse_document(data: Any, source: str = "<data>") -> TaskContract | AgentGenome | HarnessPolicy:
+    """Validate an already-loaded mapping, detecting its kind from its version key."""
+    if not isinstance(data, dict):
+        raise ContractError(f"{source}: expected a mapping at the top level")
+    for key, (kind, model) in _KINDS.items():
+        if key in data:
+            try:
+                return model.model_validate(data)  # type: ignore[return-value]
+            except ValidationError as exc:
+                raise ContractError(_format_validation_error(kind, source, exc)) from None
+    raise ContractError(
+        f"{source}: unknown document; expected one of the keys {', '.join(_KINDS)} at the top level"
+    )
+
+
+def load_document(path: str | Path) -> TaskContract | AgentGenome | HarnessPolicy:
+    p = Path(path)
+    return parse_document(_read_yaml(p), str(p))
+
+
+def load_task(path: str | Path) -> TaskContract:
+    doc = load_document(path)
+    if not isinstance(doc, TaskContract):
+        raise ContractError(f"{path} is not a task contract (expected 'orbis_task')")
+    return doc
+
+
+def load_genome(path: str | Path) -> AgentGenome:
+    doc = load_document(path)
+    if not isinstance(doc, AgentGenome):
+        raise ContractError(f"{path} is not an agent genome (expected 'orbis_genome')")
+    return doc
+
+
+def load_policy(path: str | Path) -> HarnessPolicy:
+    doc = load_document(path)
+    if not isinstance(doc, HarnessPolicy):
+        raise ContractError(f"{path} is not a harness policy (expected 'orbis_policy')")
+    return doc
+
+
+def json_schema(kind: Literal["task", "genome", "policy"]) -> dict[str, Any]:
+    """JSON Schema for a document kind, so other tools and languages can validate ORBIS files."""
+    models: dict[str, type[BaseModel]] = {
+        "task": TaskContract,
+        "genome": AgentGenome,
+        "policy": HarnessPolicy,
+    }
+    model = models[kind]
+    schema = model.model_json_schema()
+    schema["$schema"] = "https://json-schema.org/draft/2020-12/schema"
+    return schema

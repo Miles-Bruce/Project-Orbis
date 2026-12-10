@@ -1,0 +1,11 @@
+# Pre-written model responses for a free, offline, deterministic run:
+#   orbis run examples/hello-file/task.yaml --agent examples/hello-file/agent.yaml --script examples/hello-file/script.yaml
+orbis_script: "1"
+turns:
+  - text: I'll write the FizzBuzz sequence for 1 to 15.
+    tool_calls:
+      - name: write_file
+        arguments:
+          path: fizzbuzz.txt
+          content: "1\n2\nFizz\n4\nBuzz\nFizz\n7\n8\nFizz\nBuzz\n11\nFizz\n13\n14\nFizzBuzz\n"
+  - text: fizzbuzz.txt now contains FizzBuzz for 1 to 15.
