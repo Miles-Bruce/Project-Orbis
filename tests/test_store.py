@@ -181,4 +181,4 @@ def test_rendering_strips_terminal_escapes(tmp_path: Path) -> None:
         assert "\x1b" not in out and "\x07" not in out
         assert "final trace hash" in out
         assert len(to_jsonl(store.events(rid)).splitlines()) == 1
-    assert safe("a\nb" * 100, 20).endswith("…")
+    assert safe("a\nb" * 100, 20).endswith("...")

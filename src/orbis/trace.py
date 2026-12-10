@@ -20,7 +20,7 @@ def safe(text: Any, limit: int = 160) -> str:
     """Single-line, control-character-free, length-limited text."""
     s = text if isinstance(text, str) else json.dumps(text, ensure_ascii=False, sort_keys=True)
     s = _CONTROL.sub("?", s).replace("\n", "\\n").replace("\t", " ")
-    return s if len(s) <= limit else s[: limit - 1] + "…"
+    return s if len(s) <= limit else s[: limit - 3] + "..."
 
 
 def _args(arguments: Any) -> str:

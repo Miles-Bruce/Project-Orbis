@@ -1,0 +1,266 @@
+"""The ``orbis`` command. A thin layer over the library: every command maps to a public API call."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+import time
+from collections.abc import Sequence
+from pathlib import Path
+from typing import Any
+
+from . import __version__
+from .contracts import (
+    AgentGenome,
+    HarnessPolicy,
+    TaskContract,
+    json_schema,
+    load_document,
+    load_genome,
+    load_task,
+)
+from .errors import ContractError, OrbisError, RunNotFound
+from .harness import Harness, RunResult, default_state_dir
+from .models import ScriptedAdapter
+from .store import Event, RunRecord, Store
+from .trace import render, safe, summarize, to_jsonl
+
+
+def _print(text: str = "") -> None:
+    print(text, flush=True)
+
+
+def _harness(args: argparse.Namespace) -> Harness:
+    return Harness.from_default_config(state_dir=args.state_dir, policy_path=getattr(args, "policy", None))
+
+
+# ------------------------------------------------------------------------------------- commands
+
+
+def cmd_run(args: argparse.Namespace) -> int:
+    task = load_task(args.task)
+    genome = load_genome(args.agent)
+    adapter = ScriptedAdapter.from_file(args.script) if args.script else None
+    with _harness(args) as harness:
+        start = time.time()
+
+        def show(event: Event) -> None:
+            if args.quiet or args.json:
+                return
+            _print(f"{event.ts - start:7.2f}s  {event.type:<20} {summarize(event)}")
+
+        if not (args.quiet or args.json):
+            model = "scripted (offline)" if adapter else f"{genome.model.provider}/{genome.model.model}"
+            _print(
+                f"ORBIS {__version__}: running task {task.task_id or args.task} with {genome.ref} on {model}"
+            )
+        result = harness.run(task, genome, adapter=adapter, on_event=show)
+        _report(result, args.json)
+        return result.exit_code
+
+
+def _report(result: RunResult, as_json: bool) -> None:
+    passed = sum(1 for c in result.checks if c.passed)
+    if as_json:
+        _print(
+            json.dumps(
+                {
+                    "run_id": result.run_id,
+                    "status": result.status,
+                    "reason": result.reason,
+                    "steps": result.steps,
+                    "tool_calls": result.tool_calls,
+                    "input_tokens": result.input_tokens,
+                    "output_tokens": result.output_tokens,
+                    "cost_usd": round(result.cost_usd, 6),
+                    "cost_conservative": result.cost_conservative,
+                    "checks": [
+                        {"check": c.check, "passed": c.passed, "detail": c.detail} for c in result.checks
+                    ],
+                    "final_hash": result.final_hash,
+                    "workspace": str(result.workspace),
+                },
+                indent=2,
+            )
+        )
+        return
+    _print()
+    _print(
+        f"status: {result.status}   verifiers: {passed}/{len(result.checks)} passed   "
+        f"steps: {result.steps}   "
+        f"tool calls: {result.tool_calls}   tokens: {result.total_tokens:,}   "
+        f"est. cost: ${result.cost_usd:.4f}{' (conservative)' if result.cost_conservative else ''}"
+    )
+    if result.reason:
+        _print(f"reason: {safe(result.reason, 500)}")
+    _print(f"run id: {result.run_id}")
+    _print(f"workspace: {result.workspace}")
+    _print(f"final trace hash: {result.final_hash}")
+    _print(f"inspect: orbis trace {result.run_id}")
+
+
+def _run_line(r: RunRecord) -> str:
+    when = time.strftime("%Y-%m-%d %H:%M", time.localtime(r.created_at))
+    task = safe(r.task_id or "-", 24)
+    return f"{r.run_id:<24} {r.status:<16} {when}  {task:<24} {safe(r.agent_ref or '-', 28)}"
+
+
+def cmd_status(args: argparse.Namespace) -> int:
+    with Store(args.state_dir or default_state_dir()) as store:
+        store.mark_interrupted_runs()
+        if args.run:
+            r = store.find_run(args.run)
+            if args.json:
+                _print(json.dumps(r.__dict__, indent=2, default=str))
+            else:
+                _print(_run_line(r))
+                _print(f"  model={r.provider}/{r.model}  tools={r.effective_tools}  cost=${r.cost_usd:.4f}")
+                _print(f"  usage={r.usage}")
+                if r.error:
+                    _print(f"  reason: {safe(r.error, 500)}")
+            return 0
+        runs = store.list_runs(args.limit)
+        if args.json:
+            _print(json.dumps([r.__dict__ for r in runs], indent=2, default=str))
+        elif not runs:
+            _print("no runs yet")
+        else:
+            _print(f"{'RUN':<24} {'STATUS':<16} {'CREATED':<17} {'TASK':<24} AGENT")
+            for r in runs:
+                _print(_run_line(r))
+        return 0
+
+
+def cmd_trace(args: argparse.Namespace) -> int:
+    with Store(args.state_dir or default_state_dir()) as store:
+        r = store.find_run(args.run)
+        events = store.events(r.run_id)
+        if args.verify:
+            report = store.verify_chain(r.run_id)
+            if report.ok:
+                _print(f"trace intact: {report.checked} events, final hash {r.last_hash}")
+                return 0
+            _print(f"TRACE TAMPERED: {report.reason} (at event {report.first_bad_seq})")
+            return 1
+        if args.json:
+            sys.stdout.write(to_jsonl(events))
+        else:
+            _print(render(r, events))
+        return 0
+
+
+def cmd_cancel(args: argparse.Namespace) -> int:
+    with Store(args.state_dir or default_state_dir()) as store:
+        r = store.find_run(args.run)
+        if store.request_cancel(r.run_id):
+            _print(f"cancel requested for {r.run_id}; it will stop before its next step")
+            return 0
+        _print(f"{r.run_id} is not running (status: {r.status})")
+        return 1
+
+
+def cmd_validate(args: argparse.Namespace) -> int:
+    failures = 0
+    for path in args.files:
+        try:
+            doc = load_document(path)
+        except ContractError as exc:
+            failures += 1
+            _print(f"FAIL {exc}")
+            continue
+        kind = {TaskContract: "task contract", AgentGenome: "agent genome", HarnessPolicy: "harness policy"}[
+            type(doc)
+        ]
+        _print(f"ok   {path}: valid {kind}")
+    return 2 if failures else 0
+
+
+def cmd_schema(args: argparse.Namespace) -> int:
+    _print(json.dumps(json_schema(args.kind), indent=2))
+    return 0
+
+
+def cmd_version(_args: argparse.Namespace) -> int:
+    _print(f"orbis {__version__}")
+    return 0
+
+
+# --------------------------------------------------------------------------------------- parser
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="orbis",
+        description="ORBIS: run AI agents under enforced permissions, budgets and independent verification.",
+    )
+    parser.add_argument(
+        "--state-dir",
+        type=Path,
+        default=None,
+        help="where runs are stored (default: $ORBIS_STATE_DIR or ./.orbis)",
+    )
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    p = sub.add_parser("run", help="run a task with an agent")
+    p.add_argument("task", type=Path, help="task contract (YAML)")
+    p.add_argument("--agent", type=Path, required=True, help="agent genome (YAML)")
+    p.add_argument(
+        "--script", type=Path, help="replay a script instead of calling a real model (free, offline)"
+    )
+    p.add_argument("--policy", type=Path, help="harness policy (default: <state-dir>/policy.yaml if present)")
+    p.add_argument("--quiet", action="store_true", help="only print the final summary")
+    p.add_argument("--json", action="store_true", help="print the result as JSON")
+    p.set_defaults(func=cmd_run)
+
+    p = sub.add_parser("status", help="list recent runs, or show one run")
+    p.add_argument("run", nargs="?", help="run id (or a unique part of it)")
+    p.add_argument("--limit", type=int, default=20)
+    p.add_argument("--json", action="store_true")
+    p.set_defaults(func=cmd_status)
+
+    p = sub.add_parser("trace", help="show what happened during a run")
+    p.add_argument("run", help="run id (or a unique part of it)")
+    p.add_argument("--json", action="store_true", help="export events as JSON Lines")
+    p.add_argument("--verify", action="store_true", help="check the trace's hash chain for tampering")
+    p.set_defaults(func=cmd_trace)
+
+    p = sub.add_parser("cancel", help="ask a running run to stop")
+    p.add_argument("run")
+    p.set_defaults(func=cmd_cancel)
+
+    p = sub.add_parser("validate", help="check task, agent and policy files")
+    p.add_argument("files", nargs="+", type=Path)
+    p.set_defaults(func=cmd_validate)
+
+    p = sub.add_parser("schema", help="print the JSON Schema for a file type")
+    p.add_argument("kind", choices=["task", "genome", "policy"])
+    p.set_defaults(func=cmd_schema)
+
+    p = sub.add_parser("version", help="print the ORBIS version")
+    p.set_defaults(func=cmd_version)
+    return parser
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    for stream in (sys.stdout, sys.stderr):
+        reconfigure: Any = getattr(stream, "reconfigure", None)
+        if reconfigure is not None:
+            reconfigure(errors="replace")
+    args = build_parser().parse_args(argv)
+    try:
+        code: int = args.func(args)
+        return code
+    except (ContractError, RunNotFound) as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
+    except OrbisError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 1
+    except KeyboardInterrupt:
+        print("interrupted", file=sys.stderr)
+        return 130
+
+
+if __name__ == "__main__":  # pragma: no cover
+    raise SystemExit(main())

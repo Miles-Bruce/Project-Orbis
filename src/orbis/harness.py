@@ -60,7 +60,7 @@ def default_state_dir() -> Path:
 
 def _preview(value: Any, limit: int = PREVIEW_CHARS) -> Any:
     if isinstance(value, str):
-        return value if len(value) <= limit else value[:limit] + f"…[{len(value)} chars total]"
+        return value if len(value) <= limit else value[:limit] + f"...[{len(value)} chars total]"
     if isinstance(value, dict):
         return {str(k): _preview(v, limit) for k, v in value.items()}
     if isinstance(value, list | tuple):
