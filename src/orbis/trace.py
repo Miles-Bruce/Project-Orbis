@@ -1,0 +1,114 @@
+"""Human-readable rendering of a run's trace.
+
+Everything shown may contain text produced by a model or a tool, so control characters are stripped:
+otherwise a model could emit terminal escape codes that rewrite what you see.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+from collections.abc import Iterable
+from typing import Any
+
+from .store import Event, RunRecord
+
+_CONTROL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f-\x9f]")
+
+
+def safe(text: Any, limit: int = 160) -> str:
+    """Single-line, control-character-free, length-limited text."""
+    s = text if isinstance(text, str) else json.dumps(text, ensure_ascii=False, sort_keys=True)
+    s = _CONTROL.sub("?", s).replace("\n", "\\n").replace("\t", " ")
+    return s if len(s) <= limit else s[: limit - 1] + "…"
+
+
+def _args(arguments: Any) -> str:
+    if not isinstance(arguments, dict):
+        return safe(arguments, 80)
+    parts = []
+    for k, v in arguments.items():
+        if isinstance(v, str) and len(v) > 40:
+            parts.append(f"{k}=<{len(v)} chars>")
+        else:
+            parts.append(f"{k}={safe(v, 40)}")
+    return ", ".join(parts)
+
+
+def summarize(event: Event) -> str:
+    p = event.payload
+    t = event.type
+    if t == "run.created":
+        return f"task={p.get('task_id')} agent={p.get('agent')} model={p.get('provider')}/{p.get('model')}"
+    if t == "run.started":
+        lim = p.get("limits", {})
+        return (
+            f"tools={p.get('tools')} steps<={lim.get('max_steps')} tools<={lim.get('max_tool_calls')} "
+            f"tokens<={lim.get('max_tokens')} cost<=${lim.get('max_cost_usd')} "
+            f"timeout={lim.get('timeout_seconds')}s attempts<={lim.get('max_attempts')}"
+        )
+    if t == "run.rejected":
+        return safe(p.get("reason"), 300)
+    if t == "model.request":
+        return f"step {p.get('step')}"
+    if t == "model.response":
+        calls = p.get("tool_calls") or []
+        bits = []
+        if p.get("text"):
+            bits.append(f'"{safe(p["text"], 90)}"')
+        if calls:
+            bits.append("calls " + ", ".join(safe(c.get("name"), 30) for c in calls))
+        served = p.get("served_by")
+        if served:
+            bits.append(f"served_by={served}")
+        bits.append(f"tokens {p.get('input_tokens', 0)}+{p.get('output_tokens', 0)}")
+        bits.append(f"${p.get('cost_usd', 0):.4f}")
+        return "  ".join(bits)
+    if t == "tool.requested":
+        return f"{safe(p.get('name'), 40)}({_args(p.get('arguments'))})"
+    if t == "tool.denied":
+        return f"{safe(p.get('name'), 40)} DENIED: {safe(p.get('reason'), 200)}"
+    if t == "tool.completed":
+        return f"{safe(p.get('name'), 40)} -> {safe(p.get('summary'), 120)}"
+    if t == "tool.failed":
+        return f"{safe(p.get('name'), 40)} FAILED: {safe(p.get('error'), 200)}"
+    if t == "limit.exceeded":
+        return f"{p.get('limit')}: {p.get('used')} / {p.get('allowed')}"
+    if t == "agent.claimed_done":
+        return f'attempt {p.get("attempt")}: "{safe(p.get("text"), 120)}"'
+    if t == "verification.result":
+        checks = p.get("checks") or []
+        marks = "; ".join(
+            f"{'PASS' if c.get('passed') else 'FAIL'} {safe(c.get('check'), 60)}" for c in checks
+        )
+        return f"{'PASSED' if p.get('passed') else 'FAILED'}: {marks}"
+    if t == "run.finished":
+        return (
+            f"status={p.get('status')} steps={p.get('steps')} tool_calls={p.get('tool_calls')} "
+            f"tokens={p.get('total_tokens')} cost=${p.get('cost_usd', 0):.4f}"
+            + (" (conservative estimate)" if p.get("cost_conservative") else "")
+            + (f" reason: {safe(p.get('reason'), 120)}" if p.get("reason") else "")
+        )
+    return safe(p, 200)
+
+
+def render(run: RunRecord, events: Iterable[Event]) -> str:
+    events = list(events)
+    lines = [
+        f"run {run.run_id}  status={run.status}",
+        f"  task={run.task_id}  agent={run.agent_ref}  model={run.provider}/{run.model}",
+        f"  hashes: task={(run.task_hash or '')[:12]} genome={(run.genome_hash or '')[:12]} "
+        f"policy={(run.policy_hash or '')[:12]}  orbis={run.orbis_version}",
+        f"  workspace={run.workspace}",
+        "",
+    ]
+    start = events[0].ts if events else run.created_at
+    for ev in events:
+        lines.append(f"{ev.ts - start:8.3f}s  {ev.type:<20} {summarize(ev)}")
+    lines.append("")
+    lines.append(f"final trace hash: {run.last_hash}")
+    return "\n".join(lines)
+
+
+def to_jsonl(events: Iterable[Event]) -> str:
+    return "".join(json.dumps(e.to_dict(), ensure_ascii=False, sort_keys=True) + "\n" for e in events)
