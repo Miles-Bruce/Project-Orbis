@@ -1,0 +1,140 @@
+"""A deterministic, offline "model" that replays pre-written turns.
+
+Used by the test suite and for free demo runs. It is a full implementation of the adapter interface,
+which keeps that interface honest: it cannot quietly grow provider-specific assumptions.
+"""
+
+from __future__ import annotations
+
+import json
+import time
+from collections.abc import Callable
+from pathlib import Path
+from typing import Any, Literal
+
+import yaml
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
+
+from ..errors import ContractError, ModelError
+from ..pricing import ModelUsage
+from .base import (
+    AssistantMessage,
+    ModelAdapter,
+    ModelRequest,
+    ModelResponse,
+    ModelTimeout,
+    ToolCall,
+    ToolResultsMessage,
+    UserMessage,
+)
+
+
+class ScriptToolCall(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    name: str
+    arguments: Any = Field(default_factory=dict)
+
+
+class ScriptTurn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    text: str = ""
+    tool_calls: list[ScriptToolCall] = Field(default_factory=list)
+    stop_reason: Literal["end_turn", "tool_use", "max_tokens", "refusal", "other"] | None = None
+    input_tokens: int | None = Field(None, ge=0)
+    output_tokens: int | None = Field(None, ge=0)
+    delay_seconds: float = Field(0.0, ge=0)
+    refusal_category: str | None = None
+
+
+class Script(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    orbis_script: Literal["1"]
+    turns: list[ScriptTurn] = Field(min_length=1)
+
+    @field_validator("orbis_script", mode="before")
+    @classmethod
+    def _coerce(cls, value: Any) -> Any:
+        return str(value) if isinstance(value, int) else value
+
+
+def _estimate_tokens(chars: int) -> int:
+    return max(1, chars // 4)
+
+
+def _request_chars(request: ModelRequest) -> int:
+    total = len(request.system) + sum(len(json.dumps(t.input_schema)) for t in request.tools)
+    for msg in request.messages:
+        if isinstance(msg, UserMessage):
+            total += len(msg.text)
+        elif isinstance(msg, AssistantMessage):
+            total += len(msg.text) + sum(len(json.dumps(c.arguments)) for c in msg.tool_calls)
+        elif isinstance(msg, ToolResultsMessage):
+            total += sum(len(r.content) for r in msg.results)
+    return total
+
+
+class ScriptedAdapter(ModelAdapter):
+    provider = "scripted"
+    model = "scripted"
+
+    def __init__(
+        self,
+        turns: list[ScriptTurn] | list[dict[str, Any]],
+        *,
+        on_request: Callable[[ModelRequest, int], None] | None = None,
+    ) -> None:
+        self.turns = [t if isinstance(t, ScriptTurn) else ScriptTurn.model_validate(t) for t in turns]
+        self.on_request = on_request
+        self.requests: list[ModelRequest] = []
+
+    @classmethod
+    def from_file(cls, path: str | Path) -> ScriptedAdapter:
+        p = Path(path)
+        try:
+            data = yaml.safe_load(p.read_text(encoding="utf-8"))
+            script = Script.model_validate(data)
+        except OSError as exc:
+            raise ContractError(f"cannot read script {p}: {exc.strerror or exc}") from None
+        except (yaml.YAMLError, ValidationError) as exc:
+            raise ContractError(f"invalid script {p}: {exc}") from None
+        return cls(script.turns)
+
+    def complete(self, request: ModelRequest, *, timeout: float) -> ModelResponse:
+        index = len(self.requests)
+        self.requests.append(request)
+        if self.on_request is not None:
+            self.on_request(request, index)
+        if index >= len(self.turns):
+            raise ModelError(f"the script has no turn {index + 1} (it has {len(self.turns)})")
+        turn = self.turns[index]
+        if turn.delay_seconds:
+            if turn.delay_seconds > timeout:
+                time.sleep(max(timeout, 0))
+                raise ModelTimeout(f"scripted turn took longer than the {timeout:.2f}s available")
+            time.sleep(turn.delay_seconds)
+
+        calls = tuple(
+            ToolCall(id=f"call_{index + 1}_{i + 1}", name=c.name, arguments=c.arguments)
+            for i, c in enumerate(turn.tool_calls)
+        )
+        stop = turn.stop_reason or ("tool_use" if calls else "end_turn")
+        out_chars = len(turn.text) + sum(len(json.dumps(c.arguments)) for c in calls)
+        usage = ModelUsage(
+            model=self.model,
+            input_tokens=(
+                turn.input_tokens
+                if turn.input_tokens is not None
+                else _estimate_tokens(_request_chars(request))
+            ),
+            output_tokens=(
+                turn.output_tokens if turn.output_tokens is not None else _estimate_tokens(out_chars)
+            ),
+        )
+        return ModelResponse(
+            text=turn.text,
+            tool_calls=calls,
+            stop_reason=stop,
+            usage=(usage,),
+            served_by=self.model,
+            refusal_category=turn.refusal_category,
+        )
