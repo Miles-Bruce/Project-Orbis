@@ -1,0 +1,98 @@
+"""Governance (harness layer 7): decides what a run may do, in code.
+
+Rules:
+- Effective tools  = genome.tools ∩ task.allowed_tools ∩ policy.allowed_tools ∩ registered tools.
+- Effective limits = the smallest value set by the task or genome, else the policy default.
+- Any task or genome limit above the policy ceiling rejects the run (it is never silently clamped).
+- A cost budget always applies; if the model's price is unknown the run is rejected (fail closed).
+- Sensitive tools need human approval, which arrives in M2; until then they are refused.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+from .contracts import LIMIT_FIELDS, AgentGenome, HarnessPolicy, ResolvedLimits, TaskContract
+from .errors import PolicyViolation
+from .pricing import price_key
+from .tools import ToolRegistry
+
+
+@dataclass(frozen=True)
+class RunPlan:
+    tools: tuple[str, ...]
+    limits: ResolvedLimits
+    autonomy: str
+    notes: tuple[str, ...] = ()
+
+
+def resolve_plan(
+    task: TaskContract,
+    genome: AgentGenome,
+    policy: HarnessPolicy,
+    registry: ToolRegistry,
+    *,
+    provider: str,
+    model: str,
+) -> RunPlan:
+    errors: list[str] = []
+    notes: list[str] = []
+
+    if provider not in policy.allowed_providers:
+        errors.append(f"model provider {provider!r} is not allowed by the harness policy")
+
+    requested = set(task.allowed_tools) | set(genome.tools)
+    unknown = sorted(t for t in requested if t not in registry)
+    if unknown:
+        errors.append(f"unknown tool(s) {unknown}; registered tools are {registry.names()}")
+
+    permitted = set(registry.names())
+    if policy.allowed_tools is not None:
+        permitted &= set(policy.allowed_tools)
+    effective = sorted(set(genome.tools) & set(task.allowed_tools) & permitted)
+    for name in sorted(set(task.allowed_tools) - set(effective)):
+        if name in registry:
+            notes.append(f"tool {name!r} allowed by the task but not granted (genome or policy)")
+    for name in effective:
+        if registry.get(name).risk == "sensitive":
+            errors.append(f"tool {name!r} is sensitive and needs human approval, which is not available yet")
+
+    values: dict[str, float | int] = {}
+    for fname in LIMIT_FIELDS:
+        ceiling = getattr(policy.ceilings, fname)
+        candidates = []
+        for source, source_limits in (("task", task.limits), ("genome", genome.limits)):
+            value = getattr(source_limits, fname)
+            if value is None:
+                continue
+            if value > ceiling:
+                errors.append(f"{source} limits.{fname} = {value} exceeds the policy ceiling of {ceiling}")
+            candidates.append(value)
+        values[fname] = min(candidates) if candidates else getattr(policy.defaults, fname)
+    limits = ResolvedLimits.model_validate(values)
+
+    if len(task.verification) < genome.evaluation.min_verifiers:
+        errors.append(
+            f"agent requires at least {genome.evaluation.min_verifiers} verifier(s); "
+            f"the task declares {len(task.verification)}"
+        )
+
+    if price_key(provider, model) not in policy.prices:
+        errors.append(
+            f"no price is known for {price_key(provider, model)}, so the cost budget cannot be "
+            "enforced; add a price to the harness policy"
+        )
+
+    if errors:
+        raise PolicyViolation("run rejected:\n  - " + "\n  - ".join(errors))
+
+    autonomy = "supervised" if "supervised" in (task.autonomy, genome.autonomy) else "bounded"
+    return RunPlan(tools=tuple(effective), limits=limits, autonomy=autonomy, notes=tuple(notes))
+
+
+def authorize(name: str, plan: RunPlan) -> str | None:
+    """Return None if the call is permitted, else the reason it is denied."""
+    if name not in plan.tools:
+        allowed = ", ".join(plan.tools) or "none"
+        return f"tool {name!r} is not permitted for this task (permitted: {allowed})"
+    return None

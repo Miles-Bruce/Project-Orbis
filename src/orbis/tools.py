@@ -1,0 +1,124 @@
+"""Tool interface (harness layer 2): registry, typed input schemas, validation, and timeouts.
+
+A tool is ordinary Python code. The model can only *request* a tool call; the harness decides whether it
+runs (governance), validates its arguments against the tool's schema, and enforces a timeout.
+"""
+
+from __future__ import annotations
+
+import threading
+from abc import ABC, abstractmethod
+from collections.abc import Callable, Iterator
+from dataclasses import dataclass, field
+from typing import Any, ClassVar, Literal, TypeVar
+
+from pydantic import BaseModel, ValidationError
+
+from .contracts import HarnessPolicy
+from .errors import OrbisError, ToolInputError
+from .workspace import Workspace
+
+T = TypeVar("T")
+
+
+class ToolTimeout(OrbisError):
+    """A tool did not finish within its time limit."""
+
+
+@dataclass(frozen=True)
+class ToolContext:
+    workspace: Workspace
+    policy: HarnessPolicy
+
+
+@dataclass(frozen=True)
+class ToolOutcome:
+    output: str  # returned to the model (as untrusted data)
+    summary: str  # one line for the trace
+    data: dict[str, Any] = field(default_factory=dict)
+
+
+class Tool(ABC):
+    name: ClassVar[str]
+    description: ClassVar[str]
+    Input: ClassVar[type[BaseModel]]
+    risk: ClassVar[Literal["low", "sensitive"]] = "low"
+    timeout_seconds: ClassVar[float] = 10.0
+
+    @abstractmethod
+    def run(self, args: Any, ctx: ToolContext) -> ToolOutcome: ...
+
+    def input_schema(self) -> dict[str, Any]:
+        schema = self.Input.model_json_schema()
+        schema.pop("title", None)
+        for prop in schema.get("properties", {}).values():
+            if isinstance(prop, dict):
+                prop.pop("title", None)
+        return schema
+
+    def validate(self, arguments: Any) -> BaseModel:
+        if not isinstance(arguments, dict):
+            raise ToolInputError(f"{self.name}: arguments must be an object")
+        try:
+            return self.Input.model_validate(arguments)
+        except ValidationError as exc:
+            problems = "; ".join(
+                f"{'.'.join(str(p) for p in e['loc']) or 'arguments'}: {e['msg']}" for e in exc.errors()
+            )
+            raise ToolInputError(f"{self.name}: invalid arguments: {problems}") from None
+
+
+class ToolRegistry:
+    def __init__(self, tools: list[Tool] | None = None) -> None:
+        self._tools: dict[str, Tool] = {}
+        for tool in tools or []:
+            self.register(tool)
+
+    def register(self, tool: Tool) -> None:
+        if tool.name in self._tools:
+            raise ValueError(f"tool {tool.name!r} is already registered")
+        self._tools[tool.name] = tool
+
+    def get(self, name: str) -> Tool:
+        return self._tools[name]
+
+    def names(self) -> list[str]:
+        return sorted(self._tools)
+
+    def __contains__(self, name: object) -> bool:
+        return name in self._tools
+
+    def __iter__(self) -> Iterator[Tool]:
+        return iter(self._tools.values())
+
+
+def call_with_timeout(fn: Callable[[], T], timeout: float) -> T:
+    """Run fn in a daemon thread and wait at most `timeout` seconds.
+
+    Python cannot forcibly stop a thread, so a timed-out tool keeps running in the background until it
+    finishes; the run itself moves on. This is acceptable for M1's file tools and is why tools that run
+    arbitrary code must be isolated in a separate process or sandbox (later milestones).
+    """
+    result: list[T] = []
+    error: list[BaseException] = []
+
+    def target() -> None:
+        try:
+            result.append(fn())
+        except BaseException as exc:
+            error.append(exc)
+
+    thread = threading.Thread(target=target, daemon=True, name="orbis-tool")
+    thread.start()
+    thread.join(timeout)
+    if thread.is_alive():
+        raise ToolTimeout(f"tool did not finish within {timeout:.1f}s")
+    if error:
+        raise error[0]
+    return result[0]
+
+
+def default_registry() -> ToolRegistry:
+    from .tools_builtin import ReadFile, WriteFile
+
+    return ToolRegistry([ReadFile(), WriteFile()])
