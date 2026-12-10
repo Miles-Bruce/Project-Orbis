@@ -299,39 +299,40 @@ Child tasks can only receive a *slice* of the parent's remaining budget, so a de
 spend more than the root task allowed. Every spawn must state the capability gap that justifies it, and
 that reason is recorded in the trace.
 
-## 11. Proposed code layout (Milestone 1 only)
+## 11. Code layout (as built in Milestone 1)
 
-The master context suggests a top-level folder called `universe/`. We propose naming the Python package
-`orbis` instead: `import orbis` is unambiguous and matches the brand, while `import universe` is generic
-and likely to clash with other packages. The conceptual areas stay the same.
+The master context suggests a top-level folder called `universe/`. The Python package is named `orbis`
+instead: `import orbis` is unambiguous and matches the brand, while `import universe` is generic and
+likely to clash with other packages. Milestone 1 uses flat modules; sub-packages appear when a layer grows.
 
 ```
 project-orbis/
 ├── src/orbis/
 │   ├── __init__.py          # public library API
-│   ├── contracts.py         # TaskContract, AgentGenome, HarnessPolicy (validated models)
-│   ├── harness/
-│   │   ├── runner.py        # run loop + state machine (layer 4)
-│   │   ├── context.py       # prompt assembly (layer 3)
-│   │   ├── governance.py    # permissions, limits, ceilings (layer 7)
-│   │   ├── tools.py         # tool registry + validation (layer 2)
-│   │   ├── workspace.py     # per-run folder, path jail (layer 1)
-│   │   └── verify.py        # verifiers (layer 6)
-│   ├── models/
-│   │   ├── base.py          # ModelAdapter interface + normalized types
-│   │   ├── scripted.py      # deterministic offline adapter (tests, free demo)
-│   │   └── anthropic.py     # Claude via the official SDK (decision D-005)
-│   ├── store.py             # SQLite run + event store (layer 5)
-│   ├── trace.py             # human-readable trace rendering
-│   ├── tools_builtin.py     # read_file + write_file (workspace only)
-│   └── cli.py               # `orbis` command
-├── examples/hello-file/     # task.yaml + agent.yaml
+│   ├── contracts.py         # TaskContract, AgentGenome, HarnessPolicy, loading, JSON Schema
+│   ├── paths.py             # portable relative-path rules
+│   ├── governance.py        # layer 7: effective tools and limits, authorize()
+│   ├── context.py           # layer 3: system prompt, task message, untrusted-output labels
+│   ├── harness.py           # layer 4: Harness, run loop, state machine
+│   ├── tools.py             # layer 2: Tool base class, registry, validation, timeouts
+│   ├── tools_builtin.py     # read_file, write_file
+│   ├── workspace.py         # layer 1: per-run folder, path jail, quotas
+│   ├── verify.py            # layer 6: verifiers
+│   ├── store.py             # layer 5: SQLite runs + hash-chained events
+│   ├── trace.py             # layer 5: readable trace, JSONL export
+│   ├── redaction.py         # secret redaction before storage
+│   ├── pricing.py           # price table, cost estimates
+│   ├── procs.py             # crash detection (process liveness)
+│   ├── errors.py
+│   ├── cli.py               # the `orbis` command
+│   └── models/
+│       ├── base.py          # ModelAdapter interface + normalized types
+│       ├── scripted.py      # offline, deterministic adapter
+│       └── anthropic_adapter.py  # Claude via the official SDK (D-005)
+├── examples/hello-file/, examples/injection-guard/
 ├── tests/
 ├── docs/
-├── pyproject.toml
-├── README.md
-├── CONTRIBUTING.md
-└── LICENSE
+├── pyproject.toml, README.md, CONTRIBUTING.md, LICENSE, NOTICE
 ```
 
 Folders for memory, society, evolution and interfaces are **not created** until the milestone that needs

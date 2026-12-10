@@ -12,6 +12,9 @@ from orbis.redaction import Redactor
 from orbis.store import Store, new_run_id
 from orbis.trace import render, safe, to_jsonl
 
+# Built at runtime so secret scanners do not flag this obviously fake key.
+FAKE_KEY = "sk-" + "ant-api03-" + "ABCDEFGHIJKLMNOP"
+
 
 def _store(tmp_path: Path, **kw: object) -> Store:
     return Store(tmp_path / "state", **kw)  # type: ignore[arg-type]
@@ -123,7 +126,7 @@ def test_secrets_never_reach_disk(tmp_path: Path, monkeypatch: pytest.MonkeyPatc
             rid,
             "test",
             "agent",
-            {"nested": {"list": [f"key is {secret}", "sk-" "ant-api03-ABCDEFGHIJKLMNOP"]}},
+            {"nested": {"list": [f"key is {secret}", FAKE_KEY]}},
         )
         store.update_run(rid, error=f"boom {secret}")
         ev = store.events(rid)[0]
@@ -131,7 +134,7 @@ def test_secrets_never_reach_disk(tmp_path: Path, monkeypatch: pytest.MonkeyPatc
         assert "sk-ant-api03" not in ev.payload["nested"]["list"][1]
     data = all_state_bytes(tmp_path / "state")
     assert secret.encode() not in data
-    assert b"sk-" b"ant-api03-ABCDEFGHIJKLMNOP" not in data
+    assert FAKE_KEY.encode() not in data
 
 
 def test_dead_process_runs_are_marked_interrupted(tmp_path: Path) -> None:

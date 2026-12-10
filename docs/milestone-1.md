@@ -1,6 +1,7 @@
 # Milestone 1: single-agent secure harness
 
-> Status: **approved 2026-12-11** ([decisions.md](decisions.md)); in progress.
+> Status: **implemented 2026-12-11**, except criterion 17 (a live paid run), which awaits the owner's go-ahead.
+> Approved scope: [decisions.md](decisions.md).
 > Last reviewed: 2026-12-11.
 
 ## Goal
@@ -196,6 +197,37 @@ Milestone 1 is done when **all** of these are true, each demonstrated by an auto
 | 6 | Run loop: state machine, limits, timeout, cancel, interrupted detection, verifiers, retries | Every terminal status |
 | 7 | Real adapter (mocked tests), `orbis run/status/trace/cancel`, example files | CLI end-to-end with scripted adapter |
 | 8 | README, CONTRIBUTING, docs updates; then a live run **only with your approval** | — |
+
+## Acceptance status (2026-12-11)
+
+All automated checks pass locally on Windows with Python 3.13: `pytest` (141 tests, 1 skipped because
+this machine does not permit creating symlinks; the equivalent Windows junction test runs and passes),
+`ruff check`, `ruff format --check`, and `mypy --strict`. CI has not run yet because the repository has
+no remote.
+
+| # | Criterion | Evidence |
+|---|---|---|
+| 1 | Submit a task (CLI and library) | `tests/test_cli.py::test_run_status_trace_end_to_end`, `tests/test_harness.py` |
+| 2 | Contract validation | `tests/test_contracts.py`, `tests/test_governance.py` (ceilings) |
+| 3 | Correct context, only effective tool schemas | `test_agent_receives_correct_context_and_only_permitted_tools` |
+| 4 | Permissions enforced | `test_unpermitted_tools_are_denied_and_never_executed` |
+| 5 | Validated tool interface, path jail | `test_invalid_arguments_are_rejected_before_execution`, `tests/test_workspace_and_tools.py` |
+| 6 | Limits enforced, fail closed on unknown price | `test_step_limit`, `test_tool_call_limit`, `test_token_limit`, `test_cost_limit`, `test_wall_clock_timeout_*`, `test_unknown_price_fails_closed` |
+| 7 | State survives restart, `interrupted` detection | `test_state_survives_a_new_process`, `test_crashed_run_is_marked_interrupted_on_next_start` |
+| 8 | Independent verification | `test_false_completion_claim_*` |
+| 9 | Accurate outcomes and exit codes | one test per status in `tests/test_harness.py`; `tests/test_cli.py` |
+| 10 | Readable trace, JSONL | `tests/test_cli.py`, `test_rendering_strips_terminal_escapes` |
+| 11 | No secret leakage | `test_secrets_never_reach_the_store`, `test_secrets_never_reach_disk` |
+| 12 | Provider isolation, no paid calls in tests | `test_provider_sdks_are_imported_only_inside_their_adapter`; Anthropic tests use a local stub server |
+| 13 | Quality gates | commands above; `.github/workflows/ci.yml` |
+| 14 | Docs | `README.md`, `CONTRIBUTING.md`, `LICENSE`, `NOTICE` |
+| 15 | Injection contained | `tests/test_injection.py` |
+| 16 | Tamper evidence | `tests/test_store.py::test_chain_detects_*`, `orbis trace --verify` in `tests/test_cli.py` |
+| 17 | Live run with Claude | **Not done.** Needs the owner's approval (paid API, about $0.02 to $0.05) |
+
+Differences from the original plan: modules are flat (`harness.py`, `governance.py`, ...) instead of a
+`harness/` sub-package, the Anthropic module is `models/anthropic_adapter.py`, and the CLI arrived in one
+step rather than being split across steps 2 and 7.
 
 ## Prompt-injection example (D-002)
 

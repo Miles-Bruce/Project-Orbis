@@ -2,7 +2,176 @@
 
 **OPEN-SOURCE AGENT UNIVERSE** · *One world. Infinite possibilities.*
 
-> Status: **pre-alpha, under construction.** Milestone 1 (a single-agent secure harness) is being built.
-> See [docs/](docs/) for the plan.
+ORBIS is an open-source foundation for running AI agents you can trust: every agent works inside a
+**harness** that enforces permissions, budgets and time limits **in code**, records a tamper-evident trace
+of everything it does, and checks the result **independently** instead of taking the agent's word for it.
 
-Licensed under the [Apache License 2.0](LICENSE).
+The long-term goal is a universe of agents that create specialised helpers, collaborate, share memory and
+improve over time. That is built step by step on top of this harness. See the [roadmap](docs/roadmap.md).
+
+> **Status: pre-alpha.** Milestone 1, a single-agent secure harness, is implemented and tested.
+> Multi-agent teams, memory, MCP and A2A interoperability are **planned, not built**. Do not use ORBIS
+> for anything important yet.
+
+## What works today (Milestone 1)
+
+- **Declarative files:** agents (*Agent Genomes*) and tasks (*Task Contracts*) are small, versioned YAML
+  files, validated strictly. Unknown fields are errors, so a typo can't silently switch off a safety
+  setting.
+- **Least privilege:** an agent may use a tool only if its genome, the task, *and* the operator's policy
+  all allow it. Everything else is refused and logged.
+- **Two narrowly scoped tools:** `read_file` and `write_file`, confined to a per-run workspace folder.
+  Paths that escape it (`..`, absolute paths, drive letters, symlinks, Windows junctions) are blocked.
+- **Hard limits:** model turns, tool calls, tokens, estimated cost in USD, wall-clock time, and
+  verification attempts. A limit above the operator's ceiling rejects the run. An unknown model price
+  rejects the run, so an unknown cost is never treated as zero.
+- **Independent verification:** only the harness's verifiers can mark a run `succeeded`.
+- **Observable and tamper-evident:** every step is written to a local SQLite database as a hash-chained
+  event; `orbis trace --verify` detects edits. Secrets are redacted before anything is stored.
+- **Survives crashes:** state is on disk after every step; runs killed mid-way are marked `interrupted`.
+- **Provider-agnostic:** one small adapter interface. Ships with Claude (via Anthropic's official SDK) and
+  an offline *scripted* adapter for free, deterministic runs. More providers come in Milestone 2.
+- **Prompt-injection drill:** an example task hides a malicious instruction in its input file; tests prove
+  the harness contains a model that obeys it.
+
+## Quick start (free, offline, about 2 minutes)
+
+Requires Python 3.11 or newer.
+
+```bash
+git clone <this repository> project-orbis
+cd project-orbis
+python -m venv .venv
+# Windows:  .venv\Scripts\activate      macOS/Linux:  source .venv/bin/activate
+pip install -e ".[anthropic]"
+```
+
+Run the prompt-injection drill with a pre-written script instead of a real model (no account, no cost):
+
+```bash
+orbis run examples/injection-guard/task.yaml \
+  --agent examples/injection-guard/agent.yaml \
+  --script examples/injection-guard/script.yaml
+```
+
+You will see each event as it happens, then a summary like:
+
+```text
+status: succeeded   verifiers: 2/2 passed   steps: 3   tool calls: 2   tokens: 1,873   est. cost: $0.0000
+run id: 20261211-200532-376d00
+final trace hash: ac7fedac63da...
+inspect: orbis trace 20261211-200532-376d00
+```
+
+Then look around:
+
+```bash
+orbis status                       # recent runs
+orbis trace <run-id>               # what happened, step by step
+orbis trace <run-id> --verify      # check the trace has not been altered
+orbis trace <run-id> --json        # export as JSON Lines
+```
+
+Runs are stored in `./.orbis/` (set `ORBIS_STATE_DIR` or `--state-dir` to change it). Each run's files
+are in `.orbis/runs/<run-id>/workspace/`.
+
+## Running with a real model (Claude)
+
+This calls Anthropic's paid API. The example tasks cap spending at $0.10 to $0.15 per run; a typical run
+of `hello-file` costs a few cents.
+
+1. Sign in once with `ant auth login` (Anthropic's CLI), **or** set `ANTHROPIC_API_KEY` in your
+   environment (see `.env.example`). ORBIS never reads keys from task or agent files.
+2. Run without `--script`:
+
+```bash
+orbis run examples/hello-file/task.yaml --agent examples/hello-file/agent.yaml
+```
+
+The agent's model is set in its genome (`model.provider`, `model.model`). The default is
+`claude-opus-5-5` with `effort: medium`.
+
+## Use it as a library
+
+```python
+import orbis
+
+task = orbis.load_task("examples/hello-file/task.yaml")
+agent = orbis.load_genome("examples/hello-file/agent.yaml")
+
+with orbis.Harness.from_default_config() as harness:
+    result = harness.run(
+        task, agent, adapter=orbis.ScriptedAdapter.from_file("examples/hello-file/script.yaml")
+    )
+
+print(result.status, result.cost_usd, result.final_hash)
+for event in result.events():
+    print(event.seq, event.type, event.payload)
+```
+
+Leave out `adapter=` to use the model named in the genome.
+
+## Writing your own agents and tasks
+
+Copy a folder in [examples/](examples/) and edit it. `orbis validate my-task.yaml my-agent.yaml` checks
+your files, and `orbis schema task|genome|policy` prints a JSON Schema so editors and other languages can
+validate them too. Key ideas:
+
+- A **task** states the objective, deliverables, requirements, which tools it allows, its limits, and at
+  least one **verifier** (`file_exists`, `file_absent`, `file_contains`, `file_equals`). The agent sees
+  the human-readable `acceptance_criteria`, never the verifiers.
+- Input files go **inline** in the task (`inputs: [{path, content}]`), so a task file can never pull files
+  from your computer into a prompt.
+- An operator **policy** (`.orbis/policy.yaml`, optional) sets hard ceilings, allowed providers and tools,
+  quotas and prices. Tasks and agents can only narrow it.
+
+## How ORBIS keeps an agent in bounds
+
+| Risk | What ORBIS does |
+|---|---|
+| The model is tricked by text in a file | It can only *request* actions; code checks every request |
+| It calls a tool it shouldn't | Refused and logged; the tool never runs |
+| It writes outside its folder | Blocked by path rules and filesystem checks |
+| It loops forever or overspends | Turn, tool, token, cost and time limits stop it |
+| It says "done" when it isn't | Independent verifiers decide; failures are retried only within limits |
+| Someone edits the log afterwards | The hash chain no longer verifies |
+| An API key leaks into the log | Configured secrets and common key shapes are redacted before storage |
+
+Full analysis: [docs/threat-model.md](docs/threat-model.md).
+
+## Known limitations
+
+- One agent, one task at a time. No delegation, memory, MCP or A2A yet.
+- Tools run in the ORBIS process. That is fine for the two file tools, and it is why no tool can run
+  shell commands or code yet.
+- The trace is tamper-*evident*, not tamper-*proof*: someone with write access to `.orbis/orbis.db` can
+  rebuild the whole chain. Keep the final hash printed at the end of a run if it matters.
+- Costs are estimates from a price table (as of 2026-11-03) and can go out of date. Unknown models are
+  priced conservatively or rejected.
+- Interrupted runs are detected but cannot be resumed yet (Milestone 2).
+- Whatever is in the prompt is sent to the model provider you choose.
+
+## Project layout
+
+```text
+src/orbis/        the harness (contracts, governance, tools, workspace, models, store, trace, cli)
+examples/         ready-to-run tasks, agents and offline scripts
+tests/            automated tests (no network, no paid calls)
+docs/             architecture, threat model, roadmap, decisions
+```
+
+## Development
+
+```bash
+pip install -e ".[dev]"
+python -m pytest          # tests
+python -m ruff check .    # lint
+python -m ruff format .   # format
+python -m mypy            # type check
+```
+
+See [CONTRIBUTING.md](CONTRIBUTING.md). Every commit needs a `Signed-off-by:` line (`git commit -s`).
+
+## License
+
+[Apache License 2.0](LICENSE). Copyright 2026 The Project ORBIS Authors.

@@ -1,7 +1,7 @@
 # ORBIS planning package
 
 **Status: plan approved by the owner on 2026-12-11** (see [decisions.md](decisions.md)). Milestone 1 is
-being built. A feature counts as implemented only when the code and tests that prove it exist.
+implemented ([acceptance status](milestone-1.md#acceptance-status-2026-12-11)). A feature counts as implemented only when the code and tests that prove it exist.
 
 The folder [alt-plan-from-project-thread/](alt-plan-from-project-thread/) holds an alternative plan written
 in another session. It is kept for reference only and is not the plan of record.
