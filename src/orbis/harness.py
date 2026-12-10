@@ -1,0 +1,529 @@
+"""The ORBIS harness: runs one agent on one task under enforced limits (harness layer 4).
+
+Lifecycle: created -> running <-> verifying -> succeeded | failed | budget_exceeded | timed_out |
+cancelled, or rejected before starting, or interrupted if the process dies (detected on next start).
+
+Only the verifiers can move a run to ``succeeded``. The agent saying it is done only starts verification.
+"""
+
+from __future__ import annotations
+
+import contextlib
+import os
+import time
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+from . import __version__
+from .context import build_system_prompt, build_task_message, verification_feedback, wrap_tool_output
+from .contracts import AgentGenome, HarnessPolicy, TaskContract, content_hash, load_policy
+from .errors import ContractError, ModelError, OrbisError, PolicyViolation, ToolInputError, WorkspaceError
+from .governance import RunPlan, authorize, resolve_plan
+from .models import (
+    ModelAdapter,
+    ModelRequest,
+    ModelTimeout,
+    ToolCall,
+    ToolResult,
+    ToolResultsMessage,
+    ToolSpec,
+    UserMessage,
+    create_adapter,
+)
+from .models.base import Message
+from .pricing import ModelUsage, estimate_cost, price_key
+from .redaction import Redactor
+from .store import Event, Store, new_run_id
+from .tools import ToolContext, ToolRegistry, ToolTimeout, call_with_timeout, default_registry
+from .verify import CheckResult, run_verifiers
+from .workspace import Workspace
+
+EventCallback = Callable[[Event], None]
+PREVIEW_CHARS = 2000
+
+EXIT_CODES = {
+    "succeeded": 0,
+    "failed": 1,
+    "rejected": 2,
+    "budget_exceeded": 3,
+    "timed_out": 4,
+    "interrupted": 5,
+    "cancelled": 130,
+}
+
+
+def default_state_dir() -> Path:
+    return Path(os.environ.get("ORBIS_STATE_DIR") or Path.cwd() / ".orbis")
+
+
+def _preview(value: Any, limit: int = PREVIEW_CHARS) -> Any:
+    if isinstance(value, str):
+        return value if len(value) <= limit else value[:limit] + f"…[{len(value)} chars total]"
+    if isinstance(value, dict):
+        return {str(k): _preview(v, limit) for k, v in value.items()}
+    if isinstance(value, list | tuple):
+        return [_preview(v, limit) for v in value]
+    return value
+
+
+@dataclass
+class RunResult:
+    run_id: str
+    status: str
+    reason: str
+    steps: int
+    tool_calls: int
+    input_tokens: int
+    output_tokens: int
+    cost_usd: float
+    cost_conservative: bool
+    checks: list[CheckResult]
+    final_hash: str
+    workspace: Path
+    _store: Store = field(repr=False)
+
+    @property
+    def succeeded(self) -> bool:
+        return self.status == "succeeded"
+
+    @property
+    def total_tokens(self) -> int:
+        return self.input_tokens + self.output_tokens
+
+    @property
+    def exit_code(self) -> int:
+        return EXIT_CODES.get(self.status, 1)
+
+    def events(self) -> list[Event]:
+        return self._store.events(self.run_id)
+
+
+class Harness:
+    """Entry point for running tasks. One Harness can run many tasks, one at a time."""
+
+    def __init__(
+        self,
+        *,
+        state_dir: str | Path | None = None,
+        policy: HarnessPolicy | None = None,
+        registry: ToolRegistry | None = None,
+    ) -> None:
+        self.state_dir = Path(state_dir) if state_dir is not None else default_state_dir()
+        self.policy = policy or HarnessPolicy()
+        self.registry = registry or default_registry()
+        self.store = Store(self.state_dir, Redactor.from_env(self.policy.secret_env_vars))
+
+    @classmethod
+    def from_default_config(
+        cls, state_dir: str | Path | None = None, policy_path: str | Path | None = None
+    ) -> Harness:
+        """Use ``policy_path``, else ``<state_dir>/policy.yaml`` if it exists, else built-in defaults."""
+        sd = Path(state_dir) if state_dir is not None else default_state_dir()
+        path = Path(policy_path) if policy_path is not None else sd / "policy.yaml"
+        policy = load_policy(path) if policy_path is not None or path.exists() else HarnessPolicy()
+        return cls(state_dir=sd, policy=policy)
+
+    def close(self) -> None:
+        self.store.close()
+
+    def __enter__(self) -> Harness:
+        return self
+
+    def __exit__(self, *exc: object) -> None:
+        self.close()
+
+    def cancel(self, run_id: str) -> bool:
+        return self.store.request_cancel(self.store.find_run(run_id).run_id)
+
+    def recover(self) -> list[str]:
+        return self.store.mark_interrupted_runs()
+
+    def run(
+        self,
+        task: TaskContract,
+        genome: AgentGenome,
+        *,
+        adapter: ModelAdapter | None = None,
+        on_event: EventCallback | None = None,
+        run_id: str | None = None,
+    ) -> RunResult:
+        self.recover()
+        return _Run(self, task, genome, adapter, on_event, run_id or new_run_id()).execute()
+
+
+class _Stop(Exception):
+    def __init__(self, status: str, reason: str) -> None:
+        super().__init__(reason)
+        self.status = status
+        self.reason = reason
+
+
+class _Run:
+    def __init__(
+        self,
+        harness: Harness,
+        task: TaskContract,
+        genome: AgentGenome,
+        adapter: ModelAdapter | None,
+        on_event: EventCallback | None,
+        run_id: str,
+    ) -> None:
+        self.h = harness
+        self.store = harness.store
+        self.policy = harness.policy
+        self.task = task
+        self.genome = genome
+        self.on_event = on_event
+        self.run_id = run_id
+        self.adapter_error: str | None = None
+        if adapter is None:
+            try:
+                adapter = create_adapter(genome.model)
+            except (ContractError, ModelError) as exc:
+                self.adapter_error = str(exc)
+        self.adapter = adapter
+        self.provider = adapter.provider if adapter else genome.model.provider
+        self.model = adapter.model if adapter else genome.model.model
+        self.workspace_dir = harness.state_dir / "runs" / run_id / "workspace"
+        self.steps = 0
+        self.tool_calls = 0
+        self.attempts = 0
+        self.input_tokens = 0
+        self.output_tokens = 0
+        self.cost = 0.0
+        self.cost_conservative = False
+        self.step_cost = 0.0
+        self.models_used: dict[str, dict[str, int]] = {}
+        self.checks: list[CheckResult] = []
+        self.pending_stop: _Stop | None = None
+        self.deadline = 0.0
+
+    # --------------------------------------------------------------------------------- plumbing
+
+    def emit(self, type_: str, actor: str, payload: dict[str, Any]) -> Event:
+        event = self.store.append_event(self.run_id, type_, actor, payload)
+        if self.on_event is not None:
+            with contextlib.suppress(Exception):  # a display callback must never break a run
+                self.on_event(event)
+        return event
+
+    def finish(self, status: str, reason: str = "") -> RunResult:
+        self.emit(
+            "run.finished",
+            "harness",
+            {
+                "status": status,
+                "reason": reason,
+                "steps": self.steps,
+                "tool_calls": self.tool_calls,
+                "attempts": self.attempts,
+                "input_tokens": self.input_tokens,
+                "output_tokens": self.output_tokens,
+                "total_tokens": self.input_tokens + self.output_tokens,
+                "cost_usd": round(self.cost, 6),
+                "cost_conservative": self.cost_conservative,
+                "models_used": self.models_used,
+            },
+        )
+        self.store.update_run(
+            self.run_id,
+            status=status,
+            finished_at=time.time(),
+            error=reason or None,
+            cost_usd=round(self.cost, 6),
+            usage={
+                "steps": self.steps,
+                "tool_calls": self.tool_calls,
+                "attempts": self.attempts,
+                "input_tokens": self.input_tokens,
+                "output_tokens": self.output_tokens,
+                "cost_conservative": self.cost_conservative,
+            },
+        )
+        record = self.store.get_run(self.run_id)
+        return RunResult(
+            run_id=self.run_id,
+            status=status,
+            reason=reason,
+            steps=self.steps,
+            tool_calls=self.tool_calls,
+            input_tokens=self.input_tokens,
+            output_tokens=self.output_tokens,
+            cost_usd=self.cost,
+            cost_conservative=self.cost_conservative,
+            checks=self.checks,
+            final_hash=record.last_hash,
+            workspace=self.workspace_dir,
+            _store=self.store,
+        )
+
+    # ---------------------------------------------------------------------------------- execute
+
+    def execute(self) -> RunResult:
+        self.store.create_run(
+            self.run_id,
+            task_id=self.task.task_id,
+            agent_ref=self.genome.ref,
+            provider=self.provider,
+            model=self.model,
+            task_hash=content_hash(self.task),
+            genome_hash=content_hash(self.genome),
+            policy_hash=content_hash(self.policy),
+            orbis_version=__version__,
+            workspace=str(self.workspace_dir),
+        )
+        self.emit(
+            "run.created",
+            "harness",
+            {
+                "task_id": self.task.task_id,
+                "parent_task_id": self.task.parent_task_id,
+                "agent": self.genome.ref,
+                "provider": self.provider,
+                "model": self.model,
+                "orbis_version": __version__,
+            },
+        )
+        try:
+            if self.adapter_error is not None:
+                raise PolicyViolation(f"run rejected: {self.adapter_error}")
+            plan = resolve_plan(
+                self.task,
+                self.genome,
+                self.policy,
+                self.h.registry,
+                provider=self.provider,
+                model=self.model,
+            )
+            workspace = Workspace(
+                self.workspace_dir,
+                quota_bytes=self.policy.workspace_quota_bytes,
+                max_file_bytes=self.policy.max_file_bytes,
+            )
+            input_sizes = {f.path: workspace.write_text(f.path, f.content) for f in self.task.inputs}
+        except (PolicyViolation, WorkspaceError) as exc:
+            self.emit("run.rejected", "governance", {"reason": str(exc)})
+            return self.finish("rejected", str(exc))
+
+        self.store.update_run(
+            self.run_id,
+            status="running",
+            effective_tools=list(plan.tools),
+            limits=plan.limits.model_dump(),
+        )
+        self.emit(
+            "run.started",
+            "harness",
+            {
+                "tools": list(plan.tools),
+                "limits": plan.limits.model_dump(),
+                "autonomy": plan.autonomy,
+                "notes": list(plan.notes),
+                "inputs": input_sizes,
+                "price_per_mtok": self.policy.price_table()[price_key(self.provider, self.model)],
+            },
+        )
+        assert self.adapter is not None
+        try:
+            return self.loop(plan, workspace, input_sizes)
+        except _Stop as stop:
+            return self.finish(stop.status, stop.reason)
+        except KeyboardInterrupt:
+            self.emit("run.cancelled", "harness", {"reason": "interrupted by the user (Ctrl+C)"})
+            self.finish("cancelled", "interrupted by the user (Ctrl+C)")
+            raise
+        except OrbisError as exc:
+            return self.finish("failed", f"{type(exc).__name__}: {exc}")
+        except Exception as exc:
+            self.finish("failed", f"internal error: {type(exc).__name__}: {exc}")
+            raise
+
+    def check_before_step(self, plan: RunPlan) -> None:
+        if self.store.is_cancel_requested(self.run_id):
+            self.emit("run.cancelled", "harness", {"reason": "cancel requested"})
+            raise _Stop("cancelled", "cancel requested")
+        if time.monotonic() >= self.deadline:
+            self.limit_exceeded("timeout_seconds", None, plan.limits.timeout_seconds)
+            raise _Stop("timed_out", f"run exceeded {plan.limits.timeout_seconds}s")
+        if self.steps >= plan.limits.max_steps:
+            self.limit_exceeded("max_steps", self.steps, plan.limits.max_steps)
+            raise _Stop("budget_exceeded", f"step limit of {plan.limits.max_steps} reached")
+
+    def limit_exceeded(self, name: str, used: Any, allowed: Any) -> None:
+        self.emit("limit.exceeded", "governance", {"limit": name, "used": used, "allowed": allowed})
+
+    def loop(self, plan: RunPlan, workspace: Workspace, input_sizes: dict[str, int]) -> RunResult:
+        assert self.adapter is not None
+        limits = plan.limits
+        self.deadline = time.monotonic() + limits.timeout_seconds
+        ctx = ToolContext(workspace=workspace, policy=self.policy)
+        specs = tuple(
+            ToolSpec(t.name, t.description, t.input_schema())
+            for t in (self.h.registry.get(n) for n in plan.tools)
+        )
+        system = build_system_prompt(self.genome)
+        messages: list[Message] = [UserMessage(build_task_message(self.task, plan.tools, input_sizes))]
+        prices = self.policy.price_table()
+
+        while True:
+            self.check_before_step(plan)
+            self.steps += 1
+            self.emit("model.request", "harness", {"step": self.steps, "messages": len(messages)})
+            remaining = self.deadline - time.monotonic()
+            try:
+                response = self.adapter.complete(
+                    ModelRequest(system, tuple(messages), specs, self.genome.model.max_output_tokens),
+                    timeout=remaining,
+                )
+            except ModelTimeout as exc:
+                if time.monotonic() >= self.deadline:
+                    self.limit_exceeded("timeout_seconds", None, limits.timeout_seconds)
+                    raise _Stop("timed_out", f"run exceeded {limits.timeout_seconds}s") from None
+                raise _Stop("failed", f"model timeout: {exc}") from None
+            except ModelError as exc:
+                raise _Stop("failed", f"model error: {exc}") from None
+
+            self.account(response.usage, prices)
+            self.emit(
+                "model.response",
+                "agent",
+                {
+                    "step": self.steps,
+                    "text": _preview(response.text),
+                    "tool_calls": [
+                        {"id": c.id, "name": c.name, "arguments": _preview(c.arguments, 300)}
+                        for c in response.tool_calls
+                    ],
+                    "stop_reason": response.stop_reason,
+                    "input_tokens": response.input_tokens,
+                    "output_tokens": response.output_tokens,
+                    "cost_usd": round(self.step_cost, 6),
+                    "served_by": response.served_by if response.served_by != self.model else None,
+                    "fallback_ran": bool(response.extra.get("fallback_ran")),
+                    "request_id": response.request_id,
+                },
+            )
+            messages.append(response.as_message())
+
+            if self.input_tokens + self.output_tokens > limits.max_tokens:
+                self.limit_exceeded("max_tokens", self.input_tokens + self.output_tokens, limits.max_tokens)
+                raise _Stop("budget_exceeded", f"token limit of {limits.max_tokens} exceeded")
+            if self.cost > limits.max_cost_usd:
+                self.limit_exceeded("max_cost_usd", round(self.cost, 6), limits.max_cost_usd)
+                raise _Stop("budget_exceeded", f"cost limit of ${limits.max_cost_usd} exceeded")
+            if response.stop_reason == "refusal":
+                category = response.refusal_category or "unspecified"
+                raise _Stop("failed", f"the model declined the request (category: {category})")
+
+            if response.tool_calls:
+                results = [self.handle_call(call, plan, ctx) for call in response.tool_calls]
+                messages.append(ToolResultsMessage(tuple(results)))
+                if self.pending_stop is not None:
+                    raise self.pending_stop
+                continue
+
+            if response.stop_reason == "max_tokens":
+                messages.append(
+                    UserMessage("Your previous reply was cut off by the output limit. Please continue.")
+                )
+                continue
+
+            # The agent claims it is done. Only the verifiers decide.
+            self.attempts += 1
+            self.emit(
+                "agent.claimed_done", "agent", {"attempt": self.attempts, "text": _preview(response.text)}
+            )
+            self.store.update_run(self.run_id, status="verifying")
+            self.emit("verification.started", "verifier", {"checks": len(self.task.verification)})
+            self.checks = run_verifiers(self.task.verification, workspace)
+            passed = all(c.passed for c in self.checks)
+            self.emit(
+                "verification.result",
+                "verifier",
+                {
+                    "attempt": self.attempts,
+                    "passed": passed,
+                    "checks": [
+                        {"check": c.check, "passed": c.passed, "detail": c.detail} for c in self.checks
+                    ],
+                },
+            )
+            if passed:
+                return self.finish("succeeded")
+            failed = "; ".join(f"{c.check}: {c.detail}" for c in self.checks if not c.passed)
+            if self.attempts >= limits.max_attempts:
+                return self.finish("failed", f"verification failed: {failed}")
+            self.store.update_run(self.run_id, status="running")
+            messages.append(
+                UserMessage(verification_feedback(self.checks, self.attempts, limits.max_attempts))
+            )
+
+    def account(self, usage: tuple[ModelUsage, ...], prices: dict[str, tuple[float, float]]) -> None:
+        estimate = estimate_cost(prices, self.provider, usage)
+        self.step_cost = estimate.usd
+        self.cost += estimate.usd
+        self.cost_conservative = self.cost_conservative or estimate.conservative
+        for u in usage:
+            self.input_tokens += u.input_tokens
+            self.output_tokens += u.output_tokens
+            entry = self.models_used.setdefault(u.model, {"input_tokens": 0, "output_tokens": 0})
+            entry["input_tokens"] += u.input_tokens
+            entry["output_tokens"] += u.output_tokens
+
+    def handle_call(self, call: ToolCall, plan: RunPlan, ctx: ToolContext) -> ToolResult:
+        limits = plan.limits
+        if self.pending_stop is not None:
+            return ToolResult(call.id, "Refused: the run is stopping.", is_error=True)
+        if self.tool_calls >= limits.max_tool_calls:
+            self.limit_exceeded("max_tool_calls", self.tool_calls + 1, limits.max_tool_calls)
+            self.pending_stop = _Stop(
+                "budget_exceeded", f"tool call limit of {limits.max_tool_calls} reached"
+            )
+            return ToolResult(call.id, "Refused: tool call limit reached.", is_error=True)
+        self.tool_calls += 1
+        self.emit(
+            "tool.requested",
+            "agent",
+            {"call_id": call.id, "name": call.name, "arguments": _preview(call.arguments, 300)},
+        )
+
+        reason = authorize(call.name, plan)
+        if reason is not None:
+            self.emit("tool.denied", "governance", {"call_id": call.id, "name": call.name, "reason": reason})
+            return ToolResult(call.id, f"Refused by the ORBIS harness: {reason}", is_error=True)
+
+        tool = self.h.registry.get(call.name)
+        try:
+            args = tool.validate(call.arguments)
+        except ToolInputError as exc:
+            self.emit("tool.failed", "tool", {"call_id": call.id, "name": call.name, "error": str(exc)})
+            return ToolResult(call.id, str(exc), is_error=True)
+
+        timeout = min(tool.timeout_seconds, self.deadline - time.monotonic())
+        if timeout <= 0:
+            self.pending_stop = _Stop("timed_out", f"run exceeded {limits.timeout_seconds}s")
+            return ToolResult(call.id, "Refused: the run is out of time.", is_error=True)
+        try:
+            outcome = call_with_timeout(lambda: tool.run(args, ctx), timeout)
+        except ToolTimeout as exc:
+            self.emit("tool.failed", "tool", {"call_id": call.id, "name": call.name, "error": str(exc)})
+            if time.monotonic() >= self.deadline:
+                self.pending_stop = _Stop("timed_out", f"run exceeded {limits.timeout_seconds}s")
+            return ToolResult(call.id, str(exc), is_error=True)
+        except WorkspaceError as exc:
+            self.emit("tool.failed", "tool", {"call_id": call.id, "name": call.name, "error": str(exc)})
+            return ToolResult(call.id, f"Error: {exc}", is_error=True)
+        except Exception as exc:
+            error = f"{type(exc).__name__}: {exc}"
+            self.emit("tool.failed", "tool", {"call_id": call.id, "name": call.name, "error": error})
+            return ToolResult(call.id, f"Error: {error}", is_error=True)
+
+        self.emit(
+            "tool.completed",
+            "tool",
+            {"call_id": call.id, "name": call.name, "summary": outcome.summary, "data": outcome.data},
+        )
+        output = outcome.output[: self.policy.max_tool_output_chars]
+        return ToolResult(call.id, wrap_tool_output(call.name, output))

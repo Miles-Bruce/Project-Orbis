@@ -1,9 +1,56 @@
 """ORBIS: open-source agent universe.
 
-A secure, observable harness for running AI agents under enforced permissions,
-budgets, and independent verification.
+A secure, observable harness for running AI agents under enforced permissions, budgets, and
+independent verification.
+
+Quick start::
+
+    import orbis
+
+    task = orbis.load_task("examples/hello-file/task.yaml")
+    agent = orbis.load_genome("examples/hello-file/agent.yaml")
+    with orbis.Harness.from_default_config() as harness:
+        result = harness.run(task, agent)
+    print(result.status, result.run_id)
 """
 
 __version__ = "0.1.0.dev0"
 
-__all__ = ["__version__"]
+from .contracts import (
+    AgentGenome,
+    HarnessPolicy,
+    TaskContract,
+    json_schema,
+    load_genome,
+    load_policy,
+    load_task,
+)
+from .errors import (
+    ContractError,
+    ModelError,
+    OrbisError,
+    PolicyViolation,
+    WorkspaceError,
+)
+from .harness import Harness, RunResult
+from .models import ModelAdapter, ScriptedAdapter
+
+__all__ = [
+    "AgentGenome",
+    "ContractError",
+    "Harness",
+    "HarnessPolicy",
+    "ModelAdapter",
+    "ModelError",
+    "OrbisError",
+    "PolicyViolation",
+    "RunResult",
+    "ScriptedAdapter",
+    "TaskContract",
+    "WorkspaceError",
+    "__version__",
+    "json_schema",
+    "load_genome",
+    "load_policy",
+    "load_task",
+]
