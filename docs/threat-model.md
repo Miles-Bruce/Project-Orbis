@@ -1,6 +1,6 @@
 # ORBIS threat model
 
-> Status: **proposed**. Covers Milestone 1 in detail and flags threats that later milestones must handle.
+> Status: **approved** 2026-12-11. Covers Milestone 1 in detail and flags threats that later milestones must handle.
 > Last reviewed: 2026-12-11. This document must be updated whenever a new tool, adapter, protocol, or
 > storage feature is added.
 
@@ -75,7 +75,7 @@ Status column: **M1** = implemented and tested in Milestone 1 (once M1 is done);
 | T10 | **Secrets committed to git** | `.env` file pushed to GitHub | `.gitignore` covers `.env` and local state; only `*.example` config files are committed. A secret-scanning step in CI. | M1 |
 | T11 | **Terminal escape injection** | Model output contains control characters that rewrite the terminal when you view a trace | Control and escape characters are stripped when rendering traces. | M1 |
 | T12 | **Unsafe YAML loading** | Crafted YAML constructs Python objects | `yaml.safe_load` only; file size limit. | M1 |
-| T13 | **Trace tampering or loss** | Crash loses the last events | Events are written transactionally before the next step proceeds; append-only by API. (A determined local attacker with file access can still edit the SQLite file: see residual risks.) | M1 (partial) |
+| T13 | **Trace tampering or loss** | Crash loses the last events; someone edits history | Events are written transactionally before the next step proceeds; append-only by API; each event stores the hash of the previous one, so `orbis trace --verify` detects edits, deletions and reordering. (Someone with write access can recompute the whole chain: tamper-*evident*, not tamper-*proof*. The final hash is printed at run end so it can be recorded elsewhere.) | M1 |
 | T14 | **Stuck "running" state after crash** | Power loss mid-run | On start, runs still marked `running` by a dead process are marked `interrupted`. | M1 |
 | T15 | **Tool hangs** | A tool never returns | Per-tool timeout; run deadline. (In-process Python tools cannot be force-killed; M1 tools are simple file writes. Isolated processes come with riskier tools.) | M1 (partial) |
 | T16 | **Disk exhaustion** | Agent writes a 50 GB file | Per-file and per-workspace size quotas in the write tool. | M1 |
@@ -110,3 +110,5 @@ Status column: **M1** = implemented and tested in Milestone 1 (once M1 is done);
 7. A cost budget with an unknown model price is rejected before the run starts.
 8. After a simulated crash, the run's events are intact and its status becomes `interrupted`.
 9. Cancelling a run stops it before its next step and records `cancelled`.
+10. Any modification of a stored trace event is detected by chain verification.
+11. A planted instruction in workspace content cannot cause an out-of-workspace write or a disallowed tool call.

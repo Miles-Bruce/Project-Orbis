@@ -1,6 +1,6 @@
 # ORBIS architecture overview
 
-> Status: **proposed**, awaiting owner approval. Nothing here is implemented yet.
+> Status: **approved** 2026-12-11 ([decisions.md](decisions.md)).
 > Last reviewed: 2026-12-11.
 
 ## 1. The idea in plain language
@@ -204,7 +204,7 @@ sequenceDiagram
     participant G as Governance
     participant DB as Run store (SQLite)
     participant M as Model adapter
-    participant T as Tool (write_file)
+    participant T as Tool (read_file / write_file)
     participant V as Verifier
 
     U->>CLI: orbis run task.yaml --agent agent.yaml
@@ -320,11 +320,10 @@ project-orbis/
 │   ├── models/
 │   │   ├── base.py          # ModelAdapter interface + normalized types
 │   │   ├── scripted.py      # deterministic offline adapter (tests, free demo)
-│   │   └── <provider>.py    # one real adapter (see tech-stack.md, open decision)
+│   │   └── anthropic.py     # Claude via the official SDK (decision D-005)
 │   ├── store.py             # SQLite run + event store (layer 5)
 │   ├── trace.py             # human-readable trace rendering
-│   ├── tools_builtin/
-│   │   └── write_file.py    # the one safe tool
+│   ├── tools_builtin.py     # read_file + write_file (workspace only)
 │   └── cli.py               # `orbis` command
 ├── examples/hello-file/     # task.yaml + agent.yaml
 ├── tests/

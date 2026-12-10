@@ -1,6 +1,6 @@
 # ORBIS roadmap
 
-> Status: **proposed**. Milestones are ordered by dependency, not by date. The order may change when
+> Status: **approved** 2026-12-11. Milestones are ordered by dependency, not by date. The order may change when
 > evidence from earlier milestones suggests a better sequence. Last reviewed: 2026-12-11.
 
 ## Dependency map
@@ -24,7 +24,7 @@ signature feature and does not depend on multi-agent work.
 
 ---
 
-## M0: Planning and repository foundation (in progress)
+## M0: Planning and repository foundation (done)
 
 - Planning package in `docs/` (this set of documents).
 - Git repository initialised; master context PDF stored in `docs/`.
@@ -44,7 +44,7 @@ Full scope and acceptance criteria: [milestone-1.md](milestone-1.md).
 - **Checkpoints and resume** for interrupted runs.
 - **Record and replay:** record a live run's model responses and replay them later for free, deterministic
   reproduction (powers reproducible bug reports and the offline demo).
-- A read-only file tool and a small set of additional verifiers.
+- A small set of additional verifiers.
 - **Exit:** example tasks pass on two providers; an MCP tool runs under governance; a crashed run resumes;
   a recorded run replays identically.
 

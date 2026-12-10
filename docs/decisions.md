@@ -1,0 +1,25 @@
+# Decision log
+
+Each entry records what was decided, by whom, when, and why. Newest first.
+
+## D-001 to D-006: Plan approval (owner, 2026-12-11)
+
+| ID | Decision | Notes |
+|---|---|---|
+| D-001 | **Base plan:** the planning package in `docs/` is approved, plus three ideas from the alternative package in [alt-plan-from-project-thread/](alt-plan-from-project-thread/) | See D-002 to D-004 |
+| D-002 | **Planted "bad instruction" test:** the Milestone 1 examples include an input file containing a prompt-injection attempt, and tests prove the harness contains it | Adopted from the alternative plan |
+| D-003 | **Tamper-evident trace:** each trace event includes the hash of the previous event (a hash chain), and `orbis trace --verify` checks it | Tamper-*evident*, not tamper-*proof*: someone with write access to the database can recompute the chain. The final hash is printed at the end of each run so it can be noted elsewhere |
+| D-004 | **Read-and-write file tools:** Milestone 1 ships `read_file` and `write_file`, both confined to the run workspace | Adopted from the alternative plan; previously `read_file` was M2 |
+| D-005 | **First real model provider:** Claude through Anthropic's official Python SDK. The free OpenAI-compatible adapter (Ollama and others) follows in Milestone 2 | Live runs cost roughly $0.02 to $0.05 each and only happen with the owner's approval. Tests never call a paid API |
+| D-006 | **License:** Apache-2.0. **Contributions:** Developer Certificate of Origin, with a `Signed-off-by:` line on every commit | |
+| D-007 | **Alternative plan folder:** kept in `docs/alt-plan-from-project-thread/` as reference, to be deleted later once nothing in it is still needed | Deleting it requires the owner's go-ahead |
+
+## D-008: Server-side refusal fallback enabled by default for Claude (engineering, 2026-12-11)
+
+When a Claude model declines a request for safety reasons, Anthropic's API can re-run it on a
+recommended fallback model inside the same call (`fallbacks: "default"`). The Anthropic adapter turns this
+on by default so a run is not lost to a classifier false positive. Effects:
+
+- The trace records which model actually answered each turn.
+- Cost is computed per attempt from the API's per-attempt usage, at each model's own price.
+- An agent genome can turn it off with `model.options.fallbacks: "off"`.

@@ -1,7 +1,10 @@
 # ORBIS planning package
 
-**Status: PLANNING. Nothing described in these documents is implemented yet** unless a document says
-otherwise and points to the code and tests that prove it.
+**Status: plan approved by the owner on 2026-12-11** (see [decisions.md](decisions.md)). Milestone 1 is
+being built. A feature counts as implemented only when the code and tests that prove it exist.
+
+The folder [alt-plan-from-project-thread/](alt-plan-from-project-thread/) holds an alternative plan written
+in another session. It is kept for reference only and is not the plan of record.
 
 Read in this order:
 
@@ -14,11 +17,12 @@ Read in this order:
 | 4 | [threat-model.md](threat-model.md) | What can go wrong, who could cause it, and how ORBIS defends against it |
 | 5 | [roadmap.md](roadmap.md) | The order in which things get built, milestone by milestone |
 | 6 | [milestone-1.md](milestone-1.md) | Exactly what Milestone 1 delivers, and how we prove it works |
+| 7 | [decisions.md](decisions.md) | What the owner decided, and when |
 
 ## Conventions used in these docs
 
-- **Decided** means the owner has approved it. **Proposed** means it is a recommendation waiting for
-  approval. Everything in this package is *proposed* until the owner signs off.
+- **Decided** means the owner has approved it ([decisions.md](decisions.md)). **Proposed** means it is a
+  recommendation waiting for approval.
 - **M1, M2, ...** refer to milestones in [roadmap.md](roadmap.md).
 - Diagrams use [Mermaid](https://mermaid.js.org/), which GitHub renders automatically.
 - External standards are cited with the version that was checked and the date it was checked, because

@@ -1,6 +1,6 @@
 # Technology stack proposal
 
-> Status: **proposed**, awaiting owner approval. Last reviewed: 2026-12-11.
+> Status: **approved** 2026-12-11 ([decisions.md](decisions.md)). Last reviewed: 2026-12-11.
 
 The guiding rule: **add a technology only when the current milestone needs it.** Each choice below says
 what it is, why we picked it, what we gave up, and when it enters the project.
@@ -34,7 +34,7 @@ benchmarks show this matters, we can add a small compiled helper later without c
 |---|---|---|---|
 | **pydantic** (v2) | Validate Task Contracts, Agent Genomes, tool arguments; export JSON Schema | The standard for typed validation in Python; generated JSON Schemas let *other languages* validate ORBIS files too (portability) | Hand-written validation: more code, more bugs |
 | **PyYAML** | Read `.yaml` genome and task files | YAML is the most human-friendly format for these files, and the master context uses it. We use `safe_load` only, which cannot construct arbitrary objects | TOML (stdlib reader, but awkward for nested lists); JSON (no comments) |
-| *Model adapter's client library* | Talk to one model provider | Depends on the open decision in §3 | |
+| **anthropic** (optional extra) | Talk to Claude | Official SDK (D-005); installed only with `pip install project-orbis[anthropic]` | Raw HTTP: more code to maintain |
 | **Standard library** | `sqlite3` (state), `argparse` (CLI), `hashlib`, `json`, `pathlib`, `logging` | Zero install cost, stable for decades | |
 
 Development-only tools (not shipped to users): **pytest** (tests), **ruff** (lint and formatting),
@@ -44,7 +44,7 @@ Packaging: a standard `pyproject.toml` with the **hatchling** build backend. Wor
 `pip install -e .` inside a virtual environment. [uv](https://docs.astral.sh/uv/) is a faster optional
 tool that we will document but not require.
 
-## 3. Open decision: which real model adapter comes first?
+## 3. Which real model adapter comes first? (decided: A, see D-005)
 
 Milestone 1 ships the **adapter interface**, a **scripted adapter** (replays pre-written responses; used by
 tests and by a free offline demo; it is a second implementation of the interface from day one, which
