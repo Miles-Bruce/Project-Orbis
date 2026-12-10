@@ -1,0 +1,339 @@
+# ORBIS architecture overview
+
+> Status: **proposed**, awaiting owner approval. Nothing here is implemented yet.
+> Last reviewed: 2026-12-11.
+
+## 1. The idea in plain language
+
+Think of ORBIS as a **workshop with a strict foreman**.
+
+- **Agents** are workers. Each one has a written job description (its *Agent Genome*).
+- **Tasks** arrive as written work orders (*Task Contracts*) that say what must be done, what tools may be
+  used, how much time and money may be spent, and how success will be checked.
+- **The harness** is the foreman and the workshop itself. It hands the worker only the tools the work
+  order allows, watches the clock and the budget, writes down everything that happens, and, crucially,
+  **inspects the finished work itself** instead of trusting the worker's "I'm done".
+- **Models** (Claude, GPT, Llama, and others) are the workers' brains. They are plug-in parts. Swapping
+  one brain for another must not require rebuilding the workshop.
+
+Everything else in the long-term vision (many agents collaborating, shared memory, agents that improve
+over time) is built **on top of** this foreman. That is why the foreman comes first.
+
+## 2. System context: ORBIS and the outside world
+
+```mermaid
+flowchart LR
+    human(["Human / developer"])
+    app(["Another program<br/>(imports ORBIS as a library)"])
+    ext_agent(["External agent<br/>(any framework, via A2A)"])
+
+    subgraph ORBIS["ORBIS (runs on your machine or server)"]
+        cli["CLI: orbis ..."]
+        lib["Python library: import orbis"]
+        harness["Harness runtime"]
+        store[("Local state<br/>SQLite: runs, events,<br/>chunk store")]
+        ws[["Per-run workspace<br/>(sandboxed folder)"]]
+    end
+
+    providers(["Model providers<br/>Anthropic, OpenAI-compatible,<br/>local models via Ollama, ..."])
+    mcp(["MCP servers<br/>(external tools)"])
+
+    human --> cli
+    app --> lib
+    ext_agent -. "M6: A2A" .-> harness
+    cli --> harness
+    lib --> harness
+    harness --> store
+    harness --> ws
+    harness -- "model adapters" --> providers
+    harness -. "M2: MCP client" .-> mcp
+    harness -. "M6: A2A client" .-> ext_agent
+```
+
+Solid lines exist in Milestone 1. Dotted lines are later milestones (see [roadmap.md](roadmap.md)).
+
+**Why both a CLI and a library?** The CLI is for people ("run this task, show me the trace"). The
+library is for other software ("embed an ORBIS agent inside my app"). The CLI is a thin layer over the
+library, so they can never disagree about behaviour.
+
+## 3. The five systems mapped onto the build order
+
+The master context names five long-term systems. Here is where each starts, so nobody builds them all at
+once:
+
+| System | What it does | First appears | Seed in Milestone 1 |
+|---|---|---|---|
+| **Governance** | Permissions, budgets, approvals, stop switch | **M1** | Policy checks, limits, ceilings, cancel |
+| **Agent Genesis** | Defining, versioning, creating agents | **M1** (definition only) | Agent Genome file + validation. *Creating* agents at runtime waits for M4 |
+| **Collective Memory** | Scoped memory and the chunk store | M3 | None (the run store is not "memory") |
+| **Agent Society** | Delegation, messaging, collaboration | M4 | Task Contract already has `parent_task_id` so delegation can slot in later |
+| **Capability Evolution** | Benchmark-driven improvement | M7+ | The trace format is designed to be analysable later |
+
+## 4. The seven harness layers
+
+```mermaid
+flowchart TB
+    subgraph H["ORBIS harness (one run)"]
+        direction TB
+        L7["7. Governance<br/>policy engine, ceilings, autonomy mode, cancel"]
+        L3["3. Context management<br/>builds the prompt from Genome + Task Contract"]
+        L4["4. Lifecycle / orchestration<br/>the run loop and its state machine"]
+        L2["2. Tool interface<br/>registry, schemas, argument validation, timeouts"]
+        L1["1. Execution environment<br/>per-run workspace folder, path jail"]
+        L6["6. Verification<br/>independent checks of the result"]
+        L5["5. Observability<br/>structured events written to the run store"]
+    end
+
+    model(["Model adapter"])
+    L7 -- "approves / denies every action" --> L4
+    L3 --> L4
+    L4 <--> model
+    L4 -- "tool call request" --> L7
+    L7 -- "if permitted" --> L2
+    L2 --> L1
+    L4 -- "agent claims done" --> L6
+    L6 -- "pass / fail + feedback" --> L4
+    L4 -. "every step emits events" .-> L5
+    L2 -.-> L5
+    L6 -.-> L5
+    L7 -.-> L5
+```
+
+| Layer | Milestone 1 implementation | Later |
+|---|---|---|
+| 1. Execution environment | Each run gets its own folder. File tools cannot escape it (path traversal and symlink checks). | Container sandbox (M5+), network policy |
+| 2. Tool interface | Tool registry; each tool declares a typed input schema, a risk level, and a timeout. Arguments are validated before the tool runs. | MCP tools wrapped as ORBIS tools (M2) |
+| 3. Context management | System prompt assembled from Genome (identity, purpose) + Task Contract (objective, requirements, acceptance criteria in words). | Memory recall (M3), token budgeting and summaries |
+| 4. Lifecycle | One agent, one run loop, a state machine (below), bounded retries after failed verification. | Delegation trees (M4), checkpoints and resume (M2) |
+| 5. Observability | Every step writes a structured event to SQLite. `orbis trace` renders a readable timeline; JSONL export. | Live trace view (M5), OpenTelemetry export |
+| 6. Verification | Verifiers declared in the Task Contract run in harness code, not inside the agent. | Test-command verifiers in a sandbox, reviewer agents (M4) |
+| 7. Governance | Least-privilege tool set, global ceilings, budgets, timeouts, cancel, fail-closed rules. | Interactive approvals (M2), autonomy modes beyond `supervised` |
+
+## 5. Core data objects
+
+Three declarative objects drive everything. All are validated by code before anything runs.
+
+```mermaid
+classDiagram
+    class AgentGenome {
+        orbis_genome: "1"
+        name, version
+        purpose
+        model: provider, model, params
+        tools: list of tool names
+        memory_scope: none | private | project
+        autonomy: supervised | bounded
+        limits: default limits
+        evaluation: required checks
+    }
+    class TaskContract {
+        orbis_task: "1"
+        task_id, parent_task_id
+        objective, deliverables
+        requirements, constraints
+        allowed_tools
+        autonomy
+        limits: steps, tool calls, tokens, cost, timeout, attempts
+        verification: list of verifier specs
+    }
+    class HarnessPolicy {
+        ceilings: hard maximums
+        allowed_providers
+        workspace_root
+        fail_closed rules
+    }
+    class Run {
+        run_id, status
+        genome_hash, task_hash, policy_hash
+        usage: tokens, cost
+        events
+    }
+    TaskContract --> Run : starts
+    AgentGenome --> Run : configures
+    HarnessPolicy --> Run : bounds
+```
+
+**Effective permissions are the intersection, never the union.** An agent may only use a tool if the
+Genome lists it **and** the Task Contract allows it **and** the Harness Policy does not forbid it.
+Limits work the same way: the effective limit is the *smallest* of the three. A task file can make an
+agent *more* restricted, never less. This is how "the system must never silently rewrite its own safety
+boundaries" is enforced in code: the Harness Policy is loaded from the operator's config at start-up, no
+tool can write to it, and its hash is recorded on every run.
+
+## 6. Agent lifecycle (one run)
+
+```mermaid
+stateDiagram-v2
+    [*] --> created : orbis run
+    created --> rejected : contract or genome invalid,<br/>or exceeds policy ceilings
+    created --> running : validated, limits resolved
+    running --> running : model turn / tool call
+    running --> verifying : agent claims done
+    verifying --> succeeded : all verifiers pass
+    verifying --> running : verifiers fail and<br/>attempts remain (feedback given)
+    verifying --> failed : verifiers fail,<br/>no attempts left
+    running --> failed : unrecoverable error
+    running --> budget_exceeded : steps, tokens, tool calls<br/>or cost limit hit
+    running --> timed_out : wall-clock deadline hit
+    running --> cancelled : orbis cancel or Ctrl+C
+    running --> interrupted : process died<br/>(detected on next start)
+    rejected --> [*]
+    succeeded --> [*]
+    failed --> [*]
+    budget_exceeded --> [*]
+    timed_out --> [*]
+    cancelled --> [*]
+    interrupted --> [*]
+```
+
+Key point: **only the verifier can move a run to `succeeded`.** The agent saying "done" only moves it to
+`verifying`.
+
+`interrupted`: if the machine crashes mid-run, the run's state and every event up to the crash are
+already on disk. On the next start ORBIS marks such runs `interrupted` so nothing is left falsely
+"running". *Resuming* an interrupted run from a checkpoint is planned for M2, not M1.
+
+## 7. Data flow of a single run (Milestone 1)
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor U as User
+    participant CLI as orbis CLI
+    participant H as Harness
+    participant G as Governance
+    participant DB as Run store (SQLite)
+    participant M as Model adapter
+    participant T as Tool (write_file)
+    participant V as Verifier
+
+    U->>CLI: orbis run task.yaml --agent agent.yaml
+    CLI->>H: load + validate contract, genome, policy
+    H->>G: resolve effective tools and limits
+    G-->>H: tools = {write_file}, limits = min(...)
+    H->>DB: run.created, run.started (hashes recorded)
+    loop until agent claims done or a limit is hit
+        H->>M: prompt + allowed tool schemas
+        M-->>H: response (text and/or tool call) + token usage
+        H->>DB: model.response (tokens, est. cost)
+        H->>G: may agent call write_file with these args?
+        alt permitted and arguments valid
+            G-->>H: allow
+            H->>T: execute (inside run workspace, with timeout)
+            T-->>H: result (treated as untrusted data)
+            H->>DB: tool.completed
+        else not permitted or invalid
+            G-->>H: deny (reason)
+            H->>DB: tool.denied
+            H->>M: error returned to the agent as a tool result
+        end
+    end
+    H->>DB: agent.claimed_done
+    H->>V: run verifiers against the workspace
+    V-->>H: pass / fail with evidence
+    H->>DB: verification.result, run.finished(status)
+    CLI-->>U: status + where to read the trace
+    U->>CLI: orbis trace RUN_ID
+```
+
+## 8. Memory and the chunk store (Milestone 3, preview)
+
+The "tiny pieces" store has its own design document: [memory-store.md](memory-store.md). In one picture:
+
+```mermaid
+flowchart LR
+    src["Original file or message"] --> chunker["Content-defined chunker<br/>(boundaries follow content)"]
+    chunker --> hash["Hash each chunk<br/>SHA-256 = chunk ID"]
+    hash --> dedup{"Chunk ID already<br/>stored in this scope?"}
+    dedup -- "yes" --> ref["Just reference it"]
+    dedup -- "no" --> comp["Compress (zstd)<br/>and store once"]
+    ref --> manifest["Manifest: ordered list of chunk IDs<br/>+ length + whole-file hash"]
+    comp --> manifest
+    manifest --> rebuild["Rebuild: concatenate chunks,<br/>check whole-file hash = exact original"]
+    src --> sem["Semantic layer:<br/>summaries + embeddings<br/>(points back to byte ranges)"]
+    sem --> recall["Agents recall meaning<br/>without loading everything"]
+```
+
+## 9. Working with other agents and tools (open standards)
+
+Checked on 2026-12-11:
+
+- **MCP (Model Context Protocol)**, latest stable revision **2026-07-28**. This revision moved MCP to a
+  stateless request/response model and deprecated Roots, Sampling and Logging. ORBIS will use MCP in
+  two directions:
+  - **M2: ORBIS as an MCP client.** Tools from any MCP server become ORBIS tools. They still pass through
+    ORBIS governance (permission check, argument validation, timeout, trace). Their output is treated as
+    untrusted.
+  - **M6: ORBIS as an MCP server.** Other agents (for example, a coding assistant) can call ORBIS
+    capabilities such as "run this task contract" or "recall from memory".
+- **A2A (Agent2Agent Protocol)**, **v1.0**, governed by the Linux Foundation. Defines Agent Cards
+  (discovery), Tasks, and bindings over JSON-RPC 2.0, gRPC, and HTTP+JSON.
+  - **M6:** ORBIS publishes an Agent Card generated from each Agent Genome, accepts A2A tasks (mapped
+    onto Task Contracts, so the same governance applies), and can delegate to external A2A agents. An
+    external agent is treated like a tool with elevated risk: permissioned, budgeted, traced, and its
+    output verified.
+
+**Design consequence for M1:** the Task Contract and Agent Genome fields are chosen so they can be
+mapped onto A2A Tasks and Agent Cards later without breaking changes. We do not implement either
+protocol in M1.
+
+Sources: [MCP specification 2026-07-28](https://modelcontextprotocol.io/specification/2026-07-28/index.md),
+[MCP changelog](https://modelcontextprotocol.io/specification/2026-07-28/changelog.md),
+[A2A one-year update (Linux Foundation)](https://www.linuxfoundation.org/press/a2a-protocol-surpasses-150-organizations-lands-in-major-cloud-platforms-and-sees-enterprise-production-use-in-first-year),
+[A2A project on GitHub](https://github.com/a2aproject).
+
+## 10. Future: bounded multi-agent teams (Milestone 4, sketch)
+
+```mermaid
+flowchart TB
+    root["Root task<br/>(budget: 100%)"] --> coord["Coordinator agent"]
+    coord -- "delegate: child contract<br/>(budget slice, depth+1)" --> a["Specialist A"]
+    coord -- "delegate" --> b["Specialist B"]
+    a & b --> review["Independent reviewer<br/>(different agent)"]
+    review --> verify["Harness verifiers"]
+    gov{{"Governance checks on every spawn:<br/>max agents, max depth, budget slice,<br/>duplicate / circular delegation, reason recorded"}}
+    gov -. guards .- coord
+```
+
+Child tasks can only receive a *slice* of the parent's remaining budget, so a delegation tree can never
+spend more than the root task allowed. Every spawn must state the capability gap that justifies it, and
+that reason is recorded in the trace.
+
+## 11. Proposed code layout (Milestone 1 only)
+
+The master context suggests a top-level folder called `universe/`. We propose naming the Python package
+`orbis` instead: `import orbis` is unambiguous and matches the brand, while `import universe` is generic
+and likely to clash with other packages. The conceptual areas stay the same.
+
+```
+project-orbis/
+├── src/orbis/
+│   ├── __init__.py          # public library API
+│   ├── contracts.py         # TaskContract, AgentGenome, HarnessPolicy (validated models)
+│   ├── harness/
+│   │   ├── runner.py        # run loop + state machine (layer 4)
+│   │   ├── context.py       # prompt assembly (layer 3)
+│   │   ├── governance.py    # permissions, limits, ceilings (layer 7)
+│   │   ├── tools.py         # tool registry + validation (layer 2)
+│   │   ├── workspace.py     # per-run folder, path jail (layer 1)
+│   │   └── verify.py        # verifiers (layer 6)
+│   ├── models/
+│   │   ├── base.py          # ModelAdapter interface + normalized types
+│   │   ├── scripted.py      # deterministic offline adapter (tests, free demo)
+│   │   └── <provider>.py    # one real adapter (see tech-stack.md, open decision)
+│   ├── store.py             # SQLite run + event store (layer 5)
+│   ├── trace.py             # human-readable trace rendering
+│   ├── tools_builtin/
+│   │   └── write_file.py    # the one safe tool
+│   └── cli.py               # `orbis` command
+├── examples/hello-file/     # task.yaml + agent.yaml
+├── tests/
+├── docs/
+├── pyproject.toml
+├── README.md
+├── CONTRIBUTING.md
+└── LICENSE
+```
+
+Folders for memory, society, evolution and interfaces are **not created** until the milestone that needs
+them.

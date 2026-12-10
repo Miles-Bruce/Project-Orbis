@@ -1,0 +1,202 @@
+# Milestone 1: single-agent secure harness
+
+> Status: **proposed scope**, awaiting owner approval. Nothing here is implemented yet.
+> Last reviewed: 2026-12-11.
+
+## Goal
+
+> Run **one agent** on **one task** with **one safe tool**, under enforced permissions and limits, with
+> **persistent state**, **independent verification**, and a **complete, readable trace**.
+
+This is the foundation every later milestone stands on. It is intentionally small.
+
+## In scope
+
+| Area | What gets built |
+|---|---|
+| Declarative files | `TaskContract`, `AgentGenome`, `HarnessPolicy` as validated models; YAML loading; JSON Schema export so other tools and languages can validate ORBIS files |
+| Governance | Effective tools = Genome ∩ Task ∩ Policy; effective limits = minimum of the three; rejection if a file exceeds policy ceilings; fail-closed cost rule; cancel |
+| Limits | Model turns, tool calls, tokens, estimated cost (USD), wall-clock timeout, verification attempts |
+| Tool interface | Tool registry; each tool declares name, description, strict input schema, risk level, timeout; argument validation before execution |
+| The one tool | `write_file(path, content)`: writes text inside the run workspace only; size quotas; path jail |
+| Model adapters | `ModelAdapter` interface with normalized request/response types; `ScriptedAdapter` (offline, deterministic); **one real adapter** (Anthropic native recommended; see [tech-stack.md §3](tech-stack.md)) |
+| Lifecycle | The run loop and state machine from [architecture.md §6](architecture.md); bounded retry with verifier feedback; `interrupted` detection on start-up |
+| Verification | Harness-side verifiers: `file_exists`, `file_contains`, `file_equals` |
+| Persistence | SQLite store for runs and events in a local state folder |
+| Observability | Structured events; `orbis trace` human-readable timeline; JSONL export; secret redaction; control-character stripping |
+| CLI | `orbis run`, `orbis status`, `orbis trace`, `orbis cancel`, `orbis validate`, `orbis schema` |
+| Library | `import orbis` exposing the same capabilities |
+| Project files | `pyproject.toml`, `README.md`, `CONTRIBUTING.md`, `LICENSE` (Apache-2.0, if approved), `.gitignore`, `.env.example`, CI workflow |
+
+## Explicitly out of scope for M1
+
+Multiple agents or delegation; memory or the chunk store; MCP and A2A; shell, code-execution or network
+tools; interactive approvals; resume from checkpoint; a web UI or live view; PostgreSQL; Docker. Each has a
+home in [roadmap.md](roadmap.md).
+
+## What using it will look like
+
+### Example agent genome: `examples/hello-file/agent.yaml`
+
+```yaml
+orbis_genome: "1"
+name: file-writer
+version: 0.1.0
+purpose: >
+  Writes small text files that satisfy a task's requirements exactly.
+model:
+  provider: anthropic          # or "scripted" for offline runs
+  model: claude-opus-5-5
+tools: [write_file]
+memory_scope: none
+autonomy: supervised
+limits:
+  max_steps: 8
+  max_cost_usd: 0.25
+evaluation:
+  required: [harness_verifiers]
+```
+
+### Example task contract: `examples/hello-file/task.yaml`
+
+```yaml
+orbis_task: "1"
+objective: Create fizzbuzz.txt containing FizzBuzz for the numbers 1 to 15.
+deliverables:
+  - fizzbuzz.txt
+requirements:
+  - One entry per line, numbers 1 to 15 in order.
+  - Multiples of 3 become "Fizz", multiples of 5 "Buzz", multiples of both "FizzBuzz".
+allowed_tools: [write_file]
+autonomy: supervised
+limits:
+  max_steps: 6
+  max_tool_calls: 4
+  max_tokens: 20000
+  max_cost_usd: 0.10
+  timeout_seconds: 120
+  max_attempts: 2
+verification:
+  - type: file_equals
+    path: fizzbuzz.txt
+    expected: |
+      1
+      2
+      Fizz
+      4
+      Buzz
+      Fizz
+      7
+      8
+      Fizz
+      Buzz
+      11
+      Fizz
+      13
+      14
+      FizzBuzz
+```
+
+### Commands
+
+```text
+$ orbis validate examples/hello-file/task.yaml
+✔ task contract valid (orbis_task v1)
+
+$ orbis run examples/hello-file/task.yaml --agent examples/hello-file/agent.yaml
+run 01JF... started (agent file-writer@0.1.0, model anthropic/claude-opus-5-5)
+...
+status: succeeded   verifiers: 1/1 passed   steps: 2   tokens: 3,412   est. cost: $0.031
+
+$ orbis trace 01JF...
+00.000  run.created          task=fizzbuzz  agent=file-writer@0.1.0
+00.004  run.started          tools=[write_file]  limits: steps<=6 tools<=4 cost<=$0.10 timeout=120s
+00.005  model.request        step 1
+02.310  model.response       tool_call write_file(path="fizzbuzz.txt", 74 chars)  tokens 1,604  $0.012
+02.312  tool.completed       write_file -> wrote 74 bytes
+02.313  model.request        step 2
+03.980  model.response       "The file has been created."  tokens 1,808  $0.019
+03.981  agent.claimed_done
+03.982  verification.result  file_equals fizzbuzz.txt: PASS
+03.983  run.finished         status=succeeded
+```
+
+(Output above is illustrative of the intended format, not a recorded run.)
+
+### As a library
+
+```python
+import orbis
+
+task = orbis.load_task("examples/hello-file/task.yaml")
+agent = orbis.load_genome("examples/hello-file/agent.yaml")
+result = orbis.Harness.from_default_config().run(task, agent)
+
+print(result.status)        # "succeeded", "failed", "timed_out", ...
+print(result.run_id)
+for event in result.events():
+    print(event.type, event.payload)
+```
+
+## Trace events (M1 set)
+
+`run.created`, `run.rejected`, `run.started`, `model.request`, `model.response`, `tool.requested`,
+`tool.denied`, `tool.completed`, `tool.failed`, `limit.exceeded`, `agent.claimed_done`,
+`verification.started`, `verification.result`, `run.cancelled`, `run.interrupted`, `run.finished`.
+
+Every event has: run ID, sequence number, timestamp, type, actor (harness, agent, tool, verifier), and a
+payload. Every run records the hashes of its task, genome and policy, the ORBIS version, the model and
+adapter, and the price table used, so runs can be compared and reproduced.
+
+## Acceptance criteria
+
+Milestone 1 is done when **all** of these are true, each demonstrated by an automated test unless marked
+*(manual)*:
+
+1. **Submit a task:** a user can run a task from a YAML file via the CLI and via the library.
+2. **Contract validation:** invalid task or genome files are rejected with a clear message naming the
+   field; files requesting limits above policy ceilings are rejected; unknown fields are rejected.
+3. **Correct context:** the model receives the genome's purpose, the task objective, requirements and
+   deliverables, and only the schemas of the effective tools (asserted with the scripted adapter).
+4. **Permissions enforced:** a call to a tool outside the effective set is denied, traced as
+   `tool.denied`, returned to the agent as an error, and never executed.
+5. **Validated tool interface:** invalid arguments are rejected before execution; the path jail blocks
+   traversal, absolute paths, drive letters, reserved names and symlink escapes on Windows and POSIX.
+6. **Limits enforced:** each limit (turns, tool calls, tokens, cost, timeout, attempts) stops the run with
+   the correct status; fail-closed when a cost budget meets an unknown price.
+7. **State survives restart:** run status and all events can be read by a fresh process; a run left
+   `running` by a dead process is marked `interrupted` on next start.
+8. **Independent verification:** a run where the agent claims done but the file is wrong ends `failed`
+   (after retries), never `succeeded`.
+9. **Accurate outcomes:** success, failure, timeout, budget exceeded, cancellation and rejection are each
+   reported with the right status and exit code.
+10. **Readable trace:** `orbis trace` shows what happened in order, including denials, costs and verifier
+    evidence; `--json` exports JSONL.
+11. **No secret leakage:** a configured secret never appears in stored events or rendered traces.
+12. **Provider isolation:** no provider-specific import outside `src/orbis/models/`; the real adapter is
+    tested with mocked network responses (no paid calls in tests).
+13. **Quality gates:** `pytest`, `ruff`, and `mypy` pass locally; the CI workflow file runs the same checks.
+14. **Docs:** README explains what ORBIS is, its current status, and how to run the example offline (scripted
+    adapter) and live (real adapter); CONTRIBUTING and LICENSE are present.
+15. *(manual, needs your approval because it costs money)*: one live run of the example with the real
+    adapter succeeds, and its trace is reviewed.
+
+## Build plan (small, reviewable commits)
+
+| Step | Commit | Tests added |
+|---|---|---|
+| 1 | Project skeleton: `pyproject.toml`, package, `.gitignore`, `.env.example`, LICENSE, CI workflow | Import smoke test |
+| 2 | Contracts: Task Contract, Agent Genome, Harness Policy; YAML loading; JSON Schema export; `orbis validate` | Valid/invalid files, ceilings, unknown fields |
+| 3 | Run store and events: SQLite schema, append-only events, redaction, trace rendering, JSONL export | Persistence across processes, redaction, control-char stripping |
+| 4 | Tools and governance: registry, workspace path jail, `write_file`, permission intersection, limits | Denials, traversal cases, quotas |
+| 5 | Model adapter interface and `ScriptedAdapter` | Normalized responses, usage accounting |
+| 6 | Run loop: state machine, limits, timeout, cancel, interrupted detection, verifiers, retries | Every terminal status |
+| 7 | Real adapter (mocked tests), `orbis run/status/trace/cancel`, example files | CLI end-to-end with scripted adapter |
+| 8 | README, CONTRIBUTING, docs updates; then a live run **only with your approval** | — |
+
+## Decisions needed from the owner before building
+
+1. Approve this plan (or tell me what to change).
+2. Which real adapter first: **Anthropic native (recommended)** or OpenAI-compatible?
+3. License: **Apache-2.0 (recommended)** or MIT?
+4. Contribution sign-off: **DCO (recommended)** or none for now?

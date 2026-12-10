@@ -1,0 +1,114 @@
+# ORBIS roadmap
+
+> Status: **proposed**. Milestones are ordered by dependency, not by date. The order may change when
+> evidence from earlier milestones suggests a better sequence. Last reviewed: 2026-12-11.
+
+## Dependency map
+
+```mermaid
+flowchart LR
+    M0["M0<br/>Planning +<br/>repo foundation"] --> M1["M1<br/>Single-agent<br/>secure harness"]
+    M1 --> M2["M2<br/>Provider independence,<br/>MCP tools, approvals,<br/>resume, record/replay"]
+    M1 --> M3["M3<br/>Tiny-pieces<br/>memory store"]
+    M2 --> M4["M4<br/>Bounded<br/>multi-agent teams"]
+    M3 --> M5
+    M4 --> M5["M5<br/>One-command demo +<br/>live trace view"]
+    M4 --> M6["M6<br/>Interop: A2A,<br/>ORBIS as MCP server,<br/>HTTP API"]
+    M5 --> M7["M7+<br/>Capability evolution,<br/>registries, community"]
+    M6 --> M7
+```
+
+How this maps to the master context's phases: Phase 1 = M1 and M2. Phase 2 = M4. Phase 3 = M5 and M6.
+Phase 4 = M7+. The memory store (M3) is pulled earlier than the master context implies because it is a
+signature feature and does not depend on multi-agent work.
+
+---
+
+## M0: Planning and repository foundation (in progress)
+
+- Planning package in `docs/` (this set of documents).
+- Git repository initialised; master context PDF stored in `docs/`.
+- **Exit:** owner approves the plan.
+
+## M1: Single-agent secure harness
+
+One agent, one task, one tool, persistent state, independent verification, a complete trace.
+Full scope and acceptance criteria: [milestone-1.md](milestone-1.md).
+
+## M2: Provider independence and real-world tools
+
+- Second real model adapter from a different family (OpenAI-compatible, giving a free local option through
+  Ollama). The same example task passes on both adapters, which proves the interface is provider-neutral.
+- **MCP client:** tools from MCP servers (spec 2026-07-28) appear as governed ORBIS tools.
+- **Interactive approvals** for sensitive tools in `supervised` mode.
+- **Checkpoints and resume** for interrupted runs.
+- **Record and replay:** record a live run's model responses and replay them later for free, deterministic
+  reproduction (powers reproducible bug reports and the offline demo).
+- A read-only file tool and a small set of additional verifiers.
+- **Exit:** example tasks pass on two providers; an MCP tool runs under governance; a crashed run resumes;
+  a recorded run replays identically.
+
+## M3: Tiny-pieces memory store
+
+Design: [memory-store.md](memory-store.md).
+
+- **M3a, storage layer:** content-defined chunking, SHA-256 IDs, per-scope dedup, zstd compression (with
+  dictionaries), manifests, exact rebuild with hash verification, forget/garbage collection, quotas.
+  **Benchmark suite** with the corpora and baselines in the design doc; published numbers only from it.
+- **M3b, semantic layer:** semantic units linked by byte range, budgeted summaries, embeddings via an
+  adapter, simple vector search, staleness tracking.
+- **M3c, agent access:** memory tools (`memory.store`, `memory.recall`) with scope checks; recalled content
+  enters context as data.
+- **Exit:** 100% exact rebuild across all benchmark corpora; savings reported against baselines, including
+  the cases where we lose; scope isolation tests pass.
+
+## M4: Bounded multi-agent teams (Agent Society v1)
+
+- Agent registry with versioned genomes.
+- Delegation: a coordinator issues child Task Contracts with a budget slice and depth + 1.
+- Governance on spawn: max agents, max depth, duplicate and circular delegation detection, required
+  justification recorded.
+- Structured messages and handoffs (no free-form chat loops).
+- Independent reviewer agent plus harness verifiers.
+- Parent/child resource accounting in the trace.
+- **Exit:** a 3-agent team completes a benchmark task within budget, and adding agents is shown (by
+  measurement) to help or is not done. Agent count is not a success metric.
+
+## M5: One-command demo with live trace (the "wow" milestone)
+
+- `orbis demo` runs a small team (for example coordinator, builder, reviewer) on a self-contained task.
+- **Live terminal view:** who is doing what, tool calls, verification results, tokens and cost per agent,
+  and memory store savings, updating in real time.
+- Runs **offline and free by default** using recorded responses (from M2), or live with a provider the
+  user configures.
+- Optional: a sandboxed command-runner tool (for example, running tests) with isolation hardening.
+- **Exit:** a new developer goes from `pip install` to a running demo with one command and no API key.
+
+> **Option for the owner:** if you want a demo sooner, a *single-agent* version of the live trace view can
+> be built right after M2. The full team demo needs M4, and the storage-savings panel needs M3.
+
+## M6: Interoperability
+
+- **A2A v1.0:** generate Agent Cards from genomes; accept A2A tasks (mapped onto Task Contracts so the same
+  governance applies); delegate to external A2A agents as governed, high-risk tools.
+- **ORBIS as an MCP server:** expose "run task contract" and "recall memory" to other agents.
+- HTTP API (FastAPI) as the transport for the above.
+- **Exit:** an external A2A agent and an MCP client each complete a task through ORBIS under full
+  governance and tracing.
+
+## M7+: Capability evolution and community
+
+- Benchmark-driven harness experiments: old versus new harness on the same scenarios; promote only on
+  measured improvement without regressions in quality, cost, safety, or latency.
+- Skill, tool, and workflow registries with versioning and provenance.
+- Opt-in collective memory with review.
+- Contribution workflows, code of conduct, release signing.
+- Dashboard (TypeScript) only if the terminal view proves insufficient.
+- Distributed execution and PostgreSQL only when real use demands them.
+
+## Standing rules for every milestone
+
+- Tests for success paths **and** failure paths; CI green before merging.
+- Docs updated in the same change as the behaviour.
+- The threat model is reviewed whenever a tool, adapter, protocol, or storage feature is added.
+- No claim that something works unless it is built and tested.
