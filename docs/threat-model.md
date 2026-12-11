@@ -67,7 +67,7 @@ Status column: **M1** = implemented and tested in Milestone 1 (once M1 is done);
 | T2 | **Unauthorized tool use** | Model calls a tool not granted for this task | Effective tool set = Genome ∩ Task Contract ∩ Policy. Only those tool schemas are shown to the model; any other call is denied, traced, and returned as an error. | M1 |
 | T3 | **Malformed or malicious tool arguments** | Huge content, wrong types, extra fields | Strict schema validation (no extra fields), size limits per argument, before the tool runs. | M1 |
 | T4 | **Path traversal / symlink escape** | `path: "../../secrets.txt"`, absolute paths, `C:\...`, symlinks pointing outside, Windows reserved names (`CON`, `NUL`) | Resolve the real path and require it to be inside the run workspace; reject absolute paths, drive letters, `..` segments, reserved device names; refuse to follow symlinks. Tested on Windows and POSIX. | M1 |
-| T5 | **Runaway loop / cost exhaustion** | Agent keeps calling the model forever | Hard limits on model turns, tool calls, tokens, estimated cost, wall-clock time, and retry attempts; checked before every step. | M1 |
+| T5 | **Runaway loop / cost exhaustion** | Agent keeps calling the model forever | Hard limits on model turns, tool calls, tokens, estimated cost, wall-clock time, and retry attempts; checked before every step. Since M2 step 0, token and cost limits are also budgeted *before* each model call for the worst case (full-length reply, plus a billed fallback attempt), so a single reply cannot overshoot them. Residual: cost depends on the price table being current. | M1 / M2 |
 | T6 | **Unknown cost treated as zero** | Cost budget set but the model's price is unknown | **Fail closed:** if a cost budget is set and the price is unknown, the run is rejected before starting. | M1 |
 | T7 | **Agent loosens its own limits** | Task file requests `max_steps: 1000000`; agent tries to edit the policy | Policy ceilings are loaded once from operator config; task and genome limits are clamped to them (rejected if over). No tool can write to the config. The policy hash is recorded on every run. | M1 |
 | T8 | **False success** | Agent says "done" but the file is wrong | Only independent verifiers can mark a run `succeeded`. The agent's claim is recorded as a claim. | M1 |
@@ -105,6 +105,8 @@ Status column: **M1** = implemented and tested in Milestone 1 (once M1 is done);
 2. A file tool never reads or writes outside the run workspace, whatever path it is given.
 3. No run ends `succeeded` unless every declared verifier passed.
 4. No run exceeds any configured limit by more than one step (limits are checked before each step).
+   Since M2 step 0, no run exceeds its token or cost limit at all, provided the provider honours the reply
+   limit and the price table is correct (tested against a worst-case stub).
 5. A task or genome that asks for limits above the policy ceilings is rejected.
 6. A configured secret value never appears in any stored event or rendered trace.
 7. A cost budget with an unknown model price is rejected before the run starts.

@@ -51,6 +51,11 @@ def summarize(event: Event) -> str:
         return safe(p.get("reason"), 300)
     if t == "model.request":
         return f"step {p.get('step')}"
+    if t == "budget.reply_capped":
+        return (
+            f"step {p.get('step')}: reply limit {p.get('max_output_tokens')} tokens "
+            f"(configured {p.get('configured')}) so the {safe(p.get('reason'), 10)} limit cannot be exceeded"
+        )
     if t == "model.response":
         calls = p.get("tool_calls") or []
         bits = []

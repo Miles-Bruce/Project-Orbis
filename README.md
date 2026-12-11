@@ -29,9 +29,10 @@ improve over time. That is built step by step on top of this harness. See the [r
 - **Two narrowly scoped tools:** `read_file` and `write_file`, confined to a per-run workspace folder.
   Paths that escape it (`..`, absolute paths, drive letters, symlinks, Windows junctions) are blocked.
 - **Limits:** model turns, tool calls, tokens, estimated cost in USD, wall-clock time, and
-  verification attempts. Token and cost limits are checked after each model reply, so a single reply can
-  overshoot them (Milestone 2 checks the cost cap before each call). A limit above the operator's ceiling rejects the run. An unknown model price
-  rejects the run, so an unknown cost is never treated as zero.
+  verification attempts. Before each model call, ORBIS works out the worst case (a full-length reply,
+  plus a second attempt if the provider's refusal fallback could kick in) and shortens the reply limit, or
+  stops the run, so the token and cost limits cannot be exceeded. A limit above the operator's ceiling
+  rejects the run. An unknown model price rejects the run, so an unknown cost is never treated as zero.
 - **Independent verification:** only the harness's verifiers can mark a run `succeeded`.
 - **Observable and tamper-evident:** every step is written to a local SQLite database as a hash-chained
   event; `orbis trace --verify` detects edits. Secrets are redacted before anything is stored.
@@ -85,9 +86,10 @@ are in `.orbis/runs/<run-id>/workspace/`.
 ## Running with a real model (Claude)
 
 This calls Anthropic's paid API. The example tasks set a cost limit of $0.10 to $0.15 per run, and a
-typical run of `hello-file` costs a few cents. The limit is checked after each model reply, so in the worst
-case a run can go over it by the cost of one reply. With the example's 16,000-token reply limit that is
-roughly $0.30 to $0.50 in the very worst case; typical replies are far smaller.
+typical run of `hello-file` costs a few cents. The limit holds: before each call ORBIS budgets for the
+worst case and shortens the reply limit if needed (with a $0.10 limit on Claude Opus 5.5, replies are
+capped at roughly 1,500 tokens, which is plenty for this task). Cost figures are estimates from a price
+table (prices as of 2026-11-03); your Anthropic bill is the final word.
 
 1. Sign in once with `ant auth login` (Anthropic's CLI), **or** set `ANTHROPIC_API_KEY` in your
    environment (see `.env.example`). ORBIS never reads keys from task or agent files.

@@ -104,3 +104,9 @@ class ModelAdapter(ABC):
     @abstractmethod
     def complete(self, request: ModelRequest, *, timeout: float) -> ModelResponse:
         """Return the model's next turn, or raise ModelError / ModelTimeout."""
+
+    def fallback_models(self) -> tuple[str, ...]:
+        """Models that may make one extra, separately billed attempt within a single call (for example a
+        provider-side refusal fallback). The harness budgets for the most expensive of them before each
+        call. A name missing from the price table is budgeted at the provider's highest known rate."""
+        return ()

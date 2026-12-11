@@ -272,12 +272,20 @@ class HarnessPolicy(_Strict):
 # ---------------------------------------------------------------------------------------- helpers
 
 
+def document_data(obj: BaseModel) -> dict[str, Any]:
+    """The canonical JSON-ready form of a validated object: what each run stores and hashes."""
+    return obj.model_dump(mode="json")
+
+
+def hash_document(data: Any) -> str:
+    """Stable SHA-256 of a JSON-ready document (sorted keys, no extra whitespace)."""
+    canonical = json.dumps(data, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+
 def content_hash(obj: BaseModel) -> str:
     """Stable SHA-256 of a validated object, recorded on every run for reproducibility."""
-    canonical = json.dumps(
-        obj.model_dump(mode="json"), sort_keys=True, separators=(",", ":"), ensure_ascii=False
-    )
-    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+    return hash_document(document_data(obj))
 
 
 def _format_validation_error(kind: str, source: str, err: ValidationError) -> str:

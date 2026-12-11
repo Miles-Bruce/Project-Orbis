@@ -119,6 +119,10 @@ class ScriptedAdapter(ModelAdapter):
         )
         stop = turn.stop_reason or ("tool_use" if calls else "end_turn")
         out_chars = len(turn.text) + sum(len(json.dumps(c.arguments)) for c in calls)
+        output_tokens = turn.output_tokens if turn.output_tokens is not None else _estimate_tokens(out_chars)
+        if output_tokens > request.max_output_tokens:
+            # Like a real provider: the reply is cut off at the limit, and a cut-off tool call is lost.
+            output_tokens, stop, calls = request.max_output_tokens, "max_tokens", ()
         usage = ModelUsage(
             model=self.model,
             input_tokens=(
@@ -126,9 +130,7 @@ class ScriptedAdapter(ModelAdapter):
                 if turn.input_tokens is not None
                 else _estimate_tokens(_request_chars(request))
             ),
-            output_tokens=(
-                turn.output_tokens if turn.output_tokens is not None else _estimate_tokens(out_chars)
-            ),
+            output_tokens=output_tokens,
         )
         return ModelResponse(
             text=turn.text,

@@ -40,6 +40,19 @@ _STOP_REASONS: dict[str, StopReason] = {
 }
 
 
+# Documented server-side fallback targets per requested model (checked 2026-12-12). Anthropic says the
+# list may grow; a model not listed here is budgeted at the highest known Anthropic price, and any
+# model that actually answers is costed from the API's per-attempt usage either way.
+FALLBACK_TARGETS: dict[str, tuple[str, ...]] = {
+    "claude-opus-5-5": ("claude-opus-5", "claude-opus-4-8"),
+    "claude-fable-5-2": ("claude-opus-5", "claude-opus-4-8"),
+    "claude-opus-5": ("claude-opus-4-8",),
+    "claude-sonnet-5-5": ("claude-sonnet-5",),
+    "claude-haiku-5-5": (),  # no server-side fallback for this model
+}
+UNLISTED_FALLBACK = "(unlisted fallback model)"
+
+
 class AnthropicAdapter(ModelAdapter):
     provider = "anthropic"
 
@@ -72,6 +85,11 @@ class AnthropicAdapter(ModelAdapter):
                     f"no Anthropic credentials found: run `ant auth login` or set ANTHROPIC_API_KEY ({exc})"
                 ) from None
         self.client = client
+
+    def fallback_models(self) -> tuple[str, ...]:
+        if not self.fallbacks:
+            return ()
+        return FALLBACK_TARGETS.get(self.model, (UNLISTED_FALLBACK,))
 
     # ------------------------------------------------------------------------------- wire format
 

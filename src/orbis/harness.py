@@ -9,6 +9,7 @@ Only the verifiers can move a run to ``succeeded``. The agent saying it is done 
 from __future__ import annotations
 
 import contextlib
+import json
 import os
 import time
 from collections.abc import Callable
@@ -18,7 +19,15 @@ from typing import Any
 
 from . import __version__
 from .context import build_system_prompt, build_task_message, verification_feedback, wrap_tool_output
-from .contracts import AgentGenome, HarnessPolicy, TaskContract, content_hash, load_policy
+from .contracts import (
+    AgentGenome,
+    HarnessPolicy,
+    ResolvedLimits,
+    TaskContract,
+    document_data,
+    hash_document,
+    load_policy,
+)
 from .errors import ContractError, ModelError, OrbisError, PolicyViolation, ToolInputError, WorkspaceError
 from .governance import RunPlan, authorize, resolve_plan
 from .models import (
@@ -43,6 +52,12 @@ from .workspace import Workspace
 EventCallback = Callable[[Event], None]
 PREVIEW_CHARS = 2000
 
+# Pre-call budget estimates (see _Run.reply_limit). Deliberately pessimistic: a request is assumed to
+# cost at least one token per UTF-8 byte (byte-level tokenizers never produce more), plus overhead.
+REQUEST_OVERHEAD_TOKENS = 1_000  # provider-side framing: tool-use instructions, role markers
+MESSAGE_OVERHEAD_TOKENS = 20
+MIN_REPLY_TOKENS = 1_024  # below this a model call is not worth making; the run stops instead
+
 EXIT_CODES = {
     "succeeded": 0,
     "failed": 1,
@@ -56,6 +71,20 @@ EXIT_CODES = {
 
 def default_state_dir() -> Path:
     return Path(os.environ.get("ORBIS_STATE_DIR") or Path.cwd() / ".orbis")
+
+
+def _utf8(text: str) -> int:
+    return len(text.encode("utf-8"))
+
+
+def _message_bytes(message: Message) -> int:
+    if isinstance(message, UserMessage):
+        return _utf8(message.text)
+    if isinstance(message, ToolResultsMessage):
+        return sum(_utf8(r.content) + _utf8(r.call_id) for r in message.results)
+    return _utf8(message.text) + sum(
+        _utf8(json.dumps(c.arguments, ensure_ascii=False)) for c in message.tool_calls
+    )
 
 
 def _preview(value: Any, limit: int = PREVIEW_CHARS) -> Any:
@@ -262,18 +291,26 @@ class _Run:
     # ---------------------------------------------------------------------------------- execute
 
     def execute(self) -> RunResult:
+        documents = {
+            "task": document_data(self.task),
+            "agent": document_data(self.genome),
+            "policy": document_data(self.policy),
+        }
+        hashes = {name: hash_document(doc) for name, doc in documents.items()}
         self.store.create_run(
             self.run_id,
             task_id=self.task.task_id,
             agent_ref=self.genome.ref,
             provider=self.provider,
             model=self.model,
-            task_hash=content_hash(self.task),
-            genome_hash=content_hash(self.genome),
-            policy_hash=content_hash(self.policy),
+            task_hash=hashes["task"],
+            genome_hash=hashes["agent"],
+            policy_hash=hashes["policy"],
             orbis_version=__version__,
             workspace=str(self.workspace_dir),
         )
+        # The exact documents go into the first (hash-chained) event, so a later export can include them
+        # and anyone can check them against the recorded hashes.
         self.emit(
             "run.created",
             "harness",
@@ -284,6 +321,8 @@ class _Run:
                 "provider": self.provider,
                 "model": self.model,
                 "orbis_version": __version__,
+                "document_hashes": hashes,
+                "documents": documents,
             },
         )
         try:
@@ -366,15 +405,28 @@ class _Run:
         system = build_system_prompt(self.genome)
         messages: list[Message] = [UserMessage(build_task_message(self.task, plan.tools, input_sizes))]
         prices = self.policy.price_table()
+        # Upper estimate, in tokens, of the next request's input.
+        context = (
+            REQUEST_OVERHEAD_TOKENS
+            + _utf8(system)
+            + sum(_utf8(json.dumps(s.input_schema)) + _utf8(s.name + s.description) for s in specs)
+            + sum(_message_bytes(m) + MESSAGE_OVERHEAD_TOKENS for m in messages)
+        )
+
+        def append(message: Message) -> None:
+            nonlocal context
+            messages.append(message)
+            context += _message_bytes(message) + MESSAGE_OVERHEAD_TOKENS
 
         while True:
             self.check_before_step(plan)
+            reply_limit = self.reply_limit(limits, prices, context)
             self.steps += 1
             self.emit("model.request", "harness", {"step": self.steps, "messages": len(messages)})
             remaining = self.deadline - time.monotonic()
             try:
                 response = self.adapter.complete(
-                    ModelRequest(system, tuple(messages), specs, self.genome.model.max_output_tokens),
+                    ModelRequest(system, tuple(messages), specs, reply_limit),
                     timeout=remaining,
                 )
             except ModelTimeout as exc:
@@ -406,6 +458,12 @@ class _Run:
                 },
             )
             messages.append(response.as_message())
+            # The provider's own count of this request, plus everything it produced, plus framing.
+            context = (
+                max((u.input_tokens for u in response.usage), default=context)
+                + response.output_tokens
+                + MESSAGE_OVERHEAD_TOKENS
+            )
 
             if self.input_tokens + self.output_tokens > limits.max_tokens:
                 self.limit_exceeded("max_tokens", self.input_tokens + self.output_tokens, limits.max_tokens)
@@ -419,15 +477,13 @@ class _Run:
 
             if response.tool_calls:
                 results = [self.handle_call(call, plan, ctx) for call in response.tool_calls]
-                messages.append(ToolResultsMessage(tuple(results)))
+                append(ToolResultsMessage(tuple(results)))
                 if self.pending_stop is not None:
                     raise self.pending_stop
                 continue
 
             if response.stop_reason == "max_tokens":
-                messages.append(
-                    UserMessage("Your previous reply was cut off by the output limit. Please continue.")
-                )
+                append(UserMessage("Your previous reply was cut off by the output limit. Please continue."))
                 continue
 
             # The agent claims it is done. Only the verifiers decide.
@@ -456,9 +512,69 @@ class _Run:
             if self.attempts >= limits.max_attempts:
                 return self.finish("failed", f"verification failed: {failed}")
             self.store.update_run(self.run_id, status="running")
-            messages.append(
-                UserMessage(verification_feedback(self.checks, self.attempts, limits.max_attempts))
+            append(UserMessage(verification_feedback(self.checks, self.attempts, limits.max_attempts)))
+
+    def attempt_rates(self, prices: dict[str, tuple[float, float]]) -> list[tuple[float, float]]:
+        """Per-million-token (input, output) rates for every attempt one call could bill: the model
+        itself, plus the most expensive possible fallback if the adapter declares any."""
+        assert self.adapter is not None
+        rates = [prices[price_key(self.provider, self.model)]]
+        fallbacks = self.adapter.fallback_models()
+        if fallbacks:
+            own = [v for k, v in prices.items() if k.startswith(self.provider + "/")]
+            top = (max(v[0] for v in own), max(v[1] for v in own))
+            candidates = [prices.get(price_key(self.provider, m), top) for m in fallbacks]
+            rates.append((max(r[0] for r in candidates), max(r[1] for r in candidates)))
+        return rates
+
+    def reply_limit(
+        self, limits: ResolvedLimits, prices: dict[str, tuple[float, float]], context: int
+    ) -> int:
+        """The longest reply the next call may produce without any possible way to break the token or
+        cost limit, assuming every attempt reads `context` tokens and writes a full-length reply. Stops
+        the run if that leaves less than MIN_REPLY_TOKENS."""
+        wanted = self.genome.model.max_output_tokens
+        rates = self.attempt_rates(prices)
+        n = len(rates)
+        tokens_left = limits.max_tokens - (self.input_tokens + self.output_tokens)
+        token_cap = (tokens_left - n * context) // n
+        cost_left = limits.max_cost_usd - self.cost
+        input_cost = context * sum(r[0] for r in rates) / 1_000_000
+        output_rate = sum(r[1] for r in rates) / 1_000_000
+        if output_rate > 0:
+            cost_cap = int((cost_left - input_cost) / output_rate)
+        else:
+            cost_cap = wanted if input_cost <= cost_left else -1
+        allowed = min(wanted, token_cap, cost_cap)
+        if allowed < min(MIN_REPLY_TOKENS, wanted):
+            if cost_cap <= token_cap:
+                worst = input_cost + min(wanted, MIN_REPLY_TOKENS) * output_rate
+                self.limit_exceeded("max_cost_usd", round(self.cost, 6), limits.max_cost_usd)
+                raise _Stop(
+                    "budget_exceeded",
+                    f"cost limit of ${limits.max_cost_usd} could be exceeded by the next model call "
+                    f"(spent ${self.cost:.4f}; worst case for one more call ${worst:.4f})",
+                )
+            self.limit_exceeded("max_tokens", self.input_tokens + self.output_tokens, limits.max_tokens)
+            raise _Stop(
+                "budget_exceeded",
+                f"token limit of {limits.max_tokens} could be exceeded by the next model call "
+                f"(used {self.input_tokens + self.output_tokens}; next request is up to ~{context} tokens)",
             )
+        if allowed < wanted:
+            self.emit(
+                "budget.reply_capped",
+                "governance",
+                {
+                    "step": self.steps + 1,
+                    "max_output_tokens": allowed,
+                    "configured": wanted,
+                    "estimated_input_tokens": context,
+                    "attempts_budgeted": n,
+                    "reason": "cost" if cost_cap <= token_cap else "tokens",
+                },
+            )
+        return allowed
 
     def account(self, usage: tuple[ModelUsage, ...], prices: dict[str, tuple[float, float]]) -> None:
         estimate = estimate_cost(prices, self.provider, usage)

@@ -207,18 +207,119 @@ def test_token_limit(tmp_path: Path) -> None:
     assert result.status == "budget_exceeded" and "token limit" in result.reason
 
 
-def test_cost_limit(tmp_path: Path) -> None:
-    policy = HarnessPolicy(prices={"scripted/scripted": {"input_per_mtok": 100.0, "output_per_mtok": 100.0}})
+def _priced(input_per_mtok: float, output_per_mtok: float, **extra: Any) -> HarnessPolicy:
+    prices = {"scripted/scripted": {"input_per_mtok": input_per_mtok, "output_per_mtok": output_per_mtok}}
+    prices.update(extra)
+    return HarnessPolicy(prices=prices)
+
+
+def test_cost_limit_stops_before_a_call_that_could_overspend(tmp_path: Path) -> None:
+    # At $100 per million tokens, even the smallest useful call could cost more than $0.05.
     task = make_task(limits={"max_cost_usd": 0.05})
+    result, adapter, _ = _run(tmp_path, [{"text": "Done."}], task=task, policy=_priced(100.0, 100.0))
+    assert result.status == "budget_exceeded" and "cost limit" in result.reason
+    assert result.cost_usd == 0 and result.steps == 0 and adapter.requests == []
+    assert any(e.type == "limit.exceeded" and e.payload["limit"] == "max_cost_usd" for e in result.events())
+
+
+def test_cost_limit_shortens_replies_instead_of_overspending(tmp_path: Path) -> None:
+    # $20 per million output tokens: a 16,000-token reply could cost $0.32, more than the $0.10 budget.
+    task = make_task(limits={"max_cost_usd": 0.10})
+    result, adapter, _ = _run(
+        tmp_path,
+        [{"tool_calls": [WRITE_HELLO]}, {"text": "Done."}],
+        task=task,
+        policy=_priced(4.0, 20.0),
+    )
+    assert result.status == "succeeded"
+    capped = [e for e in result.events() if e.type == "budget.reply_capped"]
+    assert capped and capped[0].payload["reason"] == "cost"
+    limit = adapter.requests[0].max_output_tokens
+    assert limit == capped[0].payload["max_output_tokens"]
+    assert 1024 <= limit < make_genome().model.max_output_tokens
+
+
+def test_after_reply_check_still_catches_an_underestimate(tmp_path: Path) -> None:
+    # Defence in depth: if a provider reports far more input than the harness could have estimated,
+    # the check after each reply still stops the run.
+    task = make_task(limits={"max_cost_usd": 0.50, "max_tokens": 400_000})
     result, _, _ = _run(
         tmp_path,
-        [{"tool_calls": [WRITE_HELLO], "input_tokens": 1000, "output_tokens": 0}] * 3,
+        [{"tool_calls": [WRITE_HELLO], "input_tokens": 300_000, "output_tokens": 10}] * 2,
         task=task,
-        policy=policy,
+        policy=_priced(10.0, 10.0),
     )
-    assert result.status == "budget_exceeded" and "cost limit" in result.reason
-    assert result.cost_usd == pytest.approx(0.1)  # 1000 tokens at $100 per million
-    assert result.steps == 1  # 0.10 spent after one step: stopped immediately, not one step later
+    assert result.status == "budget_exceeded" and "cost limit of $0.5 exceeded" in result.reason
+    assert result.steps == 1
+
+
+class _Greedy(ScriptedAdapter):
+    """Worst-case stub: every call writes a full-length reply, and a fallback model then makes a second,
+    also full-length, billed attempt. Input is reported as one token per UTF-8 byte of the request."""
+
+    provider = "greedy"
+    model = "main"
+
+    def __init__(self) -> None:
+        super().__init__([])
+
+    def fallback_models(self) -> tuple[str, ...]:
+        return ("backup",)
+
+    def complete(self, request: Any, *, timeout: float) -> Any:
+        from orbis.models import ModelResponse, ToolCall
+        from orbis.pricing import ModelUsage
+
+        self.requests.append(request)
+        size = len(request.system.encode()) + sum(len(repr(m).encode()) for m in request.messages)
+        out = request.max_output_tokens
+        call = ToolCall(id=f"c{len(self.requests)}", name="read_file", arguments={"path": "x.txt"})
+        return ModelResponse(
+            text="",
+            tool_calls=(call,),
+            stop_reason="tool_use",
+            usage=(ModelUsage("main", size, out), ModelUsage("backup", size, out)),
+            served_by="backup",
+        )
+
+
+@pytest.mark.parametrize("budget", [0.02, 0.05, 0.10, 0.25, 1.00])
+def test_cost_cap_holds_against_worst_case_replies_and_fallbacks(tmp_path: Path, budget: float) -> None:
+    policy = HarnessPolicy(
+        allowed_providers=["greedy"],
+        prices={
+            "greedy/main": {"input_per_mtok": 4.0, "output_per_mtok": 20.0},
+            "greedy/backup": {"input_per_mtok": 5.0, "output_per_mtok": 25.0},
+        },
+    )
+    task = make_task(limits={"max_cost_usd": budget, "max_steps": 50, "max_tool_calls": 50})
+    harness = Harness(state_dir=tmp_path / "state", policy=policy)
+    adapter = _Greedy()
+    result = harness.run(task, make_genome(), adapter=adapter)
+    assert result.status == "budget_exceeded"
+    assert result.cost_usd <= budget, (result.cost_usd, budget)
+    assert "could be exceeded by the next model call" in result.reason
+
+
+def test_token_cap_holds_against_worst_case_replies(tmp_path: Path) -> None:
+    task = make_task(limits={"max_tokens": 60_000, "max_steps": 50, "max_tool_calls": 50})
+    result, _, _ = _run(tmp_path, [{"tool_calls": [WRITE_HELLO], "output_tokens": 10**9}] * 50, task=task)
+    assert result.status == "budget_exceeded" and "token limit" in result.reason
+    assert result.input_tokens + result.output_tokens <= 60_000
+
+
+def test_run_stores_the_exact_documents_it_used(tmp_path: Path) -> None:
+    from orbis.contracts import hash_document
+
+    result, _, harness = _run(tmp_path, [{"tool_calls": [WRITE_HELLO]}, {"text": "Done."}])
+    created = result.events()[0]
+    assert created.type == "run.created"
+    docs, hashes = created.payload["documents"], created.payload["document_hashes"]
+    record = harness.store.get_run(result.run_id)
+    assert hashes == {"task": record.task_hash, "agent": record.genome_hash, "policy": record.policy_hash}
+    assert {name: hash_document(doc) for name, doc in docs.items()} == hashes
+    assert docs["task"]["task_id"] == make_task().task_id
+    assert harness.store.verify_chain(result.run_id).ok
 
 
 def test_wall_clock_timeout_during_model_call(tmp_path: Path) -> None:

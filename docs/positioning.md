@@ -98,8 +98,8 @@ code is small enough to read and audit.
 3. **A tamper-evident trace you own.** Hash-chained events in a local database, secrets redacted.
    (Tamper-*evident*, not tamper-*proof*. The README says so.)
 4. **Spending caps.** Limits on estimated cost, tokens, turns, tools and time. A model with an unknown price
-   is refused, not treated as free. Today the cost cap is checked after each model reply, so one reply can
-   overshoot it; M2 makes the cap hold *before* each call (see [milestone-2.md](milestone-2.md)).
+   is refused, not treated as free. Since M2 step 0, the cost cap is enforced *before* each call by
+   budgeting for the worst case, so it can't be overshot (as long as the price table is right).
 5. **Portable, checkable agent and task files.** YAML files with JSON Schemas (`orbis schema`).
 6. **Free, deterministic offline runs** through the scripted adapter, which makes the safety tests cheap and repeatable.
 

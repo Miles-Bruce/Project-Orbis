@@ -331,3 +331,26 @@ def test_provider_sdks_are_imported_only_inside_their_adapter() -> None:
         if p.name != "anthropic_adapter.py" and pattern.search(p.read_text(encoding="utf-8"))
     ]
     assert offenders == []
+
+
+def test_scripted_reply_is_cut_off_at_the_requested_limit() -> None:
+    adapter = ScriptedAdapter(
+        [{"tool_calls": [{"name": "read_file", "arguments": {"path": "a"}}], "output_tokens": 50_000}]
+    )
+    request = ModelRequest("system", (UserMessage("go"),), (), 2_000)
+    response = adapter.complete(request, timeout=5)
+    assert response.output_tokens == 2_000
+    assert response.stop_reason == "max_tokens" and response.tool_calls == ()
+
+
+def test_anthropic_declares_its_possible_fallback_models() -> None:
+    from orbis.models.anthropic_adapter import UNLISTED_FALLBACK
+
+    client = object()
+    assert AnthropicAdapter("claude-opus-5-5", client=client).fallback_models() == (
+        "claude-opus-5",
+        "claude-opus-4-8",
+    )
+    assert AnthropicAdapter("claude-haiku-5-5", client=client).fallback_models() == ()
+    assert AnthropicAdapter("claude-opus-5-5", client=client, fallbacks=False).fallback_models() == ()
+    assert AnthropicAdapter("claude-new-model", client=client).fallback_models() == (UNLISTED_FALLBACK,)

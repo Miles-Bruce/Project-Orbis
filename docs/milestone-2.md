@@ -42,7 +42,7 @@ commits, and each step leaves the project working.
 
 | Step | What | Why this position |
 |---|---|---|
-| 0 | **Groundwork:** store the exact task, agent and policy documents with each run, not just their hashes; enforce the cost cap *before* each model call | Export needs the documents. The cost fix closes the overshoot documented in the README |
+| 0 ✅ | **Groundwork:** store the exact task, agent and policy documents with each run, not just their hashes; enforce the cost cap *before* each model call | Export needs the documents. The cost fix closes the overshoot documented in the README |
 | 1 | **OpenAI-compatible adapter** | Proves provider independence first, and gives a free local option for everything after |
 | 2 | **Record and replay** | Makes every later step testable for free, including MCP and resume scenarios |
 | 3 | **MCP client and approvals** | The first real outside tools, with a human in the loop for anything sensitive |
@@ -56,17 +56,25 @@ commits, and each step leaves the project working.
 
 ### Step 0: groundwork
 
-- **Documents stored with the run.** At run start, the canonical task, genome and policy documents are
-  saved in the run record. The hashes already recorded in `run.created` must match them, and a test proves
-  it.
-- **Cost cap before each call.** Before each model call, the harness works out the worst case: the cost so
-  far, plus a conservative estimate of the input, plus the reply limit (`max_output_tokens`) at the output
-  price. If the worst case would break the cap, it either lowers `max_output_tokens` for that call or stops
-  the run with `budget_exceeded`.
-  - When server-side fallback (D-008) is on, the estimate uses the most expensive model in the price
-    table that the call could end up on.
-  - After this, the README's "one reply can overshoot" caveat is removed. Security invariant 4 is tightened
-    for cost.
+> **Done 2026-12-12.** As built:
+
+- **Documents stored with the run.** The canonical task, agent and policy documents, and their hashes,
+  are part of the first trace event (`run.created`). That makes them hash-chained like every other
+  event. A test proves the stored documents hash to the values in the run record.
+- **Token and cost caps before each call.** Before each model call, the harness assumes the worst: every
+  attempt reads the whole conversation and writes a full-length reply.
+  - **Counting attempts:** with server-side fallback (D-008) on, a call counts as two billed attempts. The
+    second is priced at the most expensive documented fallback target, or at the highest Anthropic price
+    if the target isn't listed.
+  - **Estimating input:** the first request counts one token per byte plus 1,000 tokens of overhead.
+    After that, the provider's own count for the previous request is used, plus everything added since.
+  - **What happens:** if a full-length reply could break a limit, the reply limit for that call is
+    lowered (`budget.reply_capped` event). If fewer than 1,024 tokens would remain, the run stops with
+    `budget_exceeded` *before* calling.
+  - **Backstop:** the old after-reply check stays, in case a provider reports more than estimated.
+- **What it means in practice:** with a $0.10 limit on Claude Opus 5.5, replies are capped at about 1,500
+  tokens. Budgets below about $0.05 can't make even one safe call to that model. The README caveat is gone,
+  and security invariant 4 is tightened.
 
 ### Step 1: OpenAI-compatible adapter
 
