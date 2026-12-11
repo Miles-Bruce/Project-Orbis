@@ -1,0 +1,280 @@
+# Milestone 2: provider independence, real tools, and evidence
+
+> Status: **planned 2026-12-12, waiting for the owner's approval before any building starts.**
+> Shape adopted from [positioning.md](positioning.md) §7 ([decisions.md](decisions.md), D-009).
+> Nothing in this document is implemented yet.
+
+## Goal
+
+> Prove that ORBIS is **not tied to one AI company**, can use **real outside tools safely**, can **survive a
+> crash**, can **replay a run for free**, and can hand over **an evidence bundle** that someone else can check,
+> and finish by doing **one genuinely useful job** under all of those rules.
+
+Milestone 1 showed the harness works on toy tasks. Milestone 2 shows it is worth using.
+
+## The exit test: one useful job, end to end
+
+M2 is done only when this job passes. A demo task alone is not enough.
+
+**The job:** update `docs/CHANGELOG.md` in a copy of ORBIS's own repository from its git history.
+
+| Rule | How it is enforced |
+|---|---|
+| The agent may **read** git history | Through an MCP server's read-only tools, granted by name in the task contract |
+| The agent may **write only inside `docs/`** | The workspace jail plus a new `write_paths: ["docs/"]` rule in the task contract |
+| Nothing outside `docs/` may change | A `files_unchanged` verifier compares every other file with the starting copy |
+| The result must be correct | Verifiers check that the changelog exists, has the expected heading, and mentions every commit in a fixed range (listed in the task file, so the check is repeatable) |
+| It must stay cheap | `max_cost_usd: 0.50`, with the cost cap enforced *before* each model call (step 0) |
+| It must be checkable afterwards | `orbis export` produces a bundle, and `orbis verify-bundle` checks it on a clean machine |
+| Your real files are only touched with your say-so | The agent works on a copy. `orbis diff` shows the changes and `orbis apply` copies them back (decision O3) |
+
+It must pass three ways:
+
+1. **Live on Claude.** This is paid and needs the owner's approval at the time.
+2. **Live on a free local model** through the OpenAI-compatible adapter. This needs Ollama installed, which
+   is also the owner's call. Small local models may not be capable enough; if so, that is reported honestly.
+3. **Replayed from a recording** in CI, for free, with the same result.
+
+## Build order
+
+This is the order adopted in D-009. Each step ships with its tests and doc updates in small, signed-off
+commits, and each step leaves the project working.
+
+| Step | What | Why this position |
+|---|---|---|
+| 0 | **Groundwork:** store the exact task, agent and policy documents with each run, not just their hashes; enforce the cost cap *before* each model call | Export needs the documents. The cost fix closes the overshoot documented in the README |
+| 1 | **OpenAI-compatible adapter** | Proves provider independence first, and gives a free local option for everything after |
+| 2 | **Record and replay** | Makes every later step testable for free, including MCP and resume scenarios |
+| 3 | **MCP client and approvals** | The first real outside tools, with a human in the loop for anything sensitive |
+| 4 | **Resume** | Builds on recorded runs and the approval flow |
+| 5 | **More verifiers** | What the useful job needs: `json_schema`, `file_contains_all`, `file_matches`, `files_unchanged` |
+| 6 | **Project-folder mode** (`orbis diff`, `orbis apply`) | Needed so the useful job can work on a real folder safely |
+| 7 | **`orbis export` and `orbis verify-bundle`** | Packages everything above into one checkable bundle |
+| 8 | **The useful job** (example, recording, docs) and the live runs, **only with approval** | The exit test |
+
+## Step details
+
+### Step 0: groundwork
+
+- **Documents stored with the run.** At run start, the canonical task, genome and policy documents are
+  saved in the run record. The hashes already recorded in `run.created` must match them, and a test proves
+  it.
+- **Cost cap before each call.** Before each model call, the harness works out the worst case: the cost so
+  far, plus a conservative estimate of the input, plus the reply limit (`max_output_tokens`) at the output
+  price. If the worst case would break the cap, it either lowers `max_output_tokens` for that call or stops
+  the run with `budget_exceeded`.
+  - When server-side fallback (D-008) is on, the estimate uses the most expensive model in the price
+    table that the call could end up on.
+  - After this, the README's "one reply can overshoot" caveat is removed. Security invariant 4 is tightened
+    for cost.
+
+### Step 1: OpenAI-compatible adapter
+
+- Uses the **chat completions** request format, the common ground shared by Ollama, vLLM, LM Studio,
+  llama.cpp and OpenAI itself.
+- **Recommended:** a small HTTP client with no vendor SDK, because these servers differ from OpenAI's own
+  API in small ways. This is an engineering decision, confirmed when building.
+- **The endpoint comes from the operator policy only**, never from a task or agent file. A task cannot send
+  your data somewhere else (T32).
+- **"Free" is never assumed.** A local model gets price 0 only if the policy says so. Otherwise the
+  existing unknown-price rule rejects the run.
+- The tool-call format is translated into ORBIS's provider-neutral types. Malformed tool calls from weaker
+  models become clear errors returned to the model, never crashes.
+- **Tests:** a local stub server, as for the Anthropic adapter. No network, no cost.
+- **Exit:** `hello-file` and `injection-guard` pass through both adapters with scripted stubs, and live on
+  Ollama if the owner approves the install.
+
+### Step 2: record and replay
+
+- `orbis run --record` saves every model request and response to `recording.jsonl` in the run folder.
+  Secrets are redacted.
+- `orbis run --replay <file>` uses a replay adapter. Before answering each turn, it checks that the request
+  matches the recorded one by comparing the hash of the normalised request. A mismatch stops the run with
+  "replay diverged at turn N", showing what differed.
+- **"Replays identically" is defined precisely:** the same sequence of events with the same payloads,
+  ignoring timestamps, run IDs and durations, and the same verifier results.
+- **Privacy:** recordings contain prompts and file contents. They are stored locally and never uploaded,
+  and the docs say so plainly (T29).
+
+### Step 3: MCP client and approvals
+
+**MCP client** (spec 2026-07-28; support in the official Python SDK is checked when building):
+
+- MCP servers are declared **only in the operator policy**: command, arguments, and the environment
+  variables passed to them. Secrets are not passed unless listed by name.
+- **Transport:** local servers over stdio only in M2. Remote HTTP servers, with their sign-in flows, come
+  later.
+- Tools appear as `mcp.<server>.<tool>` and must be granted by name, exactly like built-in tools
+  (genome ∩ task ∩ policy).
+- **Risk defaults to `sensitive`.** Hints the server gives about itself, such as "read-only", are untrusted
+  and never lower the risk. Only the operator policy can mark an MCP tool `low` risk.
+- **Pinning:** the hash of each tool's name, description and input schema is recorded when the operator
+  approves the server. If a server later changes a tool definition, that tool is refused until re-approved
+  (T28).
+- Descriptions and outputs are untrusted: wrapped, size-capped, redacted, and traced, like file contents
+  in M1.
+- **Honest limit:** ORBIS controls *which calls are made*. It does not control *what the MCP server
+  program does internally*, which runs with your user account's permissions (T27). Only connect servers you
+  trust.
+- **Tests** use a tiny fake MCP server in `tests/`, so they don't depend on any third-party server. For the
+  useful job, a maintained git MCP server is used if one supports the current spec. Otherwise ORBIS ships a
+  small read-only example server with one `git_log` tool.
+
+**Approvals** (T18):
+
+- In `supervised` mode, a sensitive tool call pauses the run and asks you. The prompt shows the tool, its
+  arguments (redacted and shortened) and its risk level; you answer approve or deny, once per call.
+- **No answer means no.** Runs with no terminal, `--json` runs, and library calls without an approval
+  handler deny by default. An unanswered prompt is denied after a timeout (default 10 minutes).
+- Waiting for you does not count against the run's time limit; the approval timeout applies instead.
+- Every request and decision is a trace event (`approval.requested`, `approval.granted`,
+  `approval.denied`).
+- The library gets an approval callback, so other programs can plug in their own approval screen.
+
+### Step 4: resume
+
+- After each completed turn, a checkpoint is saved containing the conversation so far, the counters, and a
+  list of workspace file hashes.
+- `orbis resume <run-id>` continues an `interrupted` run:
+  - **Budgets are never reset.** Steps, tokens, cost and elapsed time already used still count.
+  - If workspace files changed since the checkpoint, resume refuses and explains which files.
+  - **A tool call that was in progress at the crash is not silently re-run.** For file tools the workspace
+    hashes show what happened. For MCP tools the model is told "result unknown", and re-running needs
+    approval (T30).
+  - A pending approval is asked again.
+- Trace events `run.resumed` and `checkpoint.saved` are added. The hash chain continues unbroken across the
+  resume.
+
+### Step 5: more verifiers
+
+| Verifier | Checks | Notes |
+|---|---|---|
+| `json_schema` | A JSON file matches a schema written in the task | Adds the `jsonschema` package |
+| `file_contains_all` | A file contains every string in a list | For "mentions every commit" |
+| `file_matches` | A file matches a regular expression | Pattern length capped to avoid pathological patterns |
+| `files_unchanged` | Listed files, or everything outside `write_paths`, are byte-identical to the start | Needs project-folder mode |
+| `ai_judge` *(optional, may move to M3: decision O5)* | Another model grades the result against a rubric | **Weaker evidence:** paid, can be fooled by injected text (T33), and can never be the only verifier |
+
+As in M1, failure feedback to the agent never reveals the expected answer.
+
+### Step 6: project-folder mode
+
+- A task may start from a **real folder** instead of inline input files. The folder must be under a
+  `project_roots` entry in the operator policy, so a task can't pick arbitrary folders. Ignored and very
+  large files are skipped, and the copy is size-capped.
+- The agent works on **a copy**. Writes are limited by `write_paths`.
+- `orbis diff <run-id>` shows what changed.
+- `orbis apply <run-id>` copies changes back into the real folder, only within `write_paths`, and only if
+  the real files haven't changed since the copy was made (hash check). Otherwise it refuses and explains
+  why (T31).
+- This is the recommended design (decision O3). The alternative, letting agents write directly into your
+  folder, is simpler but riskier.
+
+### Step 7: evidence bundle
+
+`orbis export <run-id> [--out folder] [--zip] [--include-files]` writes:
+
+| File | Contents |
+|---|---|
+| `README.txt` | Plain-language explanation of the bundle and how to check it |
+| `manifest.json` | Bundle format version, ORBIS version, run ID, the SHA-256 of every file in the bundle, and the run's final chain hash |
+| `task.yaml`, `agent.yaml`, `policy.yaml` | The exact documents the run used (step 0), whose hashes match the trace |
+| `plan.json` | Effective tools, effective limits, and the prices used |
+| `trace.jsonl` | Every event, already redacted, with its chain hashes |
+| `verification.json` | Each verifier's result and evidence |
+| `workspace-manifest.json` | Hash of every final workspace file; with `--include-files`, the files themselves; in project-folder mode, the diff |
+| `recording.jsonl` | Included if the run was recorded, so it can be replayed |
+| `environment.json` | Operating system, Python version, adapter, and the models that actually answered |
+
+`orbis verify-bundle <path>` re-checks the file hashes and the trace's hash chain, and that the document
+hashes match the trace. It works offline and doesn't need the original database.
+
+**Honest limits:**
+
+- A bundle shows a run is **internally consistent**. On its own, it cannot prove nobody regenerated the
+  whole bundle. That needs the final hash recorded somewhere else, for example in a commit message or
+  ticket. Signed bundles are a later milestone.
+- A bundle can contain private prompts and file contents. `orbis export` says so before writing, and it
+  never uploads anything.
+
+### Step 8: the useful job
+
+- Ships as `examples/changelog/`: agent, task with a fixed commit range, policy snippet, and a recording.
+- CI replays the recording on every change.
+- The live Claude run and the live Ollama run happen only with the owner's approval. Their bundles are
+  kept as M2's evidence.
+
+## Explicitly out of scope for M2
+
+- "ORBIS as an MCP server" (one `run_task_contract` tool) stays in **M6** until the owner decides otherwise
+  (decision O1).
+- Remote MCP servers over HTTP, and MCP sign-in (OAuth).
+- Running agent-written code (T25), multi-agent work (M4), memory (M3), A2A (M6), a web UI.
+- Bundle signing.
+
+## Acceptance criteria
+
+Milestone 2 is done when **all** of these are true. Each is shown by an automated test unless marked
+*(manual)*.
+
+1. **Two provider families:** both example tasks pass through the Anthropic and the OpenAI-compatible
+   adapters (stub servers in tests). No provider-specific import exists outside `src/orbis/models/`.
+2. **Endpoint and price safety:** a task or agent file cannot set a model endpoint. A local model without
+   an operator-declared price is rejected when a cost budget is set.
+3. **Cost cap holds:** with stub responses at the maximum reply size, no run's recorded cost exceeds
+   `max_cost_usd`.
+4. **Record and replay:** a recorded run replays to the same events (as defined in step 2) and the same
+   verifier results. A changed request is reported as a divergence at the right turn.
+5. **MCP tools governed:** an MCP tool not granted by name is never called. Granted calls are traced.
+   Output is wrapped as untrusted. A changed tool definition is refused until re-approved.
+6. **MCP risk not self-declared:** a server marking its own tool "read-only" does not lower its risk level.
+7. **Approvals:** in `supervised` mode a sensitive call waits for a decision. Deny, timeout, and
+   non-interactive runs all result in no call. Every decision is traced.
+8. **Resume:** a run killed mid-task resumes and succeeds. Budgets carry over. A changed workspace blocks
+   resume. A tool call that was in flight is not re-run without approval. `trace --verify` passes across the
+   resume.
+9. **New verifiers:** each passes and fails correctly. Failure feedback reveals no expected values.
+10. **Project-folder mode:** writes outside `write_paths` are refused. `apply` touches only `write_paths`
+    and refuses if the real folder changed meanwhile.
+11. **Evidence bundle:** `verify-bundle` passes on a fresh export. It fails if any file, event, or document
+    in the bundle is altered.
+12. **Useful job, replayed:** the changelog example passes from its recording in CI.
+13. **Quality gates and docs:** pytest, ruff and mypy pass. The README, threat model and as-built docs
+    describe M2 accurately.
+14. *(manual, paid, needs approval)* The useful job passes live on Claude, within $0.50, and its bundle is
+    reviewed.
+15. *(manual, needs approval to install Ollama)* The useful job is attempted live on a local model, and the
+    result is reported honestly whether it passes or not.
+
+## Threat model additions
+
+These will be added to [threat-model.md](threat-model.md) when the steps are built. T17 and T18 already
+exist and get the mitigations above.
+
+| ID | Threat | Mitigation |
+|---|---|---|
+| T27 | An MCP server program misbehaves internally (it runs with your permissions) | Operator-declared servers only, minimal environment, documented as a residual risk |
+| T28 | An MCP server changes a tool's description or schema after approval ("rug pull") | Tool definitions are pinned by hash; any change is refused until re-approved |
+| T29 | Recordings or bundles leak private content | Redaction, local storage only, a warning on export, never uploaded |
+| T30 | Resume repeats a tool call that has side effects | An in-flight call is never automatically re-run; MCP repeats need approval |
+| T31 | `apply` overwrites your own edits made during the run | Hash check of the real files before applying; refuse on mismatch |
+| T32 | A task redirects model traffic to an attacker's endpoint | Endpoints come from operator policy only |
+| T33 | Injected text manipulates an AI judge | The judge is labelled weaker evidence and is never the only verifier |
+
+## Decisions needed from the owner
+
+| ID | Question | Recommendation |
+|---|---|---|
+| O1 | Move "ORBIS as an MCP server" earlier than M6? | **Your call; it stays in M6 until you decide.** Doing it late in M2 or in M3 would let other tools use ORBIS without switching, but it makes M2 bigger |
+| O2 | Which useful job is the exit test? | The changelog job on ORBIS's own repository: low risk, easy to check, and useful |
+| O3 | Copy-and-apply, or direct writes, for real folders? | Copy-and-apply: safer, and gives a reviewable diff |
+| O4 | The live runs (Claude, paid; Ollama, free but a multi-gigabyte install) | Ask at the time of each run, with a cost cap stated up front |
+| O5 | Include the AI judge verifier in M2? | Defer to M3 unless M2 finishes early: it costs money and is the weakest evidence |
+
+## Engineering decisions (made in planning, recorded here)
+
+- The OpenAI-compatible adapter targets the chat completions format, preferably with no vendor SDK.
+- Model endpoints, MCP servers and project roots are set only in the operator policy.
+- MCP: stdio only, risk defaults to `sensitive`, and tool definitions are pinned.
+- Replay matches requests by hash and fails loudly on divergence.
+- Resume never resets budgets and never silently repeats a tool call.

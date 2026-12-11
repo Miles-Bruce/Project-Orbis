@@ -45,3 +45,22 @@ def test_required_project_files_exist() -> None:
     for name in ("LICENSE", "NOTICE", "README.md", "CONTRIBUTING.md", ".gitignore", "pyproject.toml"):
         assert (REPO_ROOT / name).is_file(), name
     assert "Apache License" in (REPO_ROOT / "LICENSE").read_text(encoding="utf-8")
+
+
+LINK = re.compile(r"\]\(([^)\s]+)\)")
+
+
+def test_relative_links_in_markdown_resolve() -> None:
+    """Every relative link in a tracked Markdown file points at a file or folder that exists."""
+    broken = []
+    for name in _tracked_files():
+        if not name.endswith(".md") or name.startswith("docs/alt-plan-from-project-thread/"):
+            continue
+        path = REPO_ROOT / name
+        for target in LINK.findall(path.read_text(encoding="utf-8")):
+            if "://" in target or target.startswith(("#", "mailto:")):
+                continue
+            file_part = target.split("#", 1)[0]
+            if file_part and not (path.parent / file_part).exists():
+                broken.append(f"{name}: {target}")
+    assert not broken, "broken links:\n" + "\n".join(broken)
