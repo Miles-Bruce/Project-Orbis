@@ -1,8 +1,8 @@
 # Milestone 2: provider independence, real tools, and evidence
 
-> Status: **planned 2026-12-12, waiting for the owner's approval before any building starts.**
-> Shape adopted from [positioning.md](positioning.md) §7 ([decisions.md](decisions.md), D-009).
-> Nothing in this document is implemented yet.
+> Status: **approved 2026-12-12** ([decisions.md](decisions.md), D-010); building has started at step 0.
+> Shape adopted from [positioning.md](positioning.md) §7 (D-009). A step counts as done only when its code
+> and tests exist; progress is tracked in the build-order table.
 
 ## Goal
 
@@ -153,7 +153,7 @@ commits, and each step leaves the project working.
 | `file_contains_all` | A file contains every string in a list | For "mentions every commit" |
 | `file_matches` | A file matches a regular expression | Pattern length capped to avoid pathological patterns |
 | `files_unchanged` | Listed files, or everything outside `write_paths`, are byte-identical to the start | Needs project-folder mode |
-| `ai_judge` *(optional, may move to M3: decision O5)* | Another model grades the result against a rubric | **Weaker evidence:** paid, can be fooled by injected text (T33), and can never be the only verifier |
+| ~~`ai_judge`~~ *(deferred to M3: decision O5)* | Another model grades the result against a rubric | **Weaker evidence:** paid, can be fooled by injected text (T33), and can never be the only verifier |
 
 As in M1, failure feedback to the agent never reveals the expected answer.
 
@@ -259,9 +259,12 @@ exist and get the mitigations above.
 | T30 | Resume repeats a tool call that has side effects | An in-flight call is never automatically re-run; MCP repeats need approval |
 | T31 | `apply` overwrites your own edits made during the run | Hash check of the real files before applying; refuse on mismatch |
 | T32 | A task redirects model traffic to an attacker's endpoint | Endpoints come from operator policy only |
-| T33 | Injected text manipulates an AI judge | The judge is labelled weaker evidence and is never the only verifier |
+| T33 *(M3, with the AI judge)* | Injected text manipulates an AI judge | The judge is labelled weaker evidence and is never the only verifier |
 
-## Decisions needed from the owner
+## Owner decisions (answered 2026-12-12, D-010)
+
+O1: stays in M6, revisit after M2. O2: yes. O3: copy-and-apply. O4: live Claude run approved; ask before
+downloading Ollama. O5: deferred to M3. The original questions and recommendations:
 
 | ID | Question | Recommendation |
 |---|---|---|

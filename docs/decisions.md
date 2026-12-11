@@ -2,6 +2,18 @@
 
 Each entry records what was decided, by whom, when, and why. Newest first.
 
+## D-010: Milestone 2 approved, with answers to O1 to O5 (owner, 2026-12-12)
+
+The owner approved [milestone-2.md](milestone-2.md) as written, and answered its open questions:
+
+| ID | Question | Decision |
+|---|---|---|
+| O1 | Move "ORBIS as an MCP server" earlier than M6? | **No, not now.** It stays in M6 and is revisited after M2 |
+| O2 | Exit-test job | **The changelog job** on a copy of ORBIS's own repository |
+| O3 | How agents touch real folders | **Copy-and-apply:** agents work on a copy, and changes reach the real folder only after the owner reviews them (`orbis diff`, then `orbis apply`) |
+| O4 | Live runs | **Approved:** one live `hello-file` run on Claude now (M1 criterion 17). Downloading Ollama still needs the owner's go-ahead at the time |
+| O5 | AI-judge verifier | **Deferred to M3** |
+
 ## D-009: Milestone 2 shape adopted from the positioning review (owner, 2026-12-12)
 
 From [positioning.md](positioning.md) §7, the owner adopted three changes to Milestone 2:

@@ -51,7 +51,7 @@ Full scope and acceptance criteria: [milestone-1.md](milestone-1.md).
   a recorded run replays identically; and **one useful job** (a changelog update on a copy of a real
   repository, writes limited to `docs/`, under $0.50) passes its verifiers.
 
-Planned in detail (not yet approved for building): [milestone-2.md](milestone-2.md). Following the
+Planned in detail and approved (D-010): [milestone-2.md](milestone-2.md). Following the
 positioning review ([positioning.md](positioning.md) §7, decision D-009), M2 adds a **useful-job exit
 test**, a fixed **build order**, and an **`orbis export` evidence bundle**.
 
@@ -69,6 +69,8 @@ Design: [memory-store.md](memory-store.md).
   adapter, simple vector search, staleness tracking.
 - **M3c, agent access:** memory tools (`memory.store`, `memory.recall`) with scope checks; recalled content
   enters context as data.
+- **AI-judge verifier** (moved from M2, D-010): optional, labelled weaker evidence, never the only
+  verifier.
 - **Exit:** 100% exact rebuild across all benchmark corpora; savings reported against baselines, including
   the cases where we lose; scope isolation tests pass.
 
