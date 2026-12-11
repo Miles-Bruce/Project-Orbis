@@ -6,6 +6,12 @@ ORBIS is an open-source foundation for running AI agents you can trust: every ag
 **harness** that enforces permissions, budgets and time limits **in code**, records a tamper-evident trace
 of everything it does, and checks the result **independently** instead of taking the agent's word for it.
 
+**In one sentence:** ORBIS lets you give real work to AI agents and show afterwards, with a tamper-evident
+record, what they were allowed to do, what they actually did, and whether the result really passed. It is
+aimed at careful developers and small teams, people who must show evidence of what an agent did, and (once
+a second model provider lands in Milestone 2) anyone comparing models fairly. See
+[who it's for and how it compares](docs/positioning.md).
+
 The long-term goal is a universe of agents that create specialised helpers, collaborate, share memory and
 improve over time. That is built step by step on top of this harness. See the [roadmap](docs/roadmap.md).
 
@@ -22,8 +28,9 @@ improve over time. That is built step by step on top of this harness. See the [r
   all allow it. Everything else is refused and logged.
 - **Two narrowly scoped tools:** `read_file` and `write_file`, confined to a per-run workspace folder.
   Paths that escape it (`..`, absolute paths, drive letters, symlinks, Windows junctions) are blocked.
-- **Hard limits:** model turns, tool calls, tokens, estimated cost in USD, wall-clock time, and
-  verification attempts. A limit above the operator's ceiling rejects the run. An unknown model price
+- **Limits:** model turns, tool calls, tokens, estimated cost in USD, wall-clock time, and
+  verification attempts. Token and cost limits are checked after each model reply, so a single reply can
+  overshoot them (Milestone 2 checks the cost cap before each call). A limit above the operator's ceiling rejects the run. An unknown model price
   rejects the run, so an unknown cost is never treated as zero.
 - **Independent verification:** only the harness's verifiers can mark a run `succeeded`.
 - **Observable and tamper-evident:** every step is written to a local SQLite database as a hash-chained
@@ -77,8 +84,10 @@ are in `.orbis/runs/<run-id>/workspace/`.
 
 ## Running with a real model (Claude)
 
-This calls Anthropic's paid API. The example tasks cap spending at $0.10 to $0.15 per run; a typical run
-of `hello-file` costs a few cents.
+This calls Anthropic's paid API. The example tasks set a cost limit of $0.10 to $0.15 per run, and a
+typical run of `hello-file` costs a few cents. The limit is checked after each model reply, so in the worst
+case a run can go over it by the cost of one reply. With the example's 16,000-token reply limit that is
+roughly $0.30 to $0.50 in the very worst case; typical replies are far smaller.
 
 1. Sign in once with `ant auth login` (Anthropic's CLI), **or** set `ANTHROPIC_API_KEY` in your
    environment (see `.env.example`). ORBIS never reads keys from task or agent files.

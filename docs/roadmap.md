@@ -20,7 +20,8 @@ flowchart LR
 
 How this maps to the master context's phases: Phase 1 = M1 and M2. Phase 2 = M4. Phase 3 = M5 and M6.
 Phase 4 = M7+. The memory store (M3) is pulled earlier than the master context implies because it is a
-signature feature and does not depend on multi-agent work.
+signature feature and does not depend on multi-agent work. Who this is for and why:
+[positioning.md](positioning.md).
 
 ---
 
@@ -45,8 +46,17 @@ Full scope and acceptance criteria: [milestone-1.md](milestone-1.md).
 - **Record and replay:** record a live run's model responses and replay them later for free, deterministic
   reproduction (powers reproducible bug reports and the offline demo).
 - A small set of additional verifiers.
+- **`orbis export`:** an evidence bundle that `orbis verify-bundle` can check offline.
 - **Exit:** example tasks pass on two providers; an MCP tool runs under governance; a crashed run resumes;
-  a recorded run replays identically.
+  a recorded run replays identically; and **one useful job** (a changelog update on a copy of a real
+  repository, writes limited to `docs/`, under $0.50) passes its verifiers.
+
+Planned in detail (not yet approved for building): [milestone-2.md](milestone-2.md). Following the
+positioning review ([positioning.md](positioning.md) §7, decision D-009), M2 adds a **useful-job exit
+test**, a fixed **build order**, and an **`orbis export` evidence bundle**.
+
+> **Open owner decision:** whether to move "ORBIS as an MCP server" (one `run_task_contract` tool) from M6 to
+> late M2 or M3. Until decided it stays in M6, and the M2 plan does not include it.
 
 ## M3: Tiny-pieces memory store
 

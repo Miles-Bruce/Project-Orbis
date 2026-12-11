@@ -2,6 +2,31 @@
 
 Each entry records what was decided, by whom, when, and why. Newest first.
 
+## D-009: Milestone 2 shape adopted from the positioning review (owner, 2026-12-12)
+
+From [positioning.md](positioning.md) §7, the owner adopted three changes to Milestone 2:
+
+1. **Useful-job exit test:** M2 is not done until one genuinely useful job runs end to end under
+   governance, on real files, within budget, and passes its verifier.
+2. **Build order:** OpenAI-compatible adapter, then record/replay, then MCP client with approvals, then
+   resume, then more verifiers.
+3. **Evidence bundle:** `orbis export <run-id>` writes one folder (or zip) with everything needed to check a
+   run afterwards.
+
+Not adopted yet: moving "ORBIS as an MCP server" earlier than M6. That is an open owner decision; until it
+is made, the roadmap keeps it in M6. Detailed plan: [milestone-2.md](milestone-2.md) (not yet approved for
+building).
+
+## D-008: Server-side refusal fallback enabled by default for Claude (engineering, 2026-12-11)
+
+When a Claude model declines a request for safety reasons, Anthropic's API can re-run it on a
+recommended fallback model inside the same call (`fallbacks: "default"`). The Anthropic adapter turns this
+on by default so a run is not lost to a classifier false positive. Effects:
+
+- The trace records which model actually answered each turn.
+- Cost is computed per attempt from the API's per-attempt usage, at each model's own price.
+- An agent genome can turn it off with `model.options.fallbacks: "off"`.
+
 ## D-001 to D-006: Plan approval (owner, 2026-12-11)
 
 | ID | Decision | Notes |
@@ -13,13 +38,3 @@ Each entry records what was decided, by whom, when, and why. Newest first.
 | D-005 | **First real model provider:** Claude through Anthropic's official Python SDK. The free OpenAI-compatible adapter (Ollama and others) follows in Milestone 2 | Live runs cost roughly $0.02 to $0.05 each and only happen with the owner's approval. Tests never call a paid API |
 | D-006 | **License:** Apache-2.0. **Contributions:** Developer Certificate of Origin, with a `Signed-off-by:` line on every commit | |
 | D-007 | **Alternative plan folder:** kept in `docs/alt-plan-from-project-thread/` as reference, to be deleted later once nothing in it is still needed | Deleting it requires the owner's go-ahead |
-
-## D-008: Server-side refusal fallback enabled by default for Claude (engineering, 2026-12-11)
-
-When a Claude model declines a request for safety reasons, Anthropic's API can re-run it on a
-recommended fallback model inside the same call (`fallbacks: "default"`). The Anthropic adapter turns this
-on by default so a run is not lost to a classifier false positive. Effects:
-
-- The trace records which model actually answered each turn.
-- Cost is computed per attempt from the API's per-attempt usage, at each model's own price.
-- An agent genome can turn it off with `model.options.fallbacks: "off"`.
