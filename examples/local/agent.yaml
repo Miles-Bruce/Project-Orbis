@@ -1,0 +1,23 @@
+# The same file-writing agent as examples/hello-file/agent.yaml, but on a small local model via Ollama.
+# Download the model first:  ollama pull llama3.2:3b
+# Small models are less reliable with tools than large ones: expect some runs to fail verification.
+orbis_genome: "1"
+name: file-writer-local
+version: 0.1.0
+purpose: >
+  Writes small text files that satisfy a task's requirements exactly.
+instructions: >
+  Use the write_file tool to create each deliverable with exactly the requested content. When the
+  deliverables are written, reply with a one-sentence summary and no tool calls.
+model:
+  provider: ollama        # an endpoint declared in examples/local/policy.yaml
+  model: llama3.2:3b
+  max_output_tokens: 4000
+tools: [read_file, write_file]
+memory_scope: none
+autonomy: supervised
+limits:
+  max_steps: 8
+  timeout_seconds: 300
+evaluation:
+  min_verifiers: 1

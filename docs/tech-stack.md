@@ -83,7 +83,7 @@ sharing and analysis.
 | Technology | Purpose | Earliest |
 |---|---|---|
 | MCP Python SDK | Use external MCP tools (MCP spec 2026-07-28) | M2 |
-| `httpx` | OpenAI-compatible adapter | M2 (M1 if you choose option B) |
+| ~~`httpx`~~ | OpenAI-compatible adapter | Not needed: the M2 adapter uses Python's standard library (`urllib`), so it adds no dependency |
 | `backports.zstd` (Python < 3.14) / `compression.zstd` (3.14+) | Chunk compression | M3 |
 | Embedding model (local or API) | Semantic recall | M3 |
 | `rich` | Live terminal trace view for the demo | M5 |

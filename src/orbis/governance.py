@@ -14,7 +14,7 @@ from dataclasses import dataclass
 
 from .contracts import LIMIT_FIELDS, AgentGenome, HarnessPolicy, ResolvedLimits, TaskContract
 from .errors import PolicyViolation
-from .pricing import price_key
+from .pricing import lookup_price, price_key
 from .tools import ToolRegistry
 
 
@@ -77,7 +77,7 @@ def resolve_plan(
             f"the task declares {len(task.verification)}"
         )
 
-    if price_key(provider, model) not in policy.prices:
+    if lookup_price(policy.price_table(), provider, model) is None:
         errors.append(
             f"no price is known for {price_key(provider, model)}, so the cost budget cannot be "
             "enforced; add a price to the harness policy"

@@ -1,0 +1,13 @@
+# Harness policy for running the examples on a free local model through Ollama.
+#   orbis run examples/hello-file/task.yaml --agent examples/local/agent.yaml --policy examples/local/policy.yaml
+#
+# Endpoints can only be declared here, in the operator's policy, never in a task or agent file.
+orbis_policy: "1"
+allowed_providers: [anthropic, scripted, ollama]
+endpoints:
+  ollama:
+    kind: openai_compatible
+    base_url: http://localhost:11434/v1   # plain http is allowed only to this computer
+prices:
+  # Free is never assumed: the operator states it. Local models cost nothing per token.
+  "ollama/*": {input_per_mtok: 0, output_per_mtok: 0}

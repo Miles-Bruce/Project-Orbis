@@ -8,14 +8,16 @@ of everything it does, and checks the result **independently** instead of taking
 
 **In one sentence:** ORBIS lets you give real work to AI agents and show afterwards, with a tamper-evident
 record, what they were allowed to do, what they actually did, and whether the result really passed. It is
-aimed at careful developers and small teams, people who must show evidence of what an agent did, and (once
-a second model provider lands in Milestone 2) anyone comparing models fairly. See
+aimed at careful developers and small teams, people who must show evidence of what an agent did, and
+anyone comparing models fairly (Claude, or any server that speaks the OpenAI-compatible format, such as a
+free local model through Ollama). See
 [who it's for and how it compares](docs/positioning.md).
 
 The long-term goal is a universe of agents that create specialised helpers, collaborate, share memory and
 improve over time. That is built step by step on top of this harness. See the [roadmap](docs/roadmap.md).
 
 > **Status: pre-alpha.** Milestone 1, a single-agent secure harness, is implemented and tested.
+> Milestone 2 is in progress: a second model provider (OpenAI-compatible, including local models) works.
 > Multi-agent teams, memory, MCP and A2A interoperability are **planned, not built**. Do not use ORBIS
 > for anything important yet.
 
@@ -101,6 +103,33 @@ orbis run examples/hello-file/task.yaml --agent examples/hello-file/agent.yaml
 
 The agent's model is set in its genome (`model.provider`, `model.model`). The default is
 `claude-opus-5-5` with `effort: medium`.
+
+## Running on a free local model (Ollama)
+
+ORBIS can use any server that speaks the OpenAI-compatible chat format: [Ollama](https://ollama.com),
+vLLM, LM Studio, llama.cpp's server, or OpenAI itself. With Ollama everything stays on your computer and
+costs nothing per token.
+
+1. Install Ollama and download a small model that supports tools, for example `ollama pull qwen3.5:2b`
+   (about 3 GB) or `ollama pull llama3.2:3b` (about 2 GB).
+2. Run with the example local policy and agent:
+
+```bash
+orbis run examples/hello-file/task.yaml --agent examples/local/agent.yaml --policy examples/local/policy.yaml
+```
+
+How it is kept safe and honest:
+
+- **Endpoints live only in the operator's policy** ([examples/local/policy.yaml](examples/local/policy.yaml)).
+  An agent or task file can pick an endpoint by name but can never point ORBIS at a new address.
+- **Plain `http` is allowed only to this computer.** A remote server must use `https` unless the policy
+  explicitly allows unencrypted traffic.
+- **"Free" is declared, never assumed.** The local policy sets `ollama/*` to $0; without a price, a run is
+  refused.
+- **API keys** (for remote servers) are read from the environment variable the policy names, and that
+  variable's value is redacted from every trace.
+- **Small models make mistakes.** The verifiers still decide: a model that says "done" with a wrong file
+  ends `failed`. Edit `model:` in [examples/local/agent.yaml](examples/local/agent.yaml) to try others.
 
 ## Use it as a library
 

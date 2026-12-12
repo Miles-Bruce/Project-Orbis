@@ -1,0 +1,244 @@
+"""Adapter for servers that speak the OpenAI-compatible chat completions format.
+
+Ollama, vLLM, LM Studio, llama.cpp's server and OpenAI itself all accept this request shape, so one
+adapter covers them. It deliberately uses only the Python standard library (no vendor SDK): these servers
+differ from OpenAI's own API in small ways, and the core of ORBIS should not depend on any one company.
+
+Safety notes:
+- The endpoint (URL and the *name* of the API key variable) comes only from the operator policy.
+- Redirects are refused, so a server cannot bounce the request (and its key) somewhere else.
+- Responses are size-capped. Malformed tool calls become arguments the harness will reject and report back
+  to the model, never a crash.
+- If a server reports no token usage, usage is estimated at one token per byte (an over-estimate).
+"""
+
+from __future__ import annotations
+
+import contextlib
+import json
+import os
+import socket
+import time
+import urllib.error
+import urllib.request
+from typing import Any
+
+from ..contracts import Endpoint
+from ..errors import ModelError
+from ..pricing import ModelUsage
+from .base import (
+    AssistantMessage,
+    ModelAdapter,
+    ModelRequest,
+    ModelResponse,
+    ModelTimeout,
+    StopReason,
+    ToolCall,
+    ToolResultsMessage,
+    UserMessage,
+)
+
+MAX_RESPONSE_BYTES = 8_000_000
+RETRY_STATUSES = frozenset({429, 500, 502, 503, 504})
+
+_FINISH_REASONS: dict[str, StopReason] = {
+    "stop": "end_turn",
+    "tool_calls": "tool_use",
+    "function_call": "tool_use",
+    "length": "max_tokens",
+    "content_filter": "refusal",
+}
+
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req: Any, fp: Any, code: int, msg: str, headers: Any, newurl: str) -> None:
+        raise ModelError(f"the model server tried to redirect the request to {newurl!r}; refused")
+
+
+def _utf8(text: str) -> int:
+    return len(text.encode("utf-8"))
+
+
+class OpenAICompatAdapter(ModelAdapter):
+    def __init__(self, provider: str, model: str, endpoint: Endpoint) -> None:
+        self.provider = provider
+        self.model = model
+        self.endpoint = endpoint
+        self.url = endpoint.base_url.rstrip("/") + "/chat/completions"
+        self._key: str | None = None
+        if endpoint.api_key_env:
+            self._key = os.environ.get(endpoint.api_key_env) or None
+            if self._key is None:
+                raise ModelError(
+                    f"endpoint {provider!r} needs an API key in the environment variable "
+                    f"{endpoint.api_key_env}, which is not set"
+                )
+        self._opener = urllib.request.build_opener(_NoRedirect())
+        self._ollama = ":11434" in endpoint.base_url  # Ollama's default port: used only for hints
+
+    # ------------------------------------------------------------------------------ request
+
+    def build_body(self, request: ModelRequest) -> dict[str, Any]:
+        messages: list[dict[str, Any]] = [{"role": "system", "content": request.system}]
+        for msg in request.messages:
+            if isinstance(msg, UserMessage):
+                messages.append({"role": "user", "content": msg.text})
+            elif isinstance(msg, AssistantMessage):
+                entry: dict[str, Any] = {"role": "assistant", "content": msg.text}
+                if msg.tool_calls:
+                    entry["tool_calls"] = [
+                        {
+                            "id": c.id,
+                            "type": "function",
+                            "function": {
+                                "name": c.name,
+                                "arguments": c.arguments
+                                if isinstance(c.arguments, str)
+                                else json.dumps(c.arguments, ensure_ascii=False),
+                            },
+                        }
+                        for c in msg.tool_calls
+                    ]
+                messages.append(entry)
+            elif isinstance(msg, ToolResultsMessage):
+                for r in msg.results:
+                    content = f"ERROR: {r.content}" if r.is_error else r.content
+                    messages.append({"role": "tool", "tool_call_id": r.call_id, "content": content})
+        body: dict[str, Any] = {
+            "model": self.model,
+            "messages": messages,
+            "stream": False,
+            self.endpoint.max_tokens_field: request.max_output_tokens,
+        }
+        if request.tools:
+            body["tools"] = [
+                {
+                    "type": "function",
+                    "function": {"name": t.name, "description": t.description, "parameters": t.input_schema},
+                }
+                for t in request.tools
+            ]
+        return body
+
+    def complete(self, request: ModelRequest, *, timeout: float) -> ModelResponse:
+        body = self.build_body(request)
+        data = self._post(json.dumps(body, ensure_ascii=False).encode("utf-8"), timeout)
+        return self._parse(data, body)
+
+    def _post(self, payload: bytes, timeout: float) -> dict[str, Any]:
+        deadline = time.monotonic() + timeout
+        headers = {"Content-Type": "application/json", "Accept": "application/json"}
+        if self._key:
+            headers["Authorization"] = f"Bearer {self._key}"
+        attempt = 0
+        while True:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise ModelTimeout(f"no answer from {self.url} in time")
+            # The URL scheme is limited to http/https by the policy schema (Endpoint.base_url).
+            req = urllib.request.Request(self.url, data=payload, headers=headers, method="POST")  # noqa: S310
+            try:
+                with self._opener.open(req, timeout=remaining) as resp:
+                    raw = resp.read(MAX_RESPONSE_BYTES + 1)
+            except urllib.error.HTTPError as exc:
+                detail = exc.read(2000).decode("utf-8", "replace") if exc.fp else ""
+                if exc.code in RETRY_STATUSES and attempt < self.endpoint.max_retries:
+                    attempt += 1
+                    time.sleep(min(0.5 * 2 ** (attempt - 1), max(deadline - time.monotonic(), 0)))
+                    continue
+                raise self._http_error(exc.code, detail) from None
+            except TimeoutError:
+                raise ModelTimeout(f"no answer from {self.url} in time") from None
+            except urllib.error.URLError as exc:
+                if isinstance(exc.reason, TimeoutError | socket.timeout):
+                    raise ModelTimeout(f"no answer from {self.url} in time") from None
+                hint = " For Ollama, start the Ollama app or run `ollama serve`." if self._ollama else ""
+                raise ModelError(
+                    f"could not reach the model server at {self.url} ({exc.reason}); is it running?{hint}"
+                ) from None
+            except ConnectionError as exc:
+                raise ModelError(f"connection to {self.url} failed ({exc})") from None
+            if len(raw) > MAX_RESPONSE_BYTES:
+                raise ModelError(f"the model server's reply is larger than {MAX_RESPONSE_BYTES} bytes")
+            try:
+                data = json.loads(raw)
+            except ValueError:
+                raise ModelError("the model server did not return JSON") from None
+            if not isinstance(data, dict):
+                raise ModelError("the model server returned an unexpected JSON shape")
+            return data
+
+    def _http_error(self, status: int, detail: str) -> ModelError:
+        snippet = " ".join(detail.split())[:300]
+        if status in (401, 403):
+            return ModelError(f"the model server rejected the credentials (HTTP {status})")
+        if status == 404:
+            hint = f" For Ollama, run `ollama pull {self.model}` first." if self._ollama else ""
+            message = f"model {self.model!r} or the endpoint was not found (HTTP 404).{hint} {snippet}"
+            return ModelError(message.strip())
+        return ModelError(f"the model server returned HTTP {status}: {snippet}")
+
+    # ------------------------------------------------------------------------------ response
+
+    def _parse(self, data: dict[str, Any], body: dict[str, Any]) -> ModelResponse:
+        choices = data.get("choices")
+        if not isinstance(choices, list) or not choices or not isinstance(choices[0], dict):
+            raise ModelError("the model server's reply has no choices")
+        choice = choices[0]
+        message = choice.get("message") or {}
+        if not isinstance(message, dict):
+            raise ModelError("the model server's reply has no message")
+
+        content = message.get("content")
+        if isinstance(content, list):  # some servers return content parts
+            content = "".join(p.get("text", "") for p in content if isinstance(p, dict))
+        text = content if isinstance(content, str) else ""
+
+        calls: list[ToolCall] = []
+        for i, raw_call in enumerate(message.get("tool_calls") or []):
+            if not isinstance(raw_call, dict):
+                continue
+            fn = raw_call.get("function") or {}
+            name = fn.get("name") if isinstance(fn, dict) else None
+            args: Any = fn.get("arguments") if isinstance(fn, dict) else None
+            if isinstance(args, str):
+                # If it isn't valid JSON it stays as text: the harness rejects it and tells the model.
+                with contextlib.suppress(ValueError):
+                    args = json.loads(args) if args.strip() else {}
+            call_id = raw_call.get("id") or f"call_{i + 1}"
+            calls.append(ToolCall(id=str(call_id), name=str(name or ""), arguments=args))
+
+        finish = str(choice.get("finish_reason") or "")
+        stop: StopReason = _FINISH_REASONS.get(finish, "other")
+        refusal = message.get("refusal")
+        category: str | None = None
+        if isinstance(refusal, str) and refusal:
+            stop, category = "refusal", "model_refusal"
+            text = text or refusal
+        elif stop == "refusal":
+            category = "content_filter"
+        elif calls and stop != "max_tokens":
+            stop = "tool_use"  # some servers report "stop" even when the reply is a tool call
+
+        served_by = str(data.get("model") or self.model)
+        raw_usage = data.get("usage")
+        usage: dict[str, Any] = raw_usage if isinstance(raw_usage, dict) else {}
+        estimated = not usage or usage.get("prompt_tokens") is None or usage.get("completion_tokens") is None
+        if estimated:
+            input_tokens = _utf8(json.dumps(body, ensure_ascii=False))
+            output_tokens = _utf8(text) + sum(
+                _utf8(json.dumps(c.arguments, ensure_ascii=False)) for c in calls
+            )
+        else:
+            input_tokens = int(usage["prompt_tokens"])
+            output_tokens = int(usage["completion_tokens"])
+        return ModelResponse(
+            text=text,
+            tool_calls=tuple(calls),
+            stop_reason=stop,
+            usage=(ModelUsage(model=served_by, input_tokens=input_tokens, output_tokens=output_tokens),),
+            served_by=served_by,
+            refusal_category=category,
+            request_id=str(data["id"]) if data.get("id") else None,
+            extra={"raw_finish_reason": finish, "usage_estimated": estimated},
+        )

@@ -88,7 +88,8 @@ Status column: **M1** = implemented and tested in Milestone 1 (once M1 is done);
 | T23 | **Malicious external agent (A2A)** | Remote agent returns injected instructions or claims false completion | Treated as a high-risk tool: authenticated, allow-listed, budgeted, output verified, never trusted for policy. | M6 |
 | T24 | **Supply-chain attack** | Compromised dependency or community-shared genome/skill | Minimal dependencies, pinned lock file, CI dependency audit, signed releases later; community artifacts reviewed, versioned and sandboxed before trust. | M1 (minimal deps) / M7 |
 | T25 | **Running untrusted code** | Agent-generated code executed on the host | **Not allowed in M1.** Later only in an isolated sandbox with no secrets, restricted network, and resource limits. Containers alone are not treated as sufficient. | M5+ |
-| T26 | **Provider data exposure** | Private task content sent to a model provider | Documented clearly: whatever is in the prompt goes to the chosen provider. Local models (M2) offer a private option. Privacy-scope checks before memory enters a prompt (M3). | Doc / M2 / M3 |
+| T26 | **Provider data exposure** | Private task content sent to a model provider | Documented clearly: whatever is in the prompt goes to the chosen provider. Local models through the OpenAI-compatible adapter (M2) offer a private option. Privacy-scope checks before memory enters a prompt (M3). | Doc / M2 / M3 |
+| T32 | **Model traffic redirected** | A task or agent file points ORBIS at an attacker's server to collect prompts or keys | Endpoints exist only in the operator policy; genome options for an endpoint are rejected. Plain `http` only to loopback unless explicitly allowed. HTTP redirects are refused, so a server cannot bounce the request (and its key) elsewhere. Responses are size-capped; malformed tool calls are rejected and reported to the model. | M2 |
 
 ## 6. Residual risks (honest list for Milestone 1)
 

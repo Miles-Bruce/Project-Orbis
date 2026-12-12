@@ -142,3 +142,13 @@ def test_yaml_python_tags_are_not_executed(tmp_path: Path) -> None:
     evil.write_text("orbis_task: !!python/object/apply:os.system ['echo hi']\n", encoding="utf-8")
     with pytest.raises(ContractError, match="not valid YAML"):
         load_document(evil)
+
+
+def test_local_example_files_are_valid() -> None:
+    from orbis.contracts import load_policy
+
+    policy = load_policy(EXAMPLES / "local" / "policy.yaml")
+    genome = load_genome(EXAMPLES / "local" / "agent.yaml")
+    assert genome.model.provider in policy.endpoints
+    assert policy.endpoints["ollama"].base_url == "http://localhost:11434/v1"
+    assert policy.price_table()["ollama/*"] == (0.0, 0.0)

@@ -42,7 +42,7 @@ from .models import (
     create_adapter,
 )
 from .models.base import Message
-from .pricing import ModelUsage, estimate_cost, price_key
+from .pricing import ModelUsage, estimate_cost, lookup_price
 from .redaction import Redactor
 from .store import Event, Store, new_run_id
 from .tools import ToolContext, ToolRegistry, ToolTimeout, call_with_timeout, default_registry
@@ -142,7 +142,7 @@ class Harness:
         self.state_dir = Path(state_dir) if state_dir is not None else default_state_dir()
         self.policy = policy or HarnessPolicy()
         self.registry = registry or default_registry()
-        self.store = Store(self.state_dir, Redactor.from_env(self.policy.secret_env_vars))
+        self.store = Store(self.state_dir, Redactor.from_env(self.policy.secret_names()))
 
     @classmethod
     def from_default_config(
@@ -209,7 +209,7 @@ class _Run:
         self.adapter_error: str | None = None
         if adapter is None:
             try:
-                adapter = create_adapter(genome.model)
+                adapter = create_adapter(genome.model, self.policy)
             except (ContractError, ModelError) as exc:
                 self.adapter_error = str(exc)
         self.adapter = adapter
@@ -275,7 +275,7 @@ class _Run:
         return RunResult(
             run_id=self.run_id,
             status=status,
-            reason=reason,
+            reason=record.error or "",  # the stored, redacted copy: never print a secret
             steps=self.steps,
             tool_calls=self.tool_calls,
             input_tokens=self.input_tokens,
@@ -361,7 +361,7 @@ class _Run:
                 "autonomy": plan.autonomy,
                 "notes": list(plan.notes),
                 "inputs": input_sizes,
-                "price_per_mtok": self.policy.price_table()[price_key(self.provider, self.model)],
+                "price_per_mtok": lookup_price(self.policy.price_table(), self.provider, self.model),
             },
         )
         assert self.adapter is not None
@@ -518,12 +518,14 @@ class _Run:
         """Per-million-token (input, output) rates for every attempt one call could bill: the model
         itself, plus the most expensive possible fallback if the adapter declares any."""
         assert self.adapter is not None
-        rates = [prices[price_key(self.provider, self.model)]]
+        primary = lookup_price(prices, self.provider, self.model)
+        assert primary is not None  # governance rejects runs whose model has no price
+        rates = [primary]
         fallbacks = self.adapter.fallback_models()
         if fallbacks:
             own = [v for k, v in prices.items() if k.startswith(self.provider + "/")]
             top = (max(v[0] for v in own), max(v[1] for v in own))
-            candidates = [prices.get(price_key(self.provider, m), top) for m in fallbacks]
+            candidates = [lookup_price(prices, self.provider, m) or top for m in fallbacks]
             rates.append((max(r[0] for r in candidates), max(r[1] for r in candidates)))
         return rates
 

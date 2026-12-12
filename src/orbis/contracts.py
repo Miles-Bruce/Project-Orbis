@@ -217,6 +217,44 @@ class Price(_Strict):
     output_per_mtok: float = Field(ge=0)
 
 
+BUILT_IN_PROVIDERS = frozenset({"anthropic", "scripted"})
+_LOOPBACK_HOSTS = frozenset({"localhost", "127.0.0.1", "::1", "[::1]"})
+
+
+class Endpoint(_Strict):
+    """A model server that speaks the OpenAI-compatible chat completions format (Ollama, vLLM, LM Studio,
+    llama.cpp, OpenAI itself). Endpoints are declared only here, in the operator policy, so a task or
+    agent file can never send data to a server the operator did not choose."""
+
+    kind: Literal["openai_compatible"]
+    base_url: str = Field(
+        pattern=r"^https?://[^\s/?#]+(/[^\s?#]*)?$",
+        description="Base URL up to and including the API version, e.g. http://localhost:11434/v1",
+    )
+    api_key_env: str | None = Field(
+        None,
+        pattern=r"^[A-Z_][A-Z0-9_]{0,63}$",
+        description="Name of the environment variable holding the API key (never the key itself).",
+    )
+    max_tokens_field: Literal["max_tokens", "max_completion_tokens"] = "max_tokens"
+    allow_insecure_http: bool = Field(
+        False, description="Allow plain http to a host other than this computer (traffic is unencrypted)."
+    )
+    max_retries: int = Field(2, ge=0, le=5)
+
+    @model_validator(mode="after")
+    def _http_only_for_loopback(self) -> Endpoint:
+        scheme, rest = self.base_url.split("://", 1)
+        host = rest.split("/", 1)[0].lower()
+        host = host.rsplit(":", 1)[0] if not host.startswith("[") else host.split("]")[0] + "]"
+        if scheme == "http" and host not in _LOOPBACK_HOSTS and not self.allow_insecure_http:
+            raise ValueError(
+                "plain http is only allowed to this computer (localhost); use https, or set "
+                "allow_insecure_http: true if you accept unencrypted traffic"
+            )
+        return self
+
+
 def _default_prices() -> dict[str, Price]:
     return {k: Price(input_per_mtok=i, output_per_mtok=o) for k, (i, o) in DEFAULT_PRICES.items()}
 
@@ -234,7 +272,14 @@ class HarnessPolicy(_Strict):
     max_file_bytes: int = Field(1_000_000, ge=1)
     workspace_quota_bytes: int = Field(10_000_000, ge=1)
     max_tool_output_chars: int = Field(50_000, ge=100)
-    prices: dict[str, Price] = Field(default_factory=_default_prices)
+    prices: dict[str, Price] = Field(
+        default_factory=_default_prices,
+        description="Keys are 'provider/model', or 'provider/*' for every model of a provider.",
+    )
+    endpoints: dict[Slug, Endpoint] = Field(
+        default_factory=dict,
+        description="Extra model providers by name; an agent genome selects one with model.provider.",
+    )
     secret_env_vars: list[str] = Field(
         default_factory=lambda: [
             "ANTHROPIC_API_KEY",
@@ -258,6 +303,14 @@ class HarnessPolicy(_Strict):
             return merged
         return value
 
+    @field_validator("endpoints")
+    @classmethod
+    def _endpoint_names(cls, value: dict[str, Endpoint]) -> dict[str, Endpoint]:
+        clash = sorted(set(value) & BUILT_IN_PROVIDERS)
+        if clash:
+            raise ValueError(f"endpoint names {clash} are reserved for built-in providers")
+        return value
+
     @model_validator(mode="after")
     def _defaults_within_ceilings(self) -> HarnessPolicy:
         for name in LIMIT_FIELDS:
@@ -267,6 +320,15 @@ class HarnessPolicy(_Strict):
 
     def price_table(self) -> dict[str, tuple[float, float]]:
         return {k: (p.input_per_mtok, p.output_per_mtok) for k, p in self.prices.items()}
+
+    def secret_names(self) -> list[str]:
+        """Every environment variable whose value must be redacted: the configured list plus each
+        endpoint's API key variable."""
+        names = list(self.secret_env_vars)
+        for endpoint in self.endpoints.values():
+            if endpoint.api_key_env and endpoint.api_key_env not in names:
+                names.append(endpoint.api_key_env)
+        return names
 
 
 # ---------------------------------------------------------------------------------------- helpers

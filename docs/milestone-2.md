@@ -43,7 +43,7 @@ commits, and each step leaves the project working.
 | Step | What | Why this position |
 |---|---|---|
 | 0 ✅ | **Groundwork:** store the exact task, agent and policy documents with each run, not just their hashes; enforce the cost cap *before* each model call | Export needs the documents. The cost fix closes the overshoot documented in the README |
-| 1 | **OpenAI-compatible adapter** | Proves provider independence first, and gives a free local option for everything after |
+| 1 ✅ | **OpenAI-compatible adapter** | Proves provider independence first, and gives a free local option for everything after |
 | 2 | **Record and replay** | Makes every later step testable for free, including MCP and resume scenarios |
 | 3 | **MCP client and approvals** | The first real outside tools, with a human in the loop for anything sensitive |
 | 4 | **Resume** | Builds on recorded runs and the approval flow |
@@ -77,6 +77,12 @@ commits, and each step leaves the project working.
   and security invariant 4 is tightened.
 
 ### Step 1: OpenAI-compatible adapter
+
+> **Done 2026-12-13.** As built: [src/orbis/models/openai_compat.py](../src/orbis/models/openai_compat.py),
+> standard library only (no new dependency). Policy `endpoints` (kind `openai_compatible`, `base_url`,
+> `api_key_env`, `max_tokens_field`, `allow_insecure_http`, `max_retries`) and `provider/*` wildcard prices.
+> Both example tasks pass through both real adapters against local stub servers. Also fixed while testing:
+> a run's final reason is now the stored, redacted copy, so the CLI can never print a secret.
 
 - Uses the **chat completions** request format, the common ground shared by Ollama, vLLM, LM Studio,
   llama.cpp and OpenAI itself.

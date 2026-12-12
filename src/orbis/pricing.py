@@ -44,6 +44,14 @@ def price_key(provider: str, model: str) -> str:
     return f"{provider}/{model}"
 
 
+def lookup_price(
+    prices: Mapping[str, tuple[float, float]], provider: str, model: str
+) -> tuple[float, float] | None:
+    """The exact 'provider/model' price, else the operator's 'provider/*' price, else None."""
+    exact = prices.get(price_key(provider, model))
+    return exact if exact is not None else prices.get(f"{provider}/*")
+
+
 def estimate_cost(
     prices: Mapping[str, tuple[float, float]],
     provider: str,
@@ -55,13 +63,13 @@ def estimate_cost(
     total = 0.0
     conservative = False
     for item in usage:
-        key = price_key(provider, item.model)
-        if key in prices:
-            rate_in, rate_out = prices[key]
+        known = lookup_price(prices, provider, item.model)
+        if known is not None:
+            rate_in, rate_out = known
         else:
             same_provider = [v for k, v in prices.items() if k.startswith(provider + "/")]
             if not same_provider:
-                raise KeyError(key)
+                raise KeyError(price_key(provider, item.model))
             rate_in = max(v[0] for v in same_provider)
             rate_out = max(v[1] for v in same_provider)
             conservative = True
