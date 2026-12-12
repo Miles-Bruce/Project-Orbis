@@ -42,6 +42,7 @@ from .models import (
     create_adapter,
 )
 from .models.base import Message
+from .models.recording import RecordingAdapter, ReplayAdapter
 from .pricing import ModelUsage, estimate_cost, lookup_price
 from .redaction import Redactor
 from .store import Event, Store, new_run_id
@@ -112,6 +113,7 @@ class RunResult:
     final_hash: str
     workspace: Path
     _store: Store = field(repr=False)
+    recording: Path | None = None  # set when the run was recorded (record=True)
 
     @property
     def succeeded(self) -> bool:
@@ -177,9 +179,12 @@ class Harness:
         adapter: ModelAdapter | None = None,
         on_event: EventCallback | None = None,
         run_id: str | None = None,
+        record: bool = False,
     ) -> RunResult:
+        """Run one task. With ``record=True`` every model call is saved to
+        ``<state_dir>/runs/<run_id>/recording.jsonl``, which ``ReplayAdapter`` can replay for free."""
         self.recover()
-        return _Run(self, task, genome, adapter, on_event, run_id or new_run_id()).execute()
+        return _Run(self, task, genome, adapter, on_event, run_id or new_run_id(), record).execute()
 
 
 class _Stop(Exception):
@@ -198,6 +203,7 @@ class _Run:
         adapter: ModelAdapter | None,
         on_event: EventCallback | None,
         run_id: str,
+        record: bool = False,
     ) -> None:
         self.h = harness
         self.store = harness.store
@@ -212,6 +218,31 @@ class _Run:
                 adapter = create_adapter(genome.model, self.policy)
             except (ContractError, ModelError) as exc:
                 self.adapter_error = str(exc)
+        self.documents = {
+            "task": document_data(task),
+            "agent": document_data(genome),
+            "policy": document_data(self.policy),
+        }
+        self.hashes = {name: hash_document(doc) for name, doc in self.documents.items()}
+        if (
+            isinstance(adapter, ReplayAdapter)
+            and adapter.provider != "scripted"
+            and (adapter.provider, adapter.model) != (genome.model.provider, genome.model.model)
+        ):
+            self.adapter_error = (
+                f"the recording was made with {adapter.provider}/{adapter.model}, but the agent file asks "
+                f"for {genome.model.provider}/{genome.model.model}"
+            )
+        self.recording_path: Path | None = None
+        if record and adapter is not None and self.adapter_error is None:
+            self.recording_path = harness.state_dir / "runs" / run_id / "recording.jsonl"
+            adapter = RecordingAdapter(
+                adapter,
+                self.recording_path,
+                run_id=run_id,
+                document_hashes=self.hashes,
+                redactor=self.store.redactor,
+            )
         self.adapter = adapter
         self.provider = adapter.provider if adapter else genome.model.provider
         self.model = adapter.model if adapter else genome.model.model
@@ -228,6 +259,7 @@ class _Run:
         self.checks: list[CheckResult] = []
         self.pending_stop: _Stop | None = None
         self.deadline = 0.0
+        self.reported_divergences = 0
 
     # --------------------------------------------------------------------------------- plumbing
 
@@ -286,17 +318,13 @@ class _Run:
             final_hash=record.last_hash,
             workspace=self.workspace_dir,
             _store=self.store,
+            recording=self.recording_path,
         )
 
     # ---------------------------------------------------------------------------------- execute
 
     def execute(self) -> RunResult:
-        documents = {
-            "task": document_data(self.task),
-            "agent": document_data(self.genome),
-            "policy": document_data(self.policy),
-        }
-        hashes = {name: hash_document(doc) for name, doc in documents.items()}
+        documents, hashes = self.documents, self.hashes
         self.store.create_run(
             self.run_id,
             task_id=self.task.task_id,
@@ -323,6 +351,11 @@ class _Run:
                 "orbis_version": __version__,
                 "document_hashes": hashes,
                 "documents": documents,
+                **(
+                    {"replayed_from": self.adapter.header.get("run_id")}
+                    if isinstance(self.adapter, ReplayAdapter)
+                    else {}
+                ),
             },
         )
         try:
@@ -438,6 +471,10 @@ class _Run:
                 raise _Stop("failed", f"model error: {exc}") from None
 
             self.account(response.usage, prices)
+            if isinstance(self.adapter, ReplayAdapter):
+                for detail in self.adapter.divergences[self.reported_divergences :]:
+                    self.emit("replay.diverged", "harness", {"step": self.steps, "detail": detail})
+                self.reported_divergences = len(self.adapter.divergences)
             self.emit(
                 "model.response",
                 "agent",

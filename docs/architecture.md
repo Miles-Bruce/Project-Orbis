@@ -329,7 +329,8 @@ project-orbis/
 │       ├── base.py          # ModelAdapter interface + normalized types
 │       ├── scripted.py      # offline, deterministic adapter
 │       ├── anthropic_adapter.py  # Claude via the official SDK (D-005)
-│       └── openai_compat.py # OpenAI-compatible servers (Ollama, vLLM, ...), standard library only
+│       ├── openai_compat.py # OpenAI-compatible servers (Ollama, vLLM, ...), standard library only
+│       └── recording.py     # record a run's model traffic; replay it for free (M2)
 ├── examples/hello-file/, examples/injection-guard/
 ├── tests/
 ├── docs/

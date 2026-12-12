@@ -22,7 +22,7 @@ from .contracts import (
 )
 from .errors import ContractError, OrbisError, RunNotFound
 from .harness import Harness, RunResult, default_state_dir
-from .models import ScriptedAdapter
+from .models import ModelAdapter, ReplayAdapter, ScriptedAdapter
 from .store import Event, RunRecord, Store
 from .trace import render, safe, summarize, to_jsonl
 
@@ -41,7 +41,13 @@ def _harness(args: argparse.Namespace) -> Harness:
 def cmd_run(args: argparse.Namespace) -> int:
     task = load_task(args.task)
     genome = load_genome(args.agent)
-    adapter = ScriptedAdapter.from_file(args.script) if args.script else None
+    adapter: ModelAdapter | None = None
+    if args.script and args.replay:
+        raise ContractError("use either --script or --replay, not both")
+    if args.script:
+        adapter = ScriptedAdapter.from_file(args.script)
+    elif args.replay:
+        adapter = ReplayAdapter.from_file(args.replay, mode="lenient" if args.lenient else "strict")
     with _harness(args) as harness:
         start = time.time()
 
@@ -51,12 +57,22 @@ def cmd_run(args: argparse.Namespace) -> int:
             _print(f"{event.ts - start:7.2f}s  {event.type:<20} {summarize(event)}")
 
         if not (args.quiet or args.json):
-            model = "scripted (offline)" if adapter else f"{genome.model.provider}/{genome.model.model}"
+            model = f"{genome.model.provider}/{genome.model.model}"
+            if isinstance(adapter, ScriptedAdapter):
+                model = "scripted (offline)"
+            elif isinstance(adapter, ReplayAdapter):
+                model = f"{adapter.provider}/{adapter.model}, replayed from {args.replay} (offline, free)"
             _print(
                 f"ORBIS {__version__}: running task {task.task_id or args.task} with {genome.ref} on {model}"
             )
-        result = harness.run(task, genome, adapter=adapter, on_event=show)
+        result = harness.run(task, genome, adapter=adapter, on_event=show, record=args.record)
         _report(result, args.json)
+        if not args.json:
+            if isinstance(adapter, ReplayAdapter):
+                _print("replayed: no model was called and nothing was spent")
+                _print("(costs shown are the original run's estimates)")
+            if result.recording:
+                _print(f"recording: {result.recording}")
         return result.exit_code
 
 
@@ -208,6 +224,15 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument(
         "--script", type=Path, help="replay a script instead of calling a real model (free, offline)"
     )
+    p.add_argument(
+        "--replay", type=Path, help="replay a recording made with --record (free, offline, deterministic)"
+    )
+    p.add_argument(
+        "--lenient",
+        action="store_true",
+        help="with --replay: report request differences in the trace instead of stopping",
+    )
+    p.add_argument("--record", action="store_true", help="save every model call to the run's recording.jsonl")
     p.add_argument("--policy", type=Path, help="harness policy (default: <state-dir>/policy.yaml if present)")
     p.add_argument("--quiet", action="store_true", help="only print the final summary")
     p.add_argument("--json", action="store_true", help="print the result as JSON")

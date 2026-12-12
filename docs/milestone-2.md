@@ -44,7 +44,7 @@ commits, and each step leaves the project working.
 |---|---|---|
 | 0 ✅ | **Groundwork:** store the exact task, agent and policy documents with each run, not just their hashes; enforce the cost cap *before* each model call | Export needs the documents. The cost fix closes the overshoot documented in the README |
 | 1 ✅ | **OpenAI-compatible adapter** | Proves provider independence first, and gives a free local option for everything after |
-| 2 | **Record and replay** | Makes every later step testable for free, including MCP and resume scenarios |
+| 2 ✅ | **Record and replay** | Makes every later step testable for free, including MCP and resume scenarios |
 | 3 | **MCP client and approvals** | The first real outside tools, with a human in the loop for anything sensitive |
 | 4 | **Resume** | Builds on recorded runs and the approval flow |
 | 5 | **More verifiers** | What the useful job needs: `json_schema`, `file_contains_all`, `file_matches`, `files_unchanged` |
@@ -99,6 +99,25 @@ commits, and each step leaves the project working.
   Ollama if the owner approves the install.
 
 ### Step 2: record and replay
+
+> **Done 2026-12-13.** As built: [src/orbis/models/recording.py](../src/orbis/models/recording.py),
+> `orbis run --record`, `orbis run --replay FILE [--lenient]`, `Harness.run(..., record=True)`,
+> `orbis.ReplayAdapter`, and `orbis.trace.comparable()`.
+>
+> - **Format:** JSON Lines. A header records the provider, the model, its declared fallback models (so
+>   replay budgets exactly as the live run did) and the original run ID. Then one line per call: the hash
+>   of the normalised request, the request itself, and the response or the error.
+> - **Strict and lenient replay:** strict (the default) stops at the first difference and names it, for
+>   example `request.messages[0].text differs`. Lenient writes a `replay.diverged` event and carries on,
+>   which keeps old recordings useful after an intentional prompt change.
+> - **Safety checks:** a replay whose model differs from the agent file's model is rejected.
+>   Recorded errors replay as the same failure.
+> - **Known limit:** a recording is tied to the prompts this version of ORBIS builds. If a later change
+>   alters them on purpose, strict replay of an old recording diverges. Re-record, or use `--lenient`.
+>
+> The first saved real run is
+> [examples/local/recordings/hello-file-qwen3.5-2b.jsonl](../examples/local/recordings/hello-file-qwen3.5-2b.jsonl)
+> (see "Live runs" below). It replays in under a second, and CI replays it on every change.
 
 - `orbis run --record` saves every model request and response to `recording.jsonl` in the run folder.
   Secrets are redacted.
@@ -217,6 +236,33 @@ hashes match the trace. It works offline and doesn't need the original database.
 - CI replays the recording on every change.
 - The live Claude run and the live Ollama run happen only with the owner's approval. Their bundles are
   kept as M2's evidence.
+
+## Live runs
+
+Every live run is recorded here, pass or fail. Cost is ORBIS's estimate; local models are priced at $0 in
+[examples/local/policy.yaml](../examples/local/policy.yaml).
+
+Both runs below used `examples/hello-file/task.yaml` with
+[examples/local/agent.yaml](../examples/local/agent.yaml). They ran on 2026-12-13 through Ollama 0.40.21,
+on a laptop with an Intel i5-12500H, 16 GB of memory and an NVIDIA RTX 3050 with 4 GB of its own memory.
+
+| Model | Run ID | Result | Time | Tokens | Cost | What happened |
+|---|---|---|---|---|---|---|
+| `llama3.2:3b` (2.0 GB) | `20261212-195901-ef7741` | **failed** (verification, 2 of 2 attempts) | 44 s (46 s wall clock) | 2,435 | $0.00 | Called `write_file` correctly through the new adapter, but the FizzBuzz was wrong: line 10 was missing "Buzz" and 12 became "FizzBuzz". It claimed success twice, and both times the verifier said no |
+| `qwen3.5:2b` (2.7 GB) | `20261212-201401-0489e3` | **budget_exceeded** (tool-call limit of 4) | 127 s (2 min 8 s wall clock) | 7,625 | $0.00 | The first write was wrong at line 12 and it claimed done; the verifier refused. Three more writes followed. The last had all 15 entries right but no final newline, and the verifier compares exact bytes. A fifth write hit the tool-call limit before it claimed done again. **Recorded:** this run is the first replay example |
+
+What these show:
+
+- **The new adapter works end to end:** real tool calls, governance, the workspace and the verifier, on
+  a real model.
+- **Small local models are not reliable at exact tasks.** Their claims of success were wrong every time.
+  ORBIS caught all of them.
+- **One thing to look at:** the `hello-file` requirements don't say the file must end with a newline,
+  but the verifier requires one.
+
+Both models were then deleted (`ollama rm`), freeing 4.38 GB of disk space. No model is downloaded again
+without the owner's approval. The run databases stay in the local `.orbis/` folder, which git ignores; the
+qwen recording is committed.
 
 ## Explicitly out of scope for M2
 

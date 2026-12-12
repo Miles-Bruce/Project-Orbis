@@ -223,7 +223,7 @@ no remote.
 | 14 | Docs | `README.md`, `CONTRIBUTING.md`, `LICENSE`, `NOTICE` |
 | 15 | Injection contained | `tests/test_injection.py` |
 | 16 | Tamper evidence | `tests/test_store.py::test_chain_detects_*`, `orbis trace --verify` in `tests/test_cli.py` |
-| 17 | Live run with Claude | **Not done.** Needs the owner's approval (paid API, about $0.02 to $0.05) |
+| 17 | Live run with Claude | **Not done.** Approved by the owner on 2026-12-12, but there is no API key yet. (Live runs on local models through the M2 adapter are recorded in [milestone-2.md](milestone-2.md#live-runs); they don't count for this Claude-specific criterion) |
 
 Differences from the original plan: modules are flat (`harness.py`, `governance.py`, ...) instead of a
 `harness/` sub-package, the Anthropic module is `models/anthropic_adapter.py`, and the CLI arrived in one

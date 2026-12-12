@@ -51,6 +51,8 @@ def summarize(event: Event) -> str:
         return safe(p.get("reason"), 300)
     if t == "model.request":
         return f"step {p.get('step')}"
+    if t == "replay.diverged":
+        return safe(p.get("detail"), 300)
     if t == "budget.reply_capped":
         return (
             f"step {p.get('step')}: reply limit {p.get('max_output_tokens')} tokens "
@@ -117,3 +119,16 @@ def render(run: RunRecord, events: Iterable[Event]) -> str:
 
 def to_jsonl(events: Iterable[Event]) -> str:
     return "".join(json.dumps(e.to_dict(), ensure_ascii=False, sort_keys=True) + "\n" for e in events)
+
+
+# Payload keys that legitimately differ between a run and its replay.
+REPLAY_VOLATILE_KEYS = frozenset({"replayed_from"})
+
+
+def comparable(events: list[Event]) -> list[tuple[str, str, Any]]:
+    """A run's events with everything that may differ between a run and its replay removed (timestamps,
+    run IDs, chain hashes and the replay marker). Two runs "replay identically" when these are equal."""
+    return [
+        (e.type, e.actor, {k: v for k, v in e.payload.items() if k not in REPLAY_VOLATILE_KEYS})
+        for e in events
+    ]

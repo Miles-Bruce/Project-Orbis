@@ -17,7 +17,8 @@ The long-term goal is a universe of agents that create specialised helpers, coll
 improve over time. That is built step by step on top of this harness. See the [roadmap](docs/roadmap.md).
 
 > **Status: pre-alpha.** Milestone 1, a single-agent secure harness, is implemented and tested.
-> Milestone 2 is in progress: a second model provider (OpenAI-compatible, including local models) works.
+> Milestone 2 is in progress: a second model provider (OpenAI-compatible, including local models) and
+> record/replay work.
 > Multi-agent teams, memory, MCP and A2A interoperability are **planned, not built**. Do not use ORBIS
 > for anything important yet.
 
@@ -111,7 +112,7 @@ vLLM, LM Studio, llama.cpp's server, or OpenAI itself. With Ollama everything st
 costs nothing per token.
 
 1. Install Ollama and download a small model that supports tools, for example `ollama pull qwen3.5:2b`
-   (about 3 GB) or `ollama pull llama3.2:3b` (about 2 GB).
+   (about 3 GB). The example agent uses that model.
 2. Run with the example local policy and agent:
 
 ```bash
@@ -130,6 +131,22 @@ How it is kept safe and honest:
   variable's value is redacted from every trace.
 - **Small models make mistakes.** The verifiers still decide: a model that says "done" with a wrong file
   ends `failed`. Edit `model:` in [examples/local/agent.yaml](examples/local/agent.yaml) to try others.
+
+## Record a run, replay it for free
+
+Add `--record` to any `orbis run` to save every model call to the run's `recording.jsonl`. Replay it later
+with no model, no network and no cost:
+
+```bash
+# A real run of a small local model (qwen3.5:2b), recorded on 2026-12-13. It ends budget_exceeded:
+# the model's answers were not exactly right, and the verifier caught it.
+orbis run examples/hello-file/task.yaml --agent examples/local/agent.yaml \
+  --policy examples/local/policy.yaml --replay examples/local/recordings/hello-file-qwen3.5-2b.jsonl
+```
+
+Replay checks that ORBIS asks the model exactly what it asked when recording. Any difference stops the
+replay and names it; `--lenient` reports the difference and carries on. Recordings contain your prompts and
+file contents (secret values are redacted), so check one before sharing it.
 
 ## Use it as a library
 

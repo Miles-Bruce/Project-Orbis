@@ -33,7 +33,7 @@ from .errors import (
     WorkspaceError,
 )
 from .harness import Harness, RunResult
-from .models import ModelAdapter, ScriptedAdapter
+from .models import ModelAdapter, ReplayAdapter, ScriptedAdapter
 
 __all__ = [
     "AgentGenome",
@@ -44,6 +44,7 @@ __all__ = [
     "ModelError",
     "OrbisError",
     "PolicyViolation",
+    "ReplayAdapter",
     "RunResult",
     "ScriptedAdapter",
     "TaskContract",

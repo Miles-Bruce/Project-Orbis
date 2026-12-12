@@ -17,6 +17,7 @@ from .base import (
     ToolSpec,
     UserMessage,
 )
+from .recording import RecordingAdapter, ReplayAdapter
 from .scripted import ScriptedAdapter
 
 PROVIDERS = ("anthropic", "scripted")
@@ -29,6 +30,8 @@ __all__ = [
     "ModelRequest",
     "ModelResponse",
     "ModelTimeout",
+    "RecordingAdapter",
+    "ReplayAdapter",
     "ScriptedAdapter",
     "ToolCall",
     "ToolResult",
