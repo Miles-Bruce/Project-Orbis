@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 from pathlib import Path
 from typing import Annotated, Any, Literal
 
@@ -29,8 +30,11 @@ from pydantic import (
 from .errors import ContractError
 from .paths import normalize_relative_path
 from .pricing import DEFAULT_PRICES
+from .schemas import compile_schema
 
 MAX_CONTRACT_FILE_BYTES = 2_000_000
+MAX_PATTERN_CHARS = 500  # file_matches: long patterns are hard to review and easier to make pathological
+MAX_VERIFIER_SCHEMA_BYTES = 100_000
 
 RelPath = Annotated[str, AfterValidator(normalize_relative_path)]
 Slug = Annotated[str, Field(pattern=r"^[a-z0-9][a-z0-9-]{0,63}$")]
@@ -157,7 +161,81 @@ class FileEquals(_Strict):
     )
 
 
-VerifierSpec = Annotated[FileExists | FileAbsent | FileContains | FileEquals, Field(discriminator="type")]
+class FileContainsAll(_Strict):
+    type: Literal["file_contains_all"]
+    path: RelPath
+    texts: list[Annotated[str, Field(min_length=1, max_length=10_000)]] = Field(
+        min_length=1, max_length=1000, description="Every one of these must appear in the file."
+    )
+
+
+class FileMatches(_Strict):
+    type: Literal["file_matches"]
+    path: RelPath
+    pattern: str = Field(
+        min_length=1,
+        max_length=MAX_PATTERN_CHARS,
+        description="A Python regular expression that must match somewhere in the file. Use inline flags "
+        "such as (?m) or (?i) if needed. The check runs in a separate process with a time limit.",
+    )
+
+    @field_validator("pattern")
+    @classmethod
+    def _compiles(cls, value: str) -> str:
+        try:
+            re.compile(value)
+        except re.error as exc:
+            raise ValueError(f"not a valid regular expression: {exc}") from None
+        return value
+
+
+class JsonMatchesSchema(_Strict):
+    # The field is called "schema" in task files; pydantic models already have a `schema` attribute.
+    model_config = ConfigDict(extra="forbid", frozen=True, serialize_by_alias=True)
+
+    type: Literal["json_schema"]
+    path: RelPath
+    schema_: dict[str, Any] = Field(
+        alias="schema",
+        description="A JSON Schema (2020-12 unless it says otherwise) the file must match. References to "
+        "other schemas are never downloaded.",
+    )
+
+    @field_validator("schema_")
+    @classmethod
+    def _valid_schema(cls, value: dict[str, Any]) -> dict[str, Any]:
+        compile_schema(value, max_bytes=MAX_VERIFIER_SCHEMA_BYTES, what="the verifier's schema")
+        return value
+
+
+class FilesUnchanged(_Strict):
+    type: Literal["files_unchanged"]
+    paths: list[RelPath] = Field(
+        min_length=1,
+        max_length=1000,
+        description="These files must be byte-identical to how they were when the run started. A file "
+        "that did not exist then must still not exist.",
+    )
+
+    @field_validator("paths")
+    @classmethod
+    def _unique(cls, value: list[str]) -> list[str]:
+        if len({p.casefold() for p in value}) != len(value):
+            raise ValueError("each path may be listed only once")
+        return value
+
+
+VerifierSpec = Annotated[
+    FileExists
+    | FileAbsent
+    | FileContains
+    | FileEquals
+    | FileContainsAll
+    | FileMatches
+    | JsonMatchesSchema
+    | FilesUnchanged,
+    Field(discriminator="type"),
+]
 
 # ------------------------------------------------------------------------------------------- task
 

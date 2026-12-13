@@ -1,6 +1,6 @@
 # Milestone 2: provider independence, real tools, and evidence
 
-> Status: **approved 2026-12-12** ([decisions.md](decisions.md), D-010); steps 0 to 3b are built.
+> Status: **approved 2026-12-12** ([decisions.md](decisions.md), D-010); steps 0 to 5 are built.
 > Shape adopted from [positioning.md](positioning.md) §7 (D-009). A step counts as done only when its code
 > and tests exist; progress is tracked in the build-order table.
 
@@ -48,7 +48,7 @@ commits, and each step leaves the project working.
 | 3a ✅ | **MCP client, read-only tools** | The first real outside tools, starting with the safest kind (D-011) |
 | 3b ✅ | **Approvals** for sensitive tools | A human in the loop for anything that can change things |
 | 4 ✅ | **Resume** | Builds on recorded runs and the approval flow |
-| 5 | **More verifiers** | What the useful job needs: `json_schema`, `file_contains_all`, `file_matches`, `files_unchanged` |
+| 5 ✅ | **More verifiers** | What the useful job needs: `json_schema`, `file_contains_all`, `file_matches`, `files_unchanged` |
 | 6 | **Project-folder mode** (`orbis diff`, `orbis apply`) | Needed so the useful job can work on a real folder safely |
 | 7 | **`orbis export` and `orbis verify-bundle`** | Packages everything above into one checkable bundle |
 | 8 | **The useful job** (example, recording, docs) and the live runs, **only with approval** | The exit test |
@@ -271,6 +271,23 @@ commits, and each step leaves the project working.
 
 As in M1, failure feedback to the agent never reveals the expected answer.
 
+> **Done 2026-12-14.** As built:
+> - `file_contains_all` (`texts`, up to 1,000): failure says how many texts are missing, never which.
+> - `file_matches` (`pattern`, at most 500 characters, must compile when the task is loaded): `re.search`
+>   anywhere in the file; inline flags such as `(?m)` work.
+> - `json_schema` (`schema`, inline, at most 100 KB, checked when the task is loaded): no new package,
+>   because `jsonschema` was already added in step 3b (D-012). Failures list up to three places and the rule
+>   each breaks (`at $.items[1]: breaks the 'enum' rule`), never the expected value; a missing key is
+>   reported without its name. JSON with `NaN`/`Infinity` is refused.
+> - Pattern length alone does not stop a pathological pattern, so `file_matches` and `json_schema` run in a
+>   separate Python process (`orbis/verify_worker.py`, isolated mode) that is stopped after 10 seconds (T34).
+> - `files_unchanged` (`paths`): each listed file must be byte-identical to the start; a file that did not
+>   exist at the start must still not exist. The harness records the hash of every workspace file when the
+>   run starts (`start_files` in the `run.started` event), and resume reads it back from there. **Not yet
+>   built:** the "everything outside `write_paths`" form, because `write_paths` arrives with step 6.
+> - While building this step, the remote `$ref` claim from step 3b turned out to be false (see the
+>   correction above) and was fixed first.
+
 ### Step 6: project-folder mode
 
 - A task may start from a **real folder** instead of inline input files. The folder must be under a
@@ -406,6 +423,7 @@ exist and get the mitigations above.
 | T31 | `apply` overwrites your own edits made during the run | Hash check of the real files before applying; refuse on mismatch |
 | T32 | A task redirects model traffic to an attacker's endpoint | Endpoints come from operator policy only |
 | T33 *(M3, with the AI judge)* | Injected text manipulates an AI judge | The judge is labelled weaker evidence and is never the only verifier |
+| T34 *(step 5, built)* | A verifier's pattern hangs the harness, or a schema `$ref` reaches the network | Pattern and schema checks run in a separate process stopped after 10 seconds; remote references are never downloaded |
 
 ## Owner decisions (answered 2026-12-12, D-010)
 

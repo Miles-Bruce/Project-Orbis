@@ -404,3 +404,26 @@ def test_checkpoints_keep_the_conversation_exactly() -> None:
     assert back[0] == messages[0] and back[2] == messages[2]
     assert isinstance(back[1], AssistantMessage) and back[1].tool_calls == messages[1].tool_calls
     assert back[1].provider_content == [{"type": "x"}]  # plain JSON the adapter can send back as-is
+
+
+def test_a_resumed_run_still_knows_its_starting_files(tmp_path: Path) -> None:
+    # files_unchanged compares with the workspace as it was when the run first started, not as it was
+    # when the run was resumed.
+    task = {
+        "inputs": [{"path": "data.txt", "content": "keep me"}],
+        "verification": [
+            {"type": "file_equals", "path": "out.txt", "expected": "hello"},
+            {"type": "files_unchanged", "paths": ["data.txt"]},
+        ],
+    }
+    s = Setup(tmp_path, task=task)
+    s.crash([{"tool_calls": [WRITE]}, {"text": "x"}], "tool.completed", name="write_file")
+    result, _, h = s.resume([{"text": "Done."}])
+    assert result.status == "succeeded"
+    checks = next(e for e in result.events() if e.type == "verification.result").payload["checks"]
+    assert checks[1] == {
+        "check": "files_unchanged",
+        "passed": True,
+        "detail": "all listed files are as they were at the start",
+    }
+    h.close()

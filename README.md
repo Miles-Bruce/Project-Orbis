@@ -18,8 +18,8 @@ improve over time. That is built step by step on top of this harness. See the [r
 
 > **Status: pre-alpha.** Milestone 1, a single-agent secure harness, is implemented and tested.
 > Milestone 2 is in progress: a second model provider (OpenAI-compatible, including local models),
-> record/replay, tools from local MCP servers, approval prompts for sensitive tools, and resuming
-> interrupted runs work.
+> record/replay, tools from local MCP servers, approval prompts for sensitive tools, resuming
+> interrupted runs, and four more kinds of verifier work.
 > Multi-agent teams, memory and A2A interoperability are **planned, not built**. Do not use ORBIS for
 > anything important yet.
 
@@ -266,8 +266,22 @@ your files, and `orbis schema task|genome|policy` prints a JSON Schema so editor
 validate them too. Key ideas:
 
 - A **task** states the objective, deliverables, requirements, which tools it allows, its limits, and at
-  least one **verifier** (`file_exists`, `file_absent`, `file_contains`, `file_equals`). The agent sees
-  the human-readable `acceptance_criteria`, never the verifiers.
+  least one **verifier**. The agent sees the human-readable `acceptance_criteria`, never the verifiers,
+  and when a check fails it is told what is wrong but never the expected answer. The verifiers:
+
+  | Verifier | Passes when |
+  |---|---|
+  | `file_exists`, `file_absent` | The file is there, or is not |
+  | `file_contains` | The file contains one piece of text |
+  | `file_contains_all` | The file contains every text in `texts` (on failure: how many are missing, not which) |
+  | `file_equals` | The file has exactly the `expected` content |
+  | `file_matches` | A Python regular expression (`pattern`, at most 500 characters) matches somewhere in the file |
+  | `json_schema` | The file is JSON that matches `schema` (failures name the place and the rule, never the expected value) |
+  | `files_unchanged` | Every file in `paths` is byte-identical to how it was when the run started |
+
+  `file_matches` and `json_schema` run in a separate process that is stopped after 10 seconds, because
+  some patterns can take practically forever on the wrong text. A schema's references to other schemas
+  are never downloaded.
 - Input files go **inline** in the task (`inputs: [{path, content}]`), so a task file can never pull files
   from your computer into a prompt.
 - An operator **policy** (`.orbis/policy.yaml`, optional) sets hard ceilings, allowed providers and tools,

@@ -63,8 +63,10 @@ def failures(validator: Any, instance: Any) -> tuple[int, list[str]]:
     verifier's feedback must not hand the agent the answer (``'x' is not one of [...]`` would)."""
     errors = list(islice(validator.iter_errors(instance), _MAX_COUNTED))
     errors.sort(key=lambda e: [str(p) for p in e.absolute_path])
-    described = []
+    described: list[str] = []
     for err in errors:
         rule = f"the '{err.validator}' rule" if isinstance(err.validator, str) else "the schema"
-        described.append(f"at {location(list(err.absolute_path))}: breaks {rule}")
-    return len(errors), described
+        line = f"at {location(list(err.absolute_path))}: breaks {rule}"
+        if line not in described:  # two missing keys are one place breaking one rule
+            described.append(line)
+    return len(described), described

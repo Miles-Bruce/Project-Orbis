@@ -390,6 +390,8 @@ class _Run:
         self.step_cost = 0.0
         self.models_used: dict[str, dict[str, int]] = {}
         self.checks: list[CheckResult] = []
+        # {path: sha256} of the workspace when the run began, for the files_unchanged verifier.
+        self.start_files: dict[str, str] | None = None
         self.pending_stop: _Stop | None = None
         self.deadline = 0.0
         self.reported_divergences = 0
@@ -519,6 +521,7 @@ class _Run:
                 max_file_bytes=self.policy.max_file_bytes,
             )
             input_sizes = {f.path: workspace.write_text(f.path, f.content) for f in self.task.inputs}
+            self.start_files = workspace_hashes(workspace.root)
             self.connect_mcp(plan)
         except (PolicyViolation, WorkspaceError, McpError) as exc:
             reason = str(exc) if not isinstance(exc, McpError) else f"run rejected: {exc}"
@@ -540,6 +543,7 @@ class _Run:
                 "autonomy": plan.autonomy,
                 "notes": list(plan.notes),
                 "inputs": input_sizes,
+                "start_files": self.start_files,
                 "price_per_mtok": lookup_price(self.policy.price_table(), self.provider, self.model),
             },
         )
@@ -727,7 +731,7 @@ class _Run:
             self.emit("agent.claimed_done", "agent", {"attempt": self.attempts, "text": _preview(reply.text)})
             self.store.update_run(self.run_id, status="verifying")
             self.emit("verification.started", "verifier", {"checks": len(self.task.verification)})
-            self.checks = run_verifiers(self.task.verification, workspace)
+            self.checks = run_verifiers(self.task.verification, workspace, self.start_files)
             passed = all(c.passed for c in self.checks)
             self.emit(
                 "verification.result",
@@ -936,6 +940,11 @@ class _Run:
                 raise ValueError(f"unexpected stage {stage!r}")
         except (KeyError, TypeError, ValueError, IndexError) as exc:
             raise ResumeRefused(f"the checkpoint is incomplete ({type(exc).__name__}: {exc})") from None
+
+        started = next((e for e in events if e.type == "run.started"), None)
+        start_files = started.payload.get("start_files") if started is not None else None
+        if isinstance(start_files, dict):
+            self.start_files = {str(k): str(v) for k, v in start_files.items()}
 
         after = [e for e in events if e.seq > checkpoint.seq]
         lost = self.charge_lost_call(after) if stage == "before_model" else None

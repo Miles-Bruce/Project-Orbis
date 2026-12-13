@@ -106,7 +106,7 @@ flowchart TB
 | 3. Context management | System prompt assembled from Genome (identity, purpose) + Task Contract (objective, requirements, acceptance criteria in words). | Memory recall (M3), token budgeting and summaries |
 | 4. Lifecycle | One agent, one run loop, a state machine (below), bounded retries after failed verification. | Delegation trees (M4), checkpoints and resume (M2) |
 | 5. Observability | Every step writes a structured event to SQLite. `orbis trace` renders a readable timeline; JSONL export. | Live trace view (M5), OpenTelemetry export |
-| 6. Verification | Verifiers declared in the Task Contract run in harness code, not inside the agent. | Test-command verifiers in a sandbox, reviewer agents (M4) |
+| 6. Verification | Verifiers declared in the Task Contract run in harness code, not inside the agent. M2 adds `file_contains_all`, `file_matches`, `json_schema` and `files_unchanged`; pattern and schema checks run in a separate, time-limited process. | Test-command verifiers in a sandbox, reviewer agents (M4) |
 | 7. Governance | Least-privilege tool set, global ceilings, budgets, timeouts, cancel, fail-closed rules. | Interactive approvals (M2), autonomy modes beyond `supervised` |
 
 ## 5. Core data objects

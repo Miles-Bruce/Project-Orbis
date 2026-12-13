@@ -6,14 +6,34 @@ succeeded. Failure details tell the agent *what* is wrong without revealing the 
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+import json
+import os
+import subprocess
+import sys
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
 
-from .contracts import FileAbsent, FileContains, FileEquals, FileExists, VerifierSpec
+from .checkpoint import file_sha256
+from .contracts import (
+    MAX_VERIFIER_SCHEMA_BYTES,
+    FileAbsent,
+    FileContains,
+    FileContainsAll,
+    FileEquals,
+    FileExists,
+    FileMatches,
+    FilesUnchanged,
+    JsonMatchesSchema,
+    VerifierSpec,
+)
 from .errors import WorkspaceError
 from .workspace import Workspace
 
 MAX_VERIFY_BYTES = 5_000_000
+VERIFY_TIMEOUT_SECONDS = 10.0  # for one pattern or schema check, run in its own process
+_WORKER = Path(__file__).with_name("verify_worker.py")
 
 
 @dataclass(frozen=True)
@@ -42,8 +62,62 @@ def _first_difference(actual: str, expected: str) -> str:
     return f"content has {len(a)} line(s); the expected result has {len(e)}"
 
 
-def check_one(spec: VerifierSpec, ws: Workspace) -> CheckResult:
-    label = f"{spec.type} {spec.path}"
+class _CheckError(Exception):
+    """A check that could not be completed; its message becomes the failure detail."""
+
+
+def _isolated(job: dict[str, Any]) -> dict[str, Any]:
+    """Run one job in ``verify_worker.py`` and stop it after VERIFY_TIMEOUT_SECONDS."""
+    limit = VERIFY_TIMEOUT_SECONDS
+    flags = getattr(subprocess, "CREATE_NO_WINDOW", 0) if sys.platform == "win32" else 0
+    try:
+        done = subprocess.run(  # noqa: S603 - fixed program and arguments; the job goes in on stdin
+            [sys.executable, "-I", str(_WORKER)],
+            input=json.dumps(job).encode("utf-8"),
+            capture_output=True,
+            timeout=limit,
+            creationflags=flags,
+            check=False,
+        )
+    except subprocess.TimeoutExpired:
+        raise _CheckError(f"the check took longer than {limit:g} seconds and was stopped") from None
+    try:
+        result = json.loads(done.stdout)
+    except ValueError:
+        result = None
+    if done.returncode != 0 or not isinstance(result, dict) or "error" in result:
+        problem = result.get("error") if isinstance(result, dict) else f"exit code {done.returncode}"
+        raise _CheckError(f"the check could not be run ({problem})")
+    return result
+
+
+def _unchanged(spec: FilesUnchanged, ws: Workspace, start: Mapping[str, str] | None) -> CheckResult:
+    label = spec.type
+    if start is None:
+        return CheckResult(label, False, "this run has no record of its starting files")
+    before = {os.path.normcase(k): v for k, v in start.items()}
+    problems = []
+    for rel in spec.paths:
+        was = before.get(os.path.normcase(rel))
+        path = ws.resolve(rel)
+        if path.is_dir():
+            problems.append(f"{rel} is a folder")
+        elif not path.is_file():
+            if was is not None:
+                problems.append(f"{rel} was deleted")
+        elif was is None:
+            problems.append(f"{rel} was created")
+        elif file_sha256(path) != was:
+            problems.append(f"{rel} was changed")
+    if not problems:
+        return CheckResult(label, True, "all listed files are as they were at the start")
+    shown = "; ".join(problems[:10]) + (f"; and {len(problems) - 10} more" if len(problems) > 10 else "")
+    return CheckResult(label, False, shown)
+
+
+def check_one(spec: VerifierSpec, ws: Workspace, start: Mapping[str, str] | None = None) -> CheckResult:
+    """Run one verifier. ``start`` is ``{path: sha256}`` of the workspace when the run began."""
+    label = spec.type if isinstance(spec, FilesUnchanged) else f"{spec.type} {spec.path}"
     try:
         if isinstance(spec, FileExists):
             ok = ws.resolve(spec.path).is_file()
@@ -62,10 +136,37 @@ def check_one(spec: VerifierSpec, ws: Workspace) -> CheckResult:
             if actual == expected:
                 return CheckResult(label, True, "content matches exactly")
             return CheckResult(label, False, _first_difference(actual, expected))
-    except WorkspaceError as exc:
+        if isinstance(spec, FileContainsAll):
+            text = _read_text(ws, spec.path)
+            missing = sum(1 for t in spec.texts if t not in text)
+            if missing == 0:
+                return CheckResult(label, True, f"all {len(spec.texts)} required texts found")
+            # How many, never which: naming them would hand the agent the expected answer.
+            return CheckResult(label, False, f"{missing} of {len(spec.texts)} required texts not found")
+        if isinstance(spec, FileMatches):
+            job = {"kind": "regex", "pattern": spec.pattern, "text": _read_text(ws, spec.path)}
+            ok = bool(_isolated(job)["passed"])
+            return CheckResult(
+                label, ok, "the required pattern matches" if ok else "the required pattern does not match"
+            )
+        if isinstance(spec, JsonMatchesSchema):
+            result = _isolated(
+                {
+                    "kind": "json_schema",
+                    "schema": spec.schema_,
+                    "text": _read_text(ws, spec.path),
+                    "max_schema_bytes": MAX_VERIFIER_SCHEMA_BYTES,
+                }
+            )
+            return CheckResult(label, bool(result["passed"]), str(result["detail"]))
+        if isinstance(spec, FilesUnchanged):
+            return _unchanged(spec, ws, start)
+    except (WorkspaceError, _CheckError) as exc:
         return CheckResult(label, False, str(exc))
     return CheckResult(label, False, f"unsupported verifier {spec.type!r}")
 
 
-def run_verifiers(specs: Sequence[VerifierSpec], ws: Workspace) -> list[CheckResult]:
-    return [check_one(spec, ws) for spec in specs]
+def run_verifiers(
+    specs: Sequence[VerifierSpec], ws: Workspace, start: Mapping[str, str] | None = None
+) -> list[CheckResult]:
+    return [check_one(spec, ws, start) for spec in specs]
