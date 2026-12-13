@@ -1,0 +1,11 @@
+# An agent that may add notes (a sensitive MCP tool) and write files in its workspace.
+orbis_genome: "1"
+name: note-taker
+version: 0.1.0
+purpose: Adds short notes to the operator's notes file and reports what it did.
+model:
+  provider: anthropic
+  model: claude-opus-5-5
+  max_output_tokens: 4000
+tools: [mcp__notes__add_note, write_file]
+autonomy: supervised   # a person is asked before each sensitive call

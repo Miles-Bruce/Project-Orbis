@@ -1,0 +1,16 @@
+# Uses a sensitive MCP tool (add_note), so ORBIS asks you before the call, then writes one file.
+orbis_task: "1"
+task_id: approval-demo
+objective: Add the note "Hello from the ORBIS approval demo", then write done.txt saying what happened.
+deliverables:
+  - done.txt
+allowed_tools: [mcp__notes__add_note, write_file]
+autonomy: supervised
+limits:
+  max_steps: 5
+  max_tool_calls: 4
+  max_cost_usd: 0.10
+  timeout_seconds: 120
+verification:
+  - type: file_exists
+    path: done.txt

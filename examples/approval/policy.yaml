@@ -1,0 +1,12 @@
+# Harness policy for the approval demo: one local MCP server whose tool changes a file, so a person must
+# approve each call. Run ORBIS from the repository's top folder, so the relative paths below resolve.
+orbis_policy: "1"
+approval_timeout_seconds: 300   # no answer within 5 minutes means no
+mcp_servers:
+  notes:
+    # The notes file lives in ORBIS's local state folder (.orbis/), which git ignores.
+    command: ["{python}", "examples/approval/notes_server.py", "--file", ".orbis/approval-demo/notes.txt"]
+    tools:
+      add_note:
+        pin: "sha256:e182807ef0ee8ef82a160727dee217d9b98e0e9c6034cc5b411668b017641566"
+        # No 'risk:' line, so the tool is sensitive: every call needs a person's yes.

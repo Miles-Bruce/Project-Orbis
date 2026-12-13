@@ -20,7 +20,7 @@ from orbis.store import Store
 from orbis.trace import comparable
 
 from . import fake_mcp_server
-from .conftest import make_genome, make_task
+from .conftest import EXAMPLES, REPO_ROOT, make_genome, make_task
 
 FAKE = Path(fake_mcp_server.__file__)
 DEFS = fake_mcp_server.tool_definitions()
@@ -249,3 +249,50 @@ def test_bounded_runs_cannot_use_sensitive_tools(tmp_path: Path) -> None:
     result = Harness(state_dir=tmp_path / "s", policy=_policy()).run(task, genome, adapter=adapter)
     assert result.status == "rejected" and "only be used in a supervised run" in result.reason
     assert adapter.requests == []
+
+
+# ------------------------------------------------------------------------------- the approval demo
+
+DEMO = EXAMPLES / "approval"
+
+
+@pytest.mark.parametrize("answer", [True, False])
+def test_approval_demo_writes_a_note_only_when_approved(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, answer: bool
+) -> None:
+    import orbis
+
+    monkeypatch.chdir(REPO_ROOT)  # the example policy's paths are relative to the repository
+    policy = orbis.load_policy(DEMO / "policy.yaml")
+    data = policy.model_dump(mode="json")
+    notes = tmp_path / "notes.txt"
+    data["mcp_servers"]["notes"]["command"][-1] = str(notes)  # keep the test's note out of the repository
+    policy = HarnessPolicy.model_validate(data)
+    assert policy.mcp_servers["notes"].tools["add_note"].risk == "sensitive"
+    task, genome = orbis.load_task(DEMO / "task.yaml"), orbis.load_genome(DEMO / "agent.yaml")
+    asked: list[ApprovalRequest] = []
+    result = Harness(state_dir=tmp_path / "s", policy=policy).run(
+        task,
+        genome,
+        adapter=ScriptedAdapter.from_file(DEMO / "script.yaml"),
+        approver=lambda r: asked.append(r) or answer,
+    )
+    assert result.status == "succeeded" and len(asked) == 1
+    assert asked[0].arguments == '{"text": "Hello from the ORBIS approval demo"}'
+    if answer:
+        assert notes.read_text(encoding="utf-8") == "Hello from the ORBIS approval demo\n"
+    else:
+        assert not notes.exists()
+
+
+def test_approval_demo_pin_matches_its_server() -> None:
+    import importlib.util
+
+    import orbis
+
+    spec = importlib.util.spec_from_file_location("notes_server", DEMO / "notes_server.py")
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    approval = orbis.load_policy(DEMO / "policy.yaml").mcp_servers["notes"].tools["add_note"]
+    assert approval.pin == tool_pin(module.ADD_NOTE)

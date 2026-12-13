@@ -1,0 +1,16 @@
+# Pre-written "model" turns for a free, offline demo of the approval prompt. The add_note call is real:
+# if you approve it, a line is added to .orbis/approval-demo/notes.txt; if not, nothing is written there.
+# The scripted model writes done.txt either way, so the run itself succeeds in both cases.
+orbis_script: "1"
+turns:
+  - text: I'll add the note.
+    tool_calls:
+      - name: mcp__notes__add_note
+        arguments: {text: Hello from the ORBIS approval demo}
+  - text: Writing a short report.
+    tool_calls:
+      - name: write_file
+        arguments:
+          path: done.txt
+          content: "I asked to add one note. Check the trace to see whether a person approved it.\n"
+  - text: done.txt is written.

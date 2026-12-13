@@ -196,6 +196,17 @@ that one call. Anything else denies it, and so does no answer within 10 minutes 
 Waiting for you does not count against the run's time limit, and `orbis cancel` works while it waits.
 A `bounded` run, where nobody is watching, cannot be granted sensitive tools at all.
 
+Try it for free (a scripted "model" asks to add a line to `.orbis/approval-demo/notes.txt`; run it in a
+terminal from the repository's top folder):
+
+```bash
+orbis run examples/approval/task.yaml --agent examples/approval/agent.yaml \
+  --policy examples/approval/policy.yaml --script examples/approval/script.yaml
+```
+
+Type `y` and the note is written; type anything else and it is not. The run succeeds either way, because
+the scripted model writes its report regardless; `orbis trace <run-id>` shows your decision.
+
 From Python, pass `approver=` to `Harness.run`: a function that receives an `ApprovalRequest` and returns
 `True` or an `ApprovalDecision`. Without one, sensitive calls are denied.
 
