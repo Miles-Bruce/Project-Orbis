@@ -167,9 +167,11 @@ def test_status_shows_the_wait_and_cancel_works_while_waiting(tmp_path: Path) ->
 
 
 def test_secrets_are_hidden_from_the_person_too(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-" "ant-api03-supersecretvalue-0123456789")
+    # A made-up key, built in two parts so the repository's own secret scan does not flag this file.
+    fake_key = "sk-" + "ant-api03-supersecretvalue-0123456789"
+    monkeypatch.setenv("ANTHROPIC_API_KEY", fake_key)
     asked: list[ApprovalRequest] = []
-    _run(tmp_path, lambda r: asked.append(r) or False, "key sk-" "ant-api03-supersecretvalue-0123456789")
+    _run(tmp_path, lambda r: asked.append(r) or False, f"key {fake_key}")
     assert "supersecretvalue" not in asked[0].arguments
 
 
