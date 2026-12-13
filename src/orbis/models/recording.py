@@ -6,7 +6,10 @@ A recording is a JSON Lines file:
   declared, the original run ID, and (for information) the hashes of the documents the run used;
 - one line per model call: the turn number, the SHA-256 of the *normalised request* (what the model was
   shown), the normalised request itself (so a divergence can be explained), and the response (or the
-  error the call raised).
+  error the call raised);
+- for runs that use MCP tools: one ``mcp_server`` line per server (the tool definitions the run used) and one
+  ``mcp_call`` line per tool call (arguments, and the result or error), so replay never starts a server;
+- for runs with sensitive tools: one ``approval`` line per human decision, so replay never asks anyone.
 
 Replay serves the recorded responses in order. Before answering each turn it checks that the harness is
 asking exactly what it asked when the recording was made. In strict mode (the default) any difference stops
@@ -23,6 +26,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import threading
 import time
 from pathlib import Path
 from typing import Any, Literal
@@ -43,6 +47,7 @@ from .base import (
 
 FORMAT = "1"
 MAX_RECORDING_BYTES = 50_000_000
+EXTRA_KINDS = ("mcp_server", "mcp_call", "approval")
 
 
 # --------------------------------------------------------------------------------- serialisation
@@ -184,6 +189,7 @@ class RecordingAdapter(ModelAdapter):
         self.path = path
         self.redactor = redactor or Redactor()
         self.turn = 0
+        self._lock = threading.Lock()
         path.parent.mkdir(parents=True, exist_ok=True)
         from .. import __version__
 
@@ -223,9 +229,14 @@ class RecordingAdapter(ModelAdapter):
         self._write({**entry, "response": response_to_dict(response)})
         return response
 
+    def record_extra(self, kind: str, body: dict[str, Any]) -> None:
+        """Save something other than a model call that replay needs (see EXTRA_KINDS)."""
+        assert kind in EXTRA_KINDS
+        self._write({kind: body})
+
     def _write(self, obj: dict[str, Any], mode: str = "a") -> None:
         line = json.dumps(self.redactor.value(obj), ensure_ascii=False, default=str)
-        with self.path.open(mode, encoding="utf-8", newline="\n") as f:
+        with self._lock, self.path.open(mode, encoding="utf-8", newline="\n") as f:
             f.write(line + "\n")
 
 
@@ -242,9 +253,11 @@ class ReplayAdapter(ModelAdapter):
         *,
         mode: Literal["strict", "lenient"] = "strict",
         source: str = "recording",
+        extras: dict[str, list[dict[str, Any]]] | None = None,
     ) -> None:
         self.header = header
         self.turns = turns
+        self.extras = {kind: list((extras or {}).get(kind, [])) for kind in EXTRA_KINDS}
         self.mode = mode
         self.source = source
         self.provider = str(header["provider"])
@@ -267,13 +280,22 @@ class ReplayAdapter(ModelAdapter):
             raise ContractError(f"recording {p} is not valid JSON Lines: {exc}") from None
         if not records or not isinstance(records[0], dict) or records[0].get("orbis_recording") != FORMAT:
             raise ContractError(f"{p} is not an ORBIS recording (format {FORMAT})")
-        header, turns = records[0], records[1:]
+        header, turns = records[0], []
+        extras: dict[str, list[dict[str, Any]]] = {kind: [] for kind in EXTRA_KINDS}
+        for line_no, rec in enumerate(records[1:], start=2):
+            kind = next(iter(rec)) if isinstance(rec, dict) and len(rec) == 1 else None
+            if kind in EXTRA_KINDS and isinstance(rec[kind], dict):
+                extras[kind].append(rec[kind])
+            elif isinstance(rec, dict) and "turn" in rec:
+                turns.append(rec)
+            else:
+                raise ContractError(f"recording {p} is damaged at line {line_no}")
         for i, t in enumerate(turns, start=1):
             if not isinstance(t, dict) or t.get("turn") != i or "request_hash" not in t:
                 raise ContractError(f"recording {p} is damaged at turn {i}")
             if ("response" in t) == ("error" in t):
                 raise ContractError(f"recording {p} turn {i} must have exactly one of response or error")
-        return cls(header, turns, mode=mode, source=str(p))
+        return cls(header, turns, mode=mode, source=str(p), extras=extras)
 
     def fallback_models(self) -> tuple[str, ...]:
         return tuple(self.header.get("fallback_models") or ())

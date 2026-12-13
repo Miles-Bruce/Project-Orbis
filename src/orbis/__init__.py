@@ -16,6 +16,7 @@ Quick start::
 
 __version__ = "0.1.0.dev0"
 
+from .approvals import ApprovalDecision, ApprovalRequest, TerminalApprover
 from .contracts import (
     AgentGenome,
     HarnessPolicy,
@@ -37,6 +38,8 @@ from .models import ModelAdapter, ReplayAdapter, ScriptedAdapter
 
 __all__ = [
     "AgentGenome",
+    "ApprovalDecision",
+    "ApprovalRequest",
     "ContractError",
     "Harness",
     "HarnessPolicy",
@@ -48,6 +51,7 @@ __all__ = [
     "RunResult",
     "ScriptedAdapter",
     "TaskContract",
+    "TerminalApprover",
     "WorkspaceError",
     "__version__",
     "json_schema",

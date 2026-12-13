@@ -56,6 +56,10 @@ def summarize(event: Event) -> str:
             f"server {safe(p.get('server'), 40)} ({label}, protocol {safe(p.get('protocol'), 12)}): "
             f"approved tools checked {safe(p.get('tools'), 160)}"
         )
+    if t == "approval.requested":
+        return f"{safe(p.get('name'), 40)}({_args(p.get('arguments'))}) risk={safe(p.get('risk'), 12)}"
+    if t in ("approval.granted", "approval.denied"):
+        return f"{safe(p.get('name'), 40)}: {safe(p.get('reason'), 160)}"
     if t == "model.request":
         return f"step {p.get('step')}"
     if t == "replay.diverged":

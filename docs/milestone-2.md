@@ -1,6 +1,6 @@
 # Milestone 2: provider independence, real tools, and evidence
 
-> Status: **approved 2026-12-12** ([decisions.md](decisions.md), D-010); steps 0 to 3a are built.
+> Status: **approved 2026-12-12** ([decisions.md](decisions.md), D-010); steps 0 to 3b are built.
 > Shape adopted from [positioning.md](positioning.md) §7 (D-009). A step counts as done only when its code
 > and tests exist; progress is tracked in the build-order table.
 
@@ -46,7 +46,7 @@ commits, and each step leaves the project working.
 | 1 ✅ | **OpenAI-compatible adapter** | Proves provider independence first, and gives a free local option for everything after |
 | 2 ✅ | **Record and replay** | Makes every later step testable for free, including MCP and resume scenarios |
 | 3a ✅ | **MCP client, read-only tools** | The first real outside tools, starting with the safest kind (D-011) |
-| 3b | **Approvals** for sensitive tools | A human in the loop for anything that can change things |
+| 3b ✅ | **Approvals** for sensitive tools | A human in the loop for anything that can change things |
 | 4 | **Resume** | Builds on recorded runs and the approval flow |
 | 5 | **More verifiers** | What the useful job needs: `json_schema`, `file_contains_all`, `file_matches`, `files_unchanged` |
 | 6 | **Project-folder mode** (`orbis diff`, `orbis apply`) | Needed so the useful job can work on a real folder safely |
@@ -154,13 +154,16 @@ commits, and each step leaves the project working.
 >   capped at 2,000 characters. Output is capped and labelled like file contents. A server's error text is
 >   labelled too, and its log (stderr) goes only to the trace. Images and audio are replaced by a short
 >   note. A server that writes anything but MCP messages to stdout is stopped.
-> - **Arguments** get basic checks against the tool's schema (required fields, unknown fields, top-level
->   types); the server must still validate its own input. Full JSON Schema checking needs the
->   `jsonschema` package, planned for step 5 (owner's approval needed to add it).
+> - **Arguments** get full JSON Schema checks with the `jsonschema` package (added 2026-12-13, D-012): the
+>   tool's schema is checked when the run connects, and every call's arguments before the call (and
+>   before any person is asked to approve it). Remote `$ref`s are never fetched.
 > - **Known limits:** if a server crashes mid-run, its tools report "not available" for the rest of the
 >   run (no automatic restart). On Windows, stopping a server stops that program but not any helper
->   programs it started itself. Replaying a recording runs MCP tools again for real, as it does file
->   tools. Only local servers over stdio; no remote servers or sign-in.
+>   programs it started itself. Only local servers over stdio; no remote servers or sign-in.
+> - **Replay (D-012):** a recording keeps the tool definitions the run used and every MCP call's result or
+>   error, so replay starts no server and calls nothing. The recorded definitions must still match the
+>   pins in the current policy. A call that differs from the recording stops a strict replay ("replay
+>   diverged at MCP call N"). File tools still run for real during replay, in the replay's own workspace.
 > - **Tests:** a fake server in `tests/` covers both protocol versions, pinning, risk, failures, timeouts,
 >   size caps, hostile output, the minimal environment, and that servers are stopped after a run.
 
@@ -185,6 +188,22 @@ commits, and each step leaves the project working.
 - **Tests** use a tiny fake MCP server in `tests/`, so they don't depend on any third-party server. For the
   useful job, a maintained git MCP server is used if one supports the current spec. Otherwise ORBIS ships a
   small read-only example server with one `git_log` tool.
+
+> **Step 3b done 2026-12-13.** As built: [src/orbis/approvals.py](../src/orbis/approvals.py) and the
+> approval step in the harness, as planned below, plus:
+>
+> - **Governance:** a sensitive tool can be granted only in a `supervised` run. A `bounded` run (nobody
+>   watching) that is granted one is rejected before it starts.
+> - **Order of checks:** permission, then full argument checks, then the person. Nobody is asked to
+>   approve a call that would fail anyway.
+> - **Only a clear yes counts:** the terminal accepts `y` or `yes`; the library accepts `True` or an
+>   `ApprovalDecision(approved=True)`. Anything else, an error in the approver, or silence is a no.
+> - **While waiting**, `orbis status` shows the run as `awaiting_approval`, `orbis cancel` works, and
+>   the waiting time is added back to the run's time limit. Ctrl+C cancels the run.
+> - **Replay** serves recorded decisions and never asks anyone.
+> - **Settings:** the policy's `approval_timeout_seconds` (default 600).
+> - **Not tested by machine:** the live terminal prompt's keyboard reading (Windows and Unix versions) is
+>   covered only through a stand-in reader in the tests; the owner can try it with a real sensitive tool.
 
 **Approvals** (T18):
 
@@ -305,7 +324,8 @@ qwen recording is committed.
 
 - "ORBIS as an MCP server" (one `run_task_contract` tool) stays in **M6** until the owner decides otherwise
   (decision O1).
-- Remote MCP servers over HTTP, and MCP sign-in (OAuth).
+- Remote MCP servers over HTTP, and MCP sign-in (OAuth). When they come, they will use the official MCP
+  Python SDK (D-012), added with the owner's approval.
 - Running agent-written code (T25), multi-agent work (M4), memory (M3), A2A (M6), a web UI.
 - Bundle signing.
 

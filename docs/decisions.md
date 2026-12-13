@@ -2,6 +2,22 @@
 
 Each entry records what was decided, by whom, when, and why. Newest first.
 
+## D-012: `jsonschema` added; replay serves recorded MCP results; SDK for remote MCP (owner, 2026-12-13)
+
+1. **`jsonschema` approved** as a runtime dependency, for full JSON Schema checks of every MCP tool's
+   arguments before any sensitive tool can run. It brings four small packages of its own (`attrs`,
+   `referencing`, `rpds-py`, `jsonschema-specifications`). Exact versions and hashes of every runtime
+   dependency are pinned in [pylock.toml](../pylock.toml), made with `python -m pip lock .` (the standard
+   lock format, PEP 751). Honest limits: `pip lock` is marked experimental, and a lock it makes is only
+   guaranteed for the Python version and operating system it was made on (here Python 3.13 on Windows).
+   CI still installs from `pyproject.toml`; a test checks that every runtime dependency is in the lock.
+2. **Replay never calls an MCP server.** Recordings now keep the tool definitions a run used, each MCP
+   call's result or error, and each approval decision. Replay serves them, still checks the recorded
+   definitions against the pins the current policy approves, and stops at the first call that differs
+   (strict mode).
+3. **Remote MCP servers with sign-in (OAuth) will use the official MCP Python SDK**, added with the
+   owner's approval when that work starts. Local servers over stdio keep the standard-library client.
+
 ## D-011: M1 criterion 17 closed on the local runs; `hello-file` asks for a final newline (owner, 2026-12-13)
 
 1. **Criterion 17** (a live run with a real adapter, trace reviewed) is closed on the evidence of the two

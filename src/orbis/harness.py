@@ -9,8 +9,10 @@ Only the verifiers can move a run to ``succeeded``. The agent saying it is done 
 from __future__ import annotations
 
 import contextlib
+import dataclasses
 import json
 import os
+import threading
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -18,6 +20,7 @@ from pathlib import Path
 from typing import Any
 
 from . import __version__
+from .approvals import ApprovalDecision, ApprovalRequest, Approver
 from .context import build_system_prompt, build_task_message, verification_feedback, wrap_tool_output
 from .contracts import (
     AgentGenome,
@@ -34,11 +37,12 @@ from .errors import (
     ModelError,
     OrbisError,
     PolicyViolation,
+    ReplayDiverged,
     ToolInputError,
     WorkspaceError,
 )
 from .governance import RunPlan, authorize, resolve_plan
-from .mcp import McpSessions, McpTool, with_mcp_tools
+from .mcp import McpBackend, McpReplay, McpSessions, McpTool, with_mcp_tools
 from .models import (
     ModelAdapter,
     ModelRequest,
@@ -56,11 +60,14 @@ from .pricing import ModelUsage, estimate_cost, lookup_price
 from .redaction import Redactor
 from .store import Event, Store, new_run_id
 from .tools import ToolContext, ToolRegistry, ToolTimeout, call_with_timeout, default_registry
+from .trace import safe
 from .verify import CheckResult, run_verifiers
 from .workspace import Workspace
 
 EventCallback = Callable[[Event], None]
 PREVIEW_CHARS = 2000
+TOOL_TIMEOUT_GRACE_SECONDS = 2.0  # extra wait for tools that enforce (and record) their own timeout
+APPROVAL_POLL_SECONDS = 0.25
 
 # Pre-call budget estimates (see _Run.reply_limit). Deliberately pessimistic: a request is assumed to
 # cost at least one token per UTF-8 byte (byte-level tokenizers never produce more), plus overhead.
@@ -190,11 +197,15 @@ class Harness:
         on_event: EventCallback | None = None,
         run_id: str | None = None,
         record: bool = False,
+        approver: Approver | None = None,
     ) -> RunResult:
-        """Run one task. With ``record=True`` every model call is saved to
-        ``<state_dir>/runs/<run_id>/recording.jsonl``, which ``ReplayAdapter`` can replay for free."""
+        """Run one task. With ``record=True`` every model call (and every MCP result and approval decision)
+        is saved to ``<state_dir>/runs/<run_id>/recording.jsonl``, which ``ReplayAdapter`` can replay for
+        free. ``approver`` decides sensitive tool calls in supervised runs; without one they are denied."""
         self.recover()
-        return _Run(self, task, genome, adapter, on_event, run_id or new_run_id(), record).execute()
+        run = _Run(self, task, genome, adapter, on_event, run_id or new_run_id(), record)
+        run.approver = approver
+        return run.execute()
 
 
 class _Stop(Exception):
@@ -270,7 +281,9 @@ class _Run:
         self.pending_stop: _Stop | None = None
         self.deadline = 0.0
         self.reported_divergences = 0
-        self.mcp: McpSessions | None = None
+        self.mcp: McpBackend | None = None
+        self.approver: Approver | None = None
+        self.approvals = 0
 
     # --------------------------------------------------------------------------------- plumbing
 
@@ -434,7 +447,17 @@ class _Run:
         tools = [t for t in (self.h.registry.get(n) for n in plan.tools) if isinstance(t, McpTool)]
         if not tools:
             return
-        self.mcp = McpSessions(self.policy)
+        if isinstance(self.adapter, ReplayAdapter):
+            # Replay: definitions and results come from the recording; no server is started.
+            self.mcp = McpReplay(
+                self.adapter.extras["mcp_server"],
+                self.adapter.extras["mcp_call"],
+                strict=self.adapter.mode == "strict",
+                divergences=self.adapter.divergences,
+            )
+        else:
+            recorder = self.adapter.record_extra if isinstance(self.adapter, RecordingAdapter) else None
+            self.mcp = McpSessions(self.policy, recorder=recorder)
         for report in self.mcp.connect(tools):
             self.emit("mcp.connected", "harness", report)
 
@@ -497,10 +520,7 @@ class _Run:
                 raise _Stop("failed", f"model error: {exc}") from None
 
             self.account(response.usage, prices)
-            if isinstance(self.adapter, ReplayAdapter):
-                for detail in self.adapter.divergences[self.reported_divergences :]:
-                    self.emit("replay.diverged", "harness", {"step": self.steps, "detail": detail})
-                self.reported_divergences = len(self.adapter.divergences)
+            self.report_divergences()
             self.emit(
                 "model.response",
                 "agent",
@@ -653,6 +673,84 @@ class _Run:
             entry["input_tokens"] += u.input_tokens
             entry["output_tokens"] += u.output_tokens
 
+    def report_divergences(self) -> None:
+        """Lenient replay: write a trace event for each difference found since the last check."""
+        if isinstance(self.adapter, ReplayAdapter):
+            for detail in self.adapter.divergences[self.reported_divergences :]:
+                self.emit("replay.diverged", "harness", {"step": self.steps, "detail": detail})
+            self.reported_divergences = len(self.adapter.divergences)
+
+    def request_approval(self, call: ToolCall, tool: Any, args: Any) -> ApprovalDecision:
+        """Ask a person about one sensitive call. No answer, no approver, or a failing approver: denied.
+        Time spent waiting is added back to the run's deadline. Decisions are recorded for replay."""
+        n = self.approvals
+        self.approvals += 1
+        server = getattr(tool, "server", None)
+        source = f"MCP server '{server}'" if server else "built-in tool"
+        shown = safe(self.store.redactor.value(args), 1500)
+        self.emit(
+            "approval.requested",
+            "harness",
+            {"call_id": call.id, "name": call.name, "risk": tool.risk, "arguments": _preview(args, 300)},
+        )
+        timeout = self.policy.approval_timeout_seconds
+        if isinstance(self.adapter, ReplayAdapter):
+            recorded = self.adapter.extras["approval"]
+            if n >= len(recorded) or recorded[n].get("name") != call.name:
+                raise ReplayDiverged(
+                    f"replay diverged at approval {n + 1}: the recording has no decision for {call.name!r}"
+                )
+            decision = ApprovalDecision(bool(recorded[n].get("approved")), str(recorded[n].get("reason", "")))
+        elif self.approver is None:
+            decision = ApprovalDecision(False, "no one was available to approve it (non-interactive run)")
+        else:
+            request = ApprovalRequest(self.run_id, call.id, call.name, tool.risk, source, shown, timeout)
+            decision = self.wait_for_approver(request, timeout)
+        if isinstance(self.adapter, RecordingAdapter):
+            self.adapter.record_extra(
+                "approval",
+                {"n": n, "name": call.name, "approved": decision.approved, "reason": decision.reason},
+            )
+        self.emit(
+            "approval.granted" if decision.approved else "approval.denied",
+            "human",
+            {"call_id": call.id, "name": call.name, "reason": decision.reason},
+        )
+        return decision
+
+    def wait_for_approver(self, request: ApprovalRequest, timeout: float) -> ApprovalDecision:
+        assert self.approver is not None
+        approver = self.approver
+        answer: list[Any] = []
+
+        def ask() -> None:
+            try:
+                answer.append(approver(request))
+            except Exception as exc:
+                answer.append(ApprovalDecision(False, f"the approver failed ({type(exc).__name__})"))
+
+        self.store.update_run(self.run_id, status="awaiting_approval")
+        started = time.monotonic()
+        worker = threading.Thread(target=ask, daemon=True, name="orbis-approval")
+        worker.start()
+        try:
+            while worker.is_alive() and time.monotonic() - started < timeout:
+                worker.join(APPROVAL_POLL_SECONDS)
+                if self.store.is_cancel_requested(self.run_id):
+                    self.emit("run.cancelled", "harness", {"reason": "cancel requested"})
+                    raise _Stop("cancelled", "cancel requested")
+        finally:
+            self.deadline += time.monotonic() - started  # waiting for a person is not the agent's time
+            self.store.update_run(self.run_id, status="running")
+        if not answer:
+            return ApprovalDecision(False, f"no answer within {timeout:g}s")
+        result = answer[0]
+        if isinstance(result, ApprovalDecision):
+            return result
+        if result is True:
+            return ApprovalDecision(True, "approved")
+        return ApprovalDecision(False, "denied")
+
     def handle_call(self, call: ToolCall, plan: RunPlan, ctx: ToolContext) -> ToolResult:
         limits = plan.limits
         if self.pending_stop is not None:
@@ -682,12 +780,24 @@ class _Run:
             self.emit("tool.failed", "tool", {"call_id": call.id, "name": call.name, "error": str(exc)})
             return ToolResult(call.id, str(exc), is_error=True)
 
+        # Sensitive tools: only after the arguments passed every check, and only with a person's yes.
+        if tool.risk == "sensitive":
+            decision = self.request_approval(call, tool, args)
+            if not decision.approved:
+                reason = f"not approved by a person: {decision.reason}"
+                self.emit(
+                    "tool.denied", "governance", {"call_id": call.id, "name": call.name, "reason": reason}
+                )
+                return ToolResult(call.id, f"Refused by the ORBIS harness: {reason}", is_error=True)
+
         timeout = min(tool.timeout_seconds, self.deadline - time.monotonic())
         if timeout <= 0:
             self.pending_stop = _Stop("timed_out", f"run exceeded {limits.timeout_seconds}s")
             return ToolResult(call.id, "Refused: the run is out of time.", is_error=True)
+        ctx = dataclasses.replace(ctx, deadline=self.deadline)
+        wait = timeout + (TOOL_TIMEOUT_GRACE_SECONDS if tool.manages_own_timeout else 0.0)
         try:
-            outcome = call_with_timeout(lambda: tool.run(args, ctx), timeout)
+            outcome = call_with_timeout(lambda: tool.run(args, ctx), wait)
         except ToolTimeout as exc:
             self.emit("tool.failed", "tool", {"call_id": call.id, "name": call.name, "error": str(exc)})
             if time.monotonic() >= self.deadline:
@@ -696,6 +806,8 @@ class _Run:
         except WorkspaceError as exc:
             self.emit("tool.failed", "tool", {"call_id": call.id, "name": call.name, "error": str(exc)})
             return ToolResult(call.id, f"Error: {exc}", is_error=True)
+        except ReplayDiverged:
+            raise  # the replay no longer matches the recording: stop the run
         except Exception as exc:
             error = f"{type(exc).__name__}: {exc}"
             self.emit("tool.failed", "tool", {"call_id": call.id, "name": call.name, "error": error})
@@ -713,5 +825,6 @@ class _Run:
                 "tool",
                 {"call_id": call.id, "name": call.name, "summary": outcome.summary, "data": outcome.data},
             )
+        self.report_divergences()
         output = outcome.output[: self.policy.max_tool_output_chars]
         return ToolResult(call.id, wrap_tool_output(call.name, output), is_error=outcome.is_error)

@@ -324,6 +324,7 @@ project-orbis/
 │   ├── pricing.py           # price table, cost estimates
 │   ├── procs.py             # crash detection (process liveness)
 │   ├── mcp.py               # MCP client: approved, pinned tools from local servers (M2)
+│   ├── approvals.py         # a person approves each sensitive tool call (M2)
 │   ├── errors.py
 │   ├── cli.py               # the `orbis` command
 │   └── models/

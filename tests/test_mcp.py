@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import shutil
+import time
 from pathlib import Path
 from typing import Any
 
@@ -19,7 +20,7 @@ from orbis import Harness, HarnessPolicy, ScriptedAdapter
 from orbis.cli import main
 from orbis.contracts import parse_document
 from orbis.errors import McpError
-from orbis.mcp import McpConnection, check_arguments, render_result, tool_pin
+from orbis.mcp import McpConnection, check_arguments, compile_schema, render_result, tool_pin
 from orbis.procs import pid_alive
 
 from . import fake_mcp_server
@@ -162,11 +163,49 @@ def test_results_are_rendered_as_text() -> None:
         {"content": [{"type": "image", "mimeType": "image/png", "data": "AAAA"}], "isError": True}
     )
     assert text == "[image omitted (image/png)]" and is_error
-    assert check_arguments(DEFS["echo"]["inputSchema"], {"text": 3, "x": 1}) == [
-        "x: not allowed",
-        "text: expected string",
-    ]
-    assert check_arguments(DEFS["add"]["inputSchema"], {"a": True}) == ["b: required", "a: expected integer"]
+
+
+def test_arguments_get_full_json_schema_checks() -> None:
+    echo = compile_schema(DEFS["echo"]["inputSchema"])
+    assert check_arguments(echo, {"text": "ok"}) == []
+    problems = check_arguments(echo, {"text": 3, "x": 1})
+    assert "text: 3 is not of type 'string'" in problems
+    assert any("'x' was unexpected" in p for p in problems)
+    add = compile_schema(DEFS["add"]["inputSchema"])
+    assert check_arguments(add, {"a": True, "b": 1}) == ["a: True is not of type 'integer'"]
+    # Beyond the top level: nested objects, enums, patterns and lengths are all checked.
+    nested = compile_schema(
+        {
+            "type": "object",
+            "properties": {
+                "item": {
+                    "type": "object",
+                    "properties": {
+                        "kind": {"enum": ["a", "b"]},
+                        "code": {"type": "string", "pattern": "^[0-9]+$"},
+                    },
+                    "required": ["kind"],
+                },
+                "tags": {"type": "array", "items": {"type": "string"}, "maxItems": 2},
+            },
+        }
+    )
+    problems = check_arguments(nested, {"item": {"kind": "c", "code": "x1"}, "tags": ["a", 1, "c"]})
+    assert "item.kind: 'c' is not one of ['a', 'b']" in problems
+    assert "item.code: 'x1' does not match '^[0-9]+$'" in problems
+    assert "tags.1: 1 is not of type 'string'" in problems
+    assert any(p.startswith("tags: ") and "too long" in p for p in problems)
+
+
+def test_invalid_or_remote_schemas_are_handled_without_network() -> None:
+    with pytest.raises(ValueError, match="schema is invalid"):
+        compile_schema({"type": "object", "properties": {"a": {"type": "no-such-type"}}})
+    remote = compile_schema(
+        {"type": "object", "properties": {"a": {"$ref": "https://example.invalid/s.json"}}}
+    )
+    started = time.monotonic()
+    assert check_arguments(remote, {"a": 1})[0].startswith("the tool's schema could not be applied")
+    assert time.monotonic() - started < 1  # refused at once: nothing was fetched
 
 
 # ----------------------------------------------------------------------------------------- harness
@@ -201,22 +240,18 @@ def test_unapproved_tool_is_unknown_and_no_server_starts(tmp_path: Path) -> None
 
 
 def test_server_cannot_lower_its_own_risk(tmp_path: Path) -> None:
-    # echo claims readOnlyHint: true. Without the operator's 'risk: low' it stays sensitive.
-    policy = HarnessPolicy.model_validate(
-        {
-            "mcp_servers": {
-                "fake": {
-                    "command": ["no-such-program-orbis"],
-                    "tools": {"echo": {"pin": tool_pin(DEFS["echo"])}},
-                }
-            }
-        }
+    # echo claims readOnlyHint: true. Without the operator's 'risk: low' it stays sensitive, so each call
+    # needs a person; with nobody to ask, it is denied and never reaches the server.
+    policy = _policy(tools={"echo": {"pin": tool_pin(DEFS["echo"])}})
+    result, adapter = _run(tmp_path, policy, [("mcp__fake__echo", {"text": "hi"})])
+    assert result.status == "succeeded"
+    types = [e.type for e in result.events()]
+    assert types.count("approval.denied") == 1
+    assert not any(
+        e.type == "tool.completed" and e.payload["name"] == "mcp__fake__echo" for e in result.events()
     )
-    result, adapter = _run(tmp_path, policy, [])
-    assert result.status == "rejected"
-    assert "'mcp__fake__echo' is sensitive and needs human approval" in result.reason
-    assert "risk: low" in result.reason
-    assert adapter.requests == []
+    refused = _tool_results(adapter)[0]
+    assert refused.is_error and "not approved by a person" in refused.content
 
 
 def test_changed_tool_is_refused_until_reapproved(tmp_path: Path) -> None:
@@ -260,7 +295,7 @@ def test_tool_problems_go_back_to_the_model_as_untrusted_errors(tmp_path: Path) 
     result, adapter = _run(tmp_path, _policy(), calls, tools=tools)
     assert result.status == "succeeded"
     bad_args, fail, inject, ask, add = _tool_results(adapter)[:5]
-    assert bad_args.is_error and "text: expected string" in bad_args.content
+    assert bad_args.is_error and "text: 5 is not of type 'string'" in bad_args.content
     assert fail.is_error and "something broke" in fail.content and 'trust="untrusted"' in fail.content
     assert not inject.is_error and inject.content.count("</tool_output>") == 1
     assert ask.is_error and "not available" in ask.content
@@ -316,24 +351,119 @@ def test_servers_get_a_minimal_environment_and_are_stopped_after_the_run(
     assert not pid_alive(seen["pid"])
 
 
-def test_mcp_runs_record_and_replay(tmp_path: Path) -> None:
-    from orbis import ReplayAdapter
-    from orbis.trace import comparable
+REPLAY_TOOLS = ("mcp__fake__echo", "mcp__fake__fail", "mcp__fake__slow", "mcp__fake__add", "mcp__fake__crash")
+REPLAY_CALLS: list[tuple[str, dict[str, Any]]] = [
+    ("mcp__fake__echo", {"text": "x"}),  # a normal result
+    ("mcp__fake__fail", {}),  # the tool reports an error
+    ("mcp__fake__slow", {"seconds": 1.5}),  # times out (timeout 0.5 s below)
+    ("mcp__fake__add", {"a": 2, "b": 3}),  # structured result (sent while slow is still running)
+    ("mcp__fake__crash", {}),  # the server dies
+    ("mcp__fake__echo", {"text": "y"}),  # ... so this one finds it unavailable
+]
 
-    policy = _policy()
-    task = make_task(allowed_tools=["write_file", "mcp__fake__echo"])
-    genome = make_genome(tools=["write_file", "mcp__fake__echo"])
-    turns: list[dict[str, Any]] = [
-        {"tool_calls": [{"name": "mcp__fake__echo", "arguments": {"text": "x"}}]},
+
+def _replay_setup(tmp_path: Path, command: list[str] | None = None) -> tuple[Any, Any, HarnessPolicy]:
+    tools = {
+        name.split("__")[2]: {"pin": tool_pin(DEFS[name.split("__")[2]]), "risk": "low"}
+        for name in REPLAY_TOOLS
+    }
+    tools["slow"]["timeout_seconds"] = 0.5
+    server = _server(tools=tools)
+    if command is not None:
+        server["command"] = command
+    policy = HarnessPolicy.model_validate({"mcp_servers": {"fake": server}})
+    limits = {"max_steps": 12, "max_tool_calls": 12}
+    task = make_task(allowed_tools=["write_file", *REPLAY_TOOLS], limits=limits)
+    genome = make_genome(tools=["write_file", *REPLAY_TOOLS])
+    return task, genome, policy
+
+
+def _record_mcp_run(tmp_path: Path) -> tuple[Any, Path]:
+    task, genome, policy = _replay_setup(tmp_path)
+    turns: list[dict[str, Any]] = [{"tool_calls": [{"name": n, "arguments": a}]} for n, a in REPLAY_CALLS]
+    turns += [
         {"tool_calls": [{"name": "write_file", "arguments": {"path": "out.txt", "content": "hello"}}]},
         {"text": "done"},
     ]
-    with Harness(state_dir=tmp_path / "state", policy=policy) as h:
-        original = h.run(task, genome, adapter=ScriptedAdapter(turns), record=True)
-        assert original.recording is not None
-        replay = h.run(task, genome, adapter=ReplayAdapter.from_file(original.recording))
-        assert replay.status == original.status == "succeeded"
-        assert comparable(replay.events()) == comparable(original.events())
+    h = Harness(state_dir=tmp_path / "live", policy=policy)
+    original = h.run(task, genome, adapter=ScriptedAdapter(turns), record=True)
+    assert original.status == "succeeded" and original.recording is not None
+    return original, original.recording
+
+
+def test_replay_uses_recorded_mcp_results_and_starts_no_server(tmp_path: Path) -> None:
+    from orbis import ReplayAdapter
+    from orbis.trace import comparable
+
+    original, recording = _record_mcp_run(tmp_path)
+    kinds = [next(iter(json.loads(line))) for line in recording.read_text(encoding="utf-8").splitlines()[1:]]
+    assert kinds.count("mcp_server") == 1 and kinds.count("mcp_call") == len(REPLAY_CALLS)
+    # The replay's policy approves the same tools, but its server program does not exist: if replay tried
+    # to start a server, or to call one, the run would be rejected or the results would differ.
+    task, genome, policy = _replay_setup(tmp_path, command=["no-such-program-orbis-replay"])
+    h = Harness(state_dir=tmp_path / "replay", policy=policy)
+    started = time.monotonic()
+    replay = h.run(task, genome, adapter=ReplayAdapter.from_file(recording))
+    assert time.monotonic() - started < 2  # the 0.5 s timeout is not waited for again
+    assert replay.status == original.status == "succeeded"
+    # Identical, except that the first event stores the policy, which here names a different program.
+    assert comparable(replay.events())[1:] == comparable(original.events())[1:]
+    first_now, first_then = replay.events()[0].payload, original.events()[0].payload
+    assert first_now["document_hashes"]["task"] == first_then["document_hashes"]["task"]
+    assert first_now["documents"]["policy"]["mcp_servers"]["fake"]["command"] == [
+        "no-such-program-orbis-replay"
+    ]
+    failed = [e.payload["name"] for e in replay.events() if e.type == "tool.failed"]
+    assert failed == ["mcp__fake__fail", "mcp__fake__slow", "mcp__fake__crash", "mcp__fake__echo"]
+
+
+def test_replay_still_enforces_the_approved_pins(tmp_path: Path) -> None:
+    from orbis import ReplayAdapter
+
+    _, recording = _record_mcp_run(tmp_path)
+    task, genome, policy = _replay_setup(tmp_path, command=["no-such-program-orbis-replay"])
+    data = policy.model_dump()
+    data["mcp_servers"]["fake"]["tools"]["echo"]["pin"] = "sha256:" + "0" * 64
+    changed = HarnessPolicy.model_validate(data)
+    h = Harness(state_dir=tmp_path / "replay", policy=changed)
+    result = h.run(task, genome, adapter=ReplayAdapter.from_file(recording))
+    assert result.status == "rejected" and "has changed since it was approved" in result.reason
+
+
+def test_replay_stops_when_an_mcp_call_differs_from_the_recording(tmp_path: Path) -> None:
+    from orbis import ReplayAdapter
+
+    _, recording = _record_mcp_run(tmp_path)
+    lines = recording.read_text(encoding="utf-8").splitlines()
+    for i, line in enumerate(lines):
+        record = json.loads(line)
+        if "mcp_call" in record and record["mcp_call"]["n"] == 0:
+            record["mcp_call"]["arguments"] = {"text": "something else"}
+            lines[i] = json.dumps(record)
+    tampered = tmp_path / "tampered.jsonl"
+    tampered.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    task, genome, policy = _replay_setup(tmp_path, command=["no-such-program-orbis-replay"])
+    h = Harness(state_dir=tmp_path / "strict", policy=policy)
+    strict = h.run(task, genome, adapter=ReplayAdapter.from_file(tampered))
+    assert strict.status == "failed"
+    assert "replay diverged at MCP call 1: mcp_call.arguments.text differs" in strict.reason
+    lenient = h.run(task, genome, adapter=ReplayAdapter.from_file(tampered, mode="lenient"))
+    assert lenient.status == "succeeded"
+    assert any(e.type == "replay.diverged" and "MCP call 1" in e.payload["detail"] for e in lenient.events())
+
+
+def test_replay_without_recorded_mcp_data_is_rejected(tmp_path: Path) -> None:
+    from orbis import ReplayAdapter
+
+    _, recording = _record_mcp_run(tmp_path)
+    kept = [ln for ln in recording.read_text(encoding="utf-8").splitlines() if '"mcp_server"' not in ln[:20]]
+    stripped = tmp_path / "no-servers.jsonl"
+    stripped.write_text("\n".join(kept) + "\n", encoding="utf-8")
+    task, genome, policy = _replay_setup(tmp_path, command=["no-such-program-orbis-replay"])
+    result = Harness(state_dir=tmp_path / "r", policy=policy).run(
+        task, genome, adapter=ReplayAdapter.from_file(stripped)
+    )
+    assert result.status == "rejected" and "recording has no MCP server 'fake'" in result.reason
 
 
 # --------------------------------------------------------------------------------------------- CLI

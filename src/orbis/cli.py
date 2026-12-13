@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any
 
 from . import __version__
+from .approvals import TerminalApprover
 from .contracts import (
     AgentGenome,
     HarnessPolicy,
@@ -67,7 +68,12 @@ def cmd_run(args: argparse.Namespace) -> int:
             _print(
                 f"ORBIS {__version__}: running task {task.task_id or args.task} with {genome.ref} on {model}"
             )
-        result = harness.run(task, genome, adapter=adapter, on_event=show, record=args.record)
+        # Sensitive tool calls are put to a person only in an interactive terminal; otherwise they are denied.
+        interactive = not args.json and sys.stdin.isatty() and sys.stderr.isatty()
+        approver = TerminalApprover() if interactive else None
+        result = harness.run(
+            task, genome, adapter=adapter, on_event=show, record=args.record, approver=approver
+        )
         _report(result, args.json)
         if not args.json:
             if isinstance(adapter, ReplayAdapter):

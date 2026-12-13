@@ -42,6 +42,10 @@ python -m venv .venv
 pip install -e ".[dev]"
 ```
 
+Exact versions of the runtime dependencies are pinned in `pylock.toml`. After changing `dependencies` in
+`pyproject.toml`, regenerate it with `python -m pip lock . -o pylock.toml` (needs pip 25.1 or newer) and
+ask the owner before adding any new package.
+
 Before opening a pull request, run the same checks CI runs:
 
 ```bash

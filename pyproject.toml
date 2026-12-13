@@ -25,6 +25,9 @@ classifiers = [
 dependencies = [
     "pydantic>=2.7,<3",
     "PyYAML>=6.0,<7",
+    # Full JSON Schema checks of MCP tool arguments (approved by the owner, D-012). 4.18+ never fetches
+    # remote $refs. Exact versions are pinned in pylock.toml.
+    "jsonschema>=4.18,<5",
 ]
 
 [project.optional-dependencies]
@@ -70,3 +73,8 @@ packages = ["orbis"]
 mypy_path = "src"
 warn_unused_ignores = false
 plugins = ["pydantic.mypy"]
+
+[[tool.mypy.overrides]]
+# jsonschema ships no type information; its stub package is not a dependency (D-012).
+module = ["jsonschema", "jsonschema.*"]
+ignore_missing_imports = true

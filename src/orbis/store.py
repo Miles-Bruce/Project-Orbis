@@ -29,7 +29,7 @@ from .redaction import Redactor
 
 SCHEMA_VERSION = "1"
 GENESIS_HASH = "0" * 64
-ACTIVE_STATUSES = ("created", "running", "verifying")
+ACTIVE_STATUSES = ("created", "running", "verifying", "awaiting_approval")
 TERMINAL_STATUSES = (
     "succeeded",
     "failed",

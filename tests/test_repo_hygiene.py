@@ -64,3 +64,20 @@ def test_relative_links_in_markdown_resolve() -> None:
             if file_part and not (path.parent / file_part).exists():
                 broken.append(f"{name}: {target}")
     assert not broken, "broken links:\n" + "\n".join(broken)
+
+
+def test_lock_file_pins_every_runtime_dependency() -> None:
+    """pylock.toml (made with `pip lock .`) pins an exact version and a hash for each runtime package."""
+    import tomllib
+
+    lock = tomllib.loads((REPO_ROOT / "pylock.toml").read_text(encoding="utf-8"))
+    packages = {p["name"]: p for p in lock["packages"]}
+    project = tomllib.loads((REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]
+    for requirement in project["dependencies"]:
+        name = re.split(r"[<>=!~ \[;]", requirement, maxsplit=1)[0].lower()
+        assert name in packages, f"{name} is not in pylock.toml; run: python -m pip lock . -o pylock.toml"
+    for name, package in packages.items():
+        if name == "project-orbis":
+            continue
+        assert package.get("version"), name
+        assert all(w["hashes"]["sha256"] for w in package["wheels"]), name

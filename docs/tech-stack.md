@@ -82,7 +82,8 @@ sharing and analysis.
 
 | Technology | Purpose | Earliest |
 |---|---|---|
-| MCP Python SDK | Use external MCP tools (MCP spec 2026-07-28) | M2 |
+| MCP Python SDK | Remote MCP servers with sign-in (OAuth). Local stdio servers use ORBIS's own standard-library client (M2) | When remote servers are added (D-012) |
+| `jsonschema` | Full checks of MCP tool arguments | **Added in M2** (D-012); versions pinned in `pylock.toml` |
 | ~~`httpx`~~ | OpenAI-compatible adapter | Not needed: the M2 adapter uses Python's standard library (`urllib`), so it adds no dependency |
 | `backports.zstd` (Python < 3.14) / `compression.zstd` (3.14+) | Chunk compression | M3 |
 | Embedding model (local or API) | Semantic recall | M3 |

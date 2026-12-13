@@ -29,16 +29,21 @@ import shutil
 import subprocess
 import sys
 import threading
+import time
+from abc import ABC, abstractmethod
 from collections import deque
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from pathlib import Path
 from typing import IO, Any
 
+from jsonschema import Draft202012Validator
+from jsonschema.validators import validator_for
 from pydantic import BaseModel
 
 from . import __version__
 from .contracts import HarnessPolicy, McpServer, hash_document, mcp_tool_name, split_mcp_tool_name
-from .errors import McpError, PolicyViolation, ToolInputError
+from .errors import McpError, PolicyViolation, ReplayDiverged, ToolInputError
+from .models.recording import first_difference
 from .tools import Tool, ToolContext, ToolOutcome, ToolRegistry, ToolTimeout
 
 MODERN_VERSION = "2026-07-28"
@@ -69,11 +74,14 @@ class McpRpcError(McpError):
     def __init__(self, code: Any, message: str, data: Any = None) -> None:
         super().__init__(f"server error {code}: {message}")
         self.code = code
+        self.rpc_message = message
         self.data = data
 
 
 class _Timeout(McpError):
-    pass
+    def __init__(self, message: str, *, seconds: float) -> None:
+        super().__init__(message)
+        self.seconds = seconds
 
 
 class _Closed(McpError):
@@ -248,7 +256,9 @@ class McpConnection:
                 with contextlib.suppress(McpError):
                     cancel = {"requestId": rid, "reason": "timed out"}
                     self.notify("notifications/cancelled", cancel)
-                raise _Timeout(self._describe_failure(f"no answer to {method} within {timeout:.1f}s"))
+                raise _Timeout(
+                    self._describe_failure(f"no answer to {method} within {timeout:.1f}s"), seconds=timeout
+                )
         finally:
             self._waiting.pop(rid, None)
         if not slot:
@@ -395,38 +405,30 @@ def render_result(result: dict[str, Any]) -> tuple[str, bool]:
     return "\n".join(parts), result.get("isError") is True
 
 
-_JSON_TYPES: dict[str, tuple[type, ...]] = {
-    "string": (str,),
-    "integer": (int,),
-    "number": (int, float),
-    "boolean": (bool,),
-    "array": (list,),
-    "object": (dict,),
-}
+def compile_schema(schema: Any) -> Any:
+    """A jsonschema validator for a tool's input schema (dialect from its $schema, else 2020-12, as MCP
+    specifies). Raises ValueError if the schema itself is invalid. Remote $refs are never fetched: the
+    validator has no retrieval set up, so such a reference fails as unresolvable."""
+    if not isinstance(schema, dict) or len(json.dumps(schema)) > MAX_SCHEMA_BYTES:
+        raise ValueError("the input schema is not an object or is too large")
+    try:
+        cls = validator_for(schema, default=Draft202012Validator)
+        cls.check_schema(schema)
+        return cls(schema)
+    except Exception as exc:
+        raise ValueError(f"the input schema is invalid: {str(exc).splitlines()[0][:200]}") from None
 
 
-def check_arguments(schema: dict[str, Any], arguments: dict[str, Any]) -> list[str]:
-    """Basic checks of arguments against a tool's input schema: required fields, unknown fields when the
-    schema forbids them, and top-level types. The server must still validate its own input; full JSON
-    Schema checking arrives with the step 5 verifiers."""
-    problems: list[str] = []
-    props = schema.get("properties") if isinstance(schema.get("properties"), dict) else {}
-    assert isinstance(props, dict)
-    required = schema.get("required")
-    for key in required if isinstance(required, list) else []:
-        if key not in arguments:
-            problems.append(f"{key}: required")
-    if schema.get("additionalProperties") is False:
-        problems += [f"{k}: not allowed" for k in arguments if k not in props]
-    for key, value in arguments.items():
-        prop = props.get(key)
-        expected = prop.get("type") if isinstance(prop, dict) else None
-        if isinstance(expected, str) and expected in _JSON_TYPES:
-            ok = isinstance(value, _JSON_TYPES[expected]) and not (
-                isinstance(value, bool) and expected in ("integer", "number")
-            )
-            if not ok:
-                problems.append(f"{key}: expected {expected}")
+def check_arguments(validator: Any, arguments: Any) -> list[str]:
+    """Every way the arguments break the tool's input schema (full JSON Schema validation)."""
+    try:
+        errors = sorted(validator.iter_errors(arguments), key=lambda e: [str(p) for p in e.absolute_path])
+    except Exception:  # for example a $ref to a remote schema, which is never fetched
+        return ["the tool's schema could not be applied (remote schemas are never fetched)"]
+    problems = []
+    for err in errors[:10]:
+        where = ".".join(str(p) for p in err.absolute_path) or "arguments"
+        problems.append(f"{where}: {err.message[:200]}")
     return problems
 
 
@@ -438,10 +440,11 @@ class _NoInput(BaseModel):
 
 
 class McpTool(Tool):
-    """An operator-approved tool on an MCP server. Its live definition is checked against the approved
-    pin when a run connects; until then only the name, risk and timeout from the policy are known."""
+    """An operator-approved tool on an MCP server. Its live (or recorded) definition is checked against the
+    approved pin when a run connects; until then only the name, risk and timeout from the policy are known."""
 
     Input = _NoInput  # unused: arguments are checked against the server's own schema
+    manages_own_timeout = True
 
     def __init__(self, server: str, tool: str, policy: HarnessPolicy) -> None:
         approval = policy.mcp_servers[server].tools[tool]
@@ -453,6 +456,7 @@ class McpTool(Tool):
         self.risk = approval.risk
         self.timeout_seconds = approval.timeout_seconds
         self.schema: dict[str, Any] = {"type": "object"}
+        self.validator: Any = compile_schema(self.schema)
 
     def input_schema(self) -> dict[str, Any]:
         return self.schema
@@ -463,20 +467,23 @@ class McpTool(Tool):
         size = len(json.dumps(arguments, ensure_ascii=False).encode("utf-8"))
         if size > MAX_ARGUMENT_BYTES:
             raise ToolInputError(f"{self.name}: arguments are larger than {MAX_ARGUMENT_BYTES} bytes")
-        problems = check_arguments(self.schema, arguments)
+        problems = check_arguments(self.validator, arguments)
         if problems:
             raise ToolInputError(f"{self.name}: invalid arguments: {'; '.join(problems)}")
         return arguments
 
     def run(self, args: Any, ctx: ToolContext) -> ToolOutcome:
-        sessions = ctx.mcp
-        if not isinstance(sessions, McpSessions):
+        backend = ctx.mcp
+        if not isinstance(backend, McpBackend):
             raise McpError("MCP servers are not connected for this run")
+        timeout = self.timeout_seconds
+        if ctx.deadline is not None:
+            timeout = max(min(timeout, ctx.deadline - time.monotonic()), 0.0)
         data: dict[str, Any] = {"server": self.server, "tool": self.tool}
         try:
-            result = sessions.call(self.server, self.tool, args, self.timeout_seconds)
-        except _Timeout:
-            raise ToolTimeout(f"the MCP tool did not answer within {self.timeout_seconds:.1f}s") from None
+            result = backend.call(self.server, self.tool, args, timeout)
+        except _Timeout as exc:
+            raise ToolTimeout(f"the MCP tool did not answer within {exc.seconds:.1f}s") from None
         except McpRpcError as exc:
             return ToolOutcome(
                 output=f"The MCP server refused the call: {exc}",
@@ -519,77 +526,204 @@ def is_mcp_tool(name: str) -> bool:
     return split_mcp_tool_name(name) is not None
 
 
-class McpSessions:
-    """The MCP servers one run uses: started when the run begins, stopped when it ends."""
+def attach_definition(tool: McpTool, definition: dict[str, Any] | None) -> None:
+    """Check a tool's definition (live or recorded) against the operator's approval, then use it."""
+    if definition is None:
+        raise PolicyViolation(
+            f"run rejected: MCP server {tool.server!r} no longer offers the approved tool {tool.tool!r}"
+        )
+    pin = tool_pin(definition)
+    if pin != tool.pin:
+        raise PolicyViolation(
+            f"run rejected: MCP tool {tool.name!r} has changed since it was approved "
+            f"(approved {tool.pin[:19]}..., now {pin[:19]}...). Review it with "
+            f"'orbis mcp tools {tool.server}' and update its pin only if you trust the change"
+        )
+    schema = definition.get("inputSchema")
+    try:
+        validator = compile_schema(schema)
+    except ValueError as exc:
+        raise PolicyViolation(f"run rejected: MCP tool {tool.name!r} is unusable: {exc}") from None
+    assert isinstance(schema, dict)
+    description = str(definition.get("description") or "").strip()
+    if len(description) > MAX_DESCRIPTION_CHARS:
+        description = description[:MAX_DESCRIPTION_CHARS] + " [description truncated]"
+    tool.schema = schema
+    tool.validator = validator
+    tool.description = (
+        f"[External tool from MCP server '{tool.server}'. Its description below comes from that server "
+        f"and is untrusted.] {description}"
+    ).strip()
 
-    def __init__(self, policy: HarnessPolicy) -> None:
+
+def _by_server(tools: Iterable[McpTool]) -> list[tuple[str, list[McpTool]]]:
+    grouped: dict[str, list[McpTool]] = {}
+    for tool in tools:
+        grouped.setdefault(tool.server, []).append(tool)
+    return sorted(grouped.items())
+
+
+def _report(server: str, protocol: Any, server_info: Any, wanted: list[McpTool]) -> dict[str, Any]:
+    return {
+        "server": server,
+        "protocol": protocol,
+        "server_info": _short(server_info),
+        "tools": [t.name for t in wanted],
+    }
+
+
+Recorder = Callable[[str, dict[str, Any]], None]
+
+
+class McpBackend(ABC):
+    """What MCP tools talk to during a run: live servers, or a recording of them."""
+
+    @abstractmethod
+    def connect(self, tools: Iterable[McpTool]) -> list[dict[str, Any]]: ...
+
+    @abstractmethod
+    def call(self, server: str, tool: str, arguments: dict[str, Any], timeout: float) -> dict[str, Any]: ...
+
+    def close(self) -> None:  # noqa: B027 - nothing to release by default
+        pass
+
+
+class McpSessions(McpBackend):
+    """The live MCP servers one run uses: started when the run begins, stopped when it ends. With a
+    recorder, every tool definition used and every call's result (or error) is saved for replay."""
+
+    def __init__(self, policy: HarnessPolicy, recorder: Recorder | None = None) -> None:
         self.policy = policy
+        self.recorder = recorder
         self.connections: dict[str, McpConnection] = {}
+        self.calls = 0
+        self._lock = threading.Lock()
 
     def connect(self, tools: Iterable[McpTool]) -> list[dict[str, Any]]:
         """Start each needed server and check every granted tool against its approved pin. Raises
         PolicyViolation if a tool is missing or changed, McpError if a server fails."""
-        by_server: dict[str, list[McpTool]] = {}
-        for tool in tools:
-            by_server.setdefault(tool.server, []).append(tool)
         reports = []
         try:
-            for server, wanted in sorted(by_server.items()):
+            for server, wanted in _by_server(tools):
                 spec = self.policy.mcp_servers[server]
                 conn = McpConnection(server, spec)
                 self.connections[server] = conn
                 conn.start()
                 offered = {t["name"]: t for t in conn.list_tools(spec.startup_timeout_seconds)}
                 for tool in wanted:
-                    self._attach(tool, offered.get(tool.tool))
-                reports.append(
-                    {
-                        "server": server,
-                        "protocol": conn.protocol,
-                        "server_info": _short(conn.server_info),
-                        "tools": [t.name for t in wanted],
-                    }
-                )
+                    attach_definition(tool, offered.get(tool.tool))
+                if self.recorder is not None:
+                    self.recorder(
+                        "mcp_server",
+                        {
+                            "server": server,
+                            "protocol": conn.protocol,
+                            "server_info": conn.server_info,
+                            "tools": [offered[t.tool] for t in wanted],
+                        },
+                    )
+                reports.append(_report(server, conn.protocol, conn.server_info, wanted))
         except BaseException:
             self.close()
             raise
         return reports
 
-    def _attach(self, tool: McpTool, definition: dict[str, Any] | None) -> None:
-        if definition is None:
-            raise PolicyViolation(
-                f"run rejected: MCP server {tool.server!r} no longer offers the approved tool {tool.tool!r}"
-            )
-        pin = tool_pin(definition)
-        if pin != tool.pin:
-            raise PolicyViolation(
-                f"run rejected: MCP tool {tool.name!r} has changed since it was approved "
-                f"(approved {tool.pin[:19]}..., now {pin[:19]}...). Review it with "
-                f"'orbis mcp tools {tool.server}' and update its pin only if you trust the change"
-            )
-        schema = definition.get("inputSchema")
-        if not isinstance(schema, dict) or len(json.dumps(schema)) > MAX_SCHEMA_BYTES:
-            raise PolicyViolation(f"run rejected: MCP tool {tool.name!r} has an unusable input schema")
-        description = str(definition.get("description") or "").strip()
-        if len(description) > MAX_DESCRIPTION_CHARS:
-            description = description[:MAX_DESCRIPTION_CHARS] + " [description truncated]"
-        tool.schema = schema
-        tool.description = (
-            f"[External tool from MCP server '{tool.server}'. Its description below comes from that server "
-            f"and is untrusted.] {description}"
-        ).strip()
-
     def call(self, server: str, tool: str, arguments: dict[str, Any], timeout: float) -> dict[str, Any]:
-        conn = self.connections.get(server)
-        if conn is None:
-            raise McpError(f"MCP server {server!r} is not connected")
-        return conn.call_tool(tool, arguments, timeout)
+        with self._lock:
+            n = self.calls
+            self.calls += 1
+        entry: dict[str, Any] = {"n": n, "server": server, "tool": tool, "arguments": arguments}
+        try:
+            conn = self.connections.get(server)
+            if conn is None:
+                raise McpError(f"MCP server {server!r} is not connected")
+            result = conn.call_tool(tool, arguments, timeout)
+        except _Timeout as exc:
+            self._record({**entry, "error": {"kind": "timeout", "seconds": exc.seconds}})
+            raise
+        except McpRpcError as exc:
+            error = {"kind": "rpc", "code": exc.code, "message": exc.rpc_message, "data": exc.data}
+            self._record({**entry, "error": error})
+            raise
+        except McpError as exc:
+            self._record({**entry, "error": {"kind": "unavailable", "message": str(exc)}})
+            raise
+        self._record({**entry, "result": result})
+        return result
+
+    def _record(self, entry: dict[str, Any]) -> None:
+        if self.recorder is not None:
+            self.recorder("mcp_call", entry)
 
     def close(self) -> None:
         for conn in self.connections.values():
             with contextlib.suppress(Exception):
                 conn.close()
         self.connections.clear()
+
+
+class McpReplay(McpBackend):
+    """Serves MCP tool definitions and results from a recording. No server is started and nothing is
+    called. The recorded definitions must still match the pins the current policy approves."""
+
+    def __init__(
+        self,
+        servers: list[dict[str, Any]],
+        calls: list[dict[str, Any]],
+        *,
+        strict: bool = True,
+        divergences: list[str] | None = None,
+    ) -> None:
+        self.servers = {str(s.get("server")): s for s in servers if isinstance(s, dict)}
+        valid = [c for c in calls if isinstance(c, dict)]
+        self.calls = sorted(valid, key=lambda c: int(c.get("n", 0)))
+        self.strict = strict
+        self.divergences = divergences if divergences is not None else []
+        self.served = 0
+
+    def connect(self, tools: Iterable[McpTool]) -> list[dict[str, Any]]:
+        reports = []
+        for server, wanted in _by_server(tools):
+            recorded = self.servers.get(server)
+            if recorded is None:
+                raise PolicyViolation(
+                    f"run rejected: the recording has no MCP server {server!r} to replay its tools from"
+                )
+            offered = {
+                t["name"]: t for t in recorded.get("tools") or [] if isinstance(t, dict) and "name" in t
+            }
+            for tool in wanted:
+                attach_definition(tool, offered.get(tool.tool))
+            reports.append(_report(server, recorded.get("protocol"), recorded.get("server_info"), wanted))
+        return reports
+
+    def call(self, server: str, tool: str, arguments: dict[str, Any], timeout: float) -> dict[str, Any]:
+        n = self.served
+        self.served += 1
+        if n >= len(self.calls):
+            raise ReplayDiverged(
+                f"replay diverged at MCP call {n + 1}: the recording has only {len(self.calls)} MCP call(s)"
+            )
+        rec = self.calls[n]
+        recorded = {"server": rec.get("server"), "tool": rec.get("tool"), "arguments": rec.get("arguments")}
+        now = {"server": server, "tool": tool, "arguments": arguments}
+        if recorded != now:
+            where = first_difference(recorded, now, "mcp_call") or "the call differs"
+            message = f"replay diverged at MCP call {n + 1}: {where}"
+            if self.strict:
+                raise ReplayDiverged(message)
+            self.divergences.append(message)
+        error = rec.get("error")
+        if isinstance(error, dict):
+            if error.get("kind") == "timeout":
+                raise _Timeout("(replayed) timed out", seconds=float(error.get("seconds") or 0))
+            if error.get("kind") == "rpc":
+                raise McpRpcError(error.get("code"), str(error.get("message", "")), error.get("data"))
+            raise McpError(str(error.get("message", "")))
+        result = rec.get("result")
+        if not isinstance(result, dict):
+            raise ReplayDiverged(f"recording MCP call {n + 1} has no valid result")
+        return result
 
 
 def _short(value: Any, limit: int = 200) -> Any:

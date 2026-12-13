@@ -89,13 +89,16 @@ class _Sensitive(Tool):
         raise AssertionError("must never run")
 
 
-def test_sensitive_tools_refused_until_approvals_exist() -> None:
+def test_sensitive_tools_only_in_supervised_runs() -> None:
     registry = default_registry()
     registry.register(_Sensitive())
-    with pytest.raises(PolicyViolation, match="sensitive"):
+    task = make_task(allowed_tools=["send_email"], autonomy="supervised")
+    plan = _plan(task=task, genome=make_genome(tools=["send_email"]), registry=registry)
+    assert plan.tools == ("send_email",) and plan.autonomy == "supervised"
+    with pytest.raises(PolicyViolation, match="only be used in a supervised run"):
         _plan(
-            task=make_task(allowed_tools=["send_email"]),
-            genome=make_genome(tools=["send_email"]),
+            task=make_task(allowed_tools=["send_email"], autonomy="bounded"),
+            genome=make_genome(tools=["send_email"], autonomy="bounded"),
             registry=registry,
         )
 

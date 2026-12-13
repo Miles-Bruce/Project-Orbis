@@ -29,7 +29,8 @@ class ToolTimeout(OrbisError):
 class ToolContext:
     workspace: Workspace
     policy: HarnessPolicy
-    mcp: Any = None  # the run's McpSessions when MCP tools are granted (see orbis.mcp)
+    mcp: Any = None  # the run's McpBackend when MCP tools are granted (see orbis.mcp)
+    deadline: float | None = None  # time.monotonic() value when the run's time is up
 
 
 @dataclass(frozen=True)
@@ -47,6 +48,9 @@ class Tool(ABC):
     Input: ClassVar[type[BaseModel]]
     risk: Literal["low", "sensitive"] = "low"
     timeout_seconds: float = 10.0
+    # True if run() enforces timeout_seconds (and the run deadline) itself, and records what happened. The
+    # harness then waits a little longer, so the tool's own, recorded outcome always wins the race.
+    manages_own_timeout: bool = False
 
     @abstractmethod
     def run(self, args: Any, ctx: ToolContext) -> ToolOutcome: ...

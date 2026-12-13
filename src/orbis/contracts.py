@@ -357,6 +357,12 @@ class HarnessPolicy(_Strict):
         default_factory=dict,
         description="Extra model providers by name; an agent genome selects one with model.provider.",
     )
+    approval_timeout_seconds: float = Field(
+        600.0,
+        gt=0,
+        le=86_400,
+        description="How long a sensitive tool call waits for a person before it is denied.",
+    )
     mcp_servers: dict[Slug, McpServer] = Field(
         default_factory=dict,
         description="Local MCP servers whose approved tools agents may be granted, as mcp__<server>__<tool>.",

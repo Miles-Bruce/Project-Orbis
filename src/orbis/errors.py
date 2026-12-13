@@ -31,6 +31,10 @@ class McpError(OrbisError):
     """An MCP server could not be started, misbehaved, or did not answer in time."""
 
 
+class ReplayDiverged(OrbisError):
+    """A replayed run asked for something the recording does not contain. Stops the run."""
+
+
 class StoreError(OrbisError):
     """The run store could not complete an operation."""
 

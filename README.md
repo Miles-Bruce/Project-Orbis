@@ -18,8 +18,7 @@ improve over time. That is built step by step on top of this harness. See the [r
 
 > **Status: pre-alpha.** Milestone 1, a single-agent secure harness, is implemented and tested.
 > Milestone 2 is in progress: a second model provider (OpenAI-compatible, including local models),
-> record/replay, and read-only tools from local MCP servers work. Approval prompts for sensitive tools
-> come next.
+> record/replay, tools from local MCP servers, and approval prompts for sensitive tools work.
 > Multi-agent teams, memory and A2A interoperability are **planned, not built**. Do not use ORBIS for
 > anything important yet.
 
@@ -136,8 +135,9 @@ How it is kept safe and honest:
 
 ## Record a run, replay it for free
 
-Add `--record` to any `orbis run` to save every model call to the run's `recording.jsonl`. Replay it later
-with no model, no network and no cost:
+Add `--record` to any `orbis run` to save every model call to the run's `recording.jsonl`, along with
+every MCP tool result and every approval decision. Replay it later with no model, no network, no MCP
+server and no cost, and without asking anyone to approve anything again:
 
 ```bash
 # A real run of a small local model (qwen3.5:2b), recorded on 2026-12-13. It ends budget_exceeded:
@@ -153,7 +153,7 @@ Replay checks that ORBIS asks the model exactly what it asked when recording. An
 replay and names it; `--lenient` reports the difference and carries on. Recordings contain your prompts and
 file contents (secret values are redacted), so check one before sharing it.
 
-## Tools from MCP servers (read-only for now)
+## Tools from MCP servers
 
 ORBIS can use tools from local [MCP](https://modelcontextprotocol.io) servers (programs that offer tools
 to AI agents), under the same rules as its own tools. An example server with one read-only tool,
@@ -175,13 +175,29 @@ How it is kept safe:
   and input schema. If the server changes any of them, the run is refused until you look at it again
   and update the fingerprint.
 - **Risk is yours to set, not the server's.** MCP tools are `sensitive` unless the policy says
-  `risk: low`. A server that calls its own tool "read-only" changes nothing. Until approval prompts
-  exist (next step), sensitive tools are refused, so only tools you marked low-risk can run.
+  `risk: low`. A server that calls its own tool "read-only" changes nothing.
+- **A person approves every sensitive call** (see below). Arguments are fully checked against the
+  tool's schema first, so you are never asked about a call that would fail anyway.
 - **Servers get a minimal environment:** basic system variables such as `PATH`, plus only what the
   policy lists. Your API keys are not passed unless you name them, and named ones are redacted.
 - **Descriptions and results are untrusted data:** labelled for the model, size-capped, and logged.
 - **The limit:** ORBIS controls which tool calls are made, not what the server program does inside. It
   runs with your permissions, so only connect servers you trust.
+
+Remote MCP servers that need a sign-in are not supported yet. When they are, ORBIS will use the official
+MCP Python SDK for them.
+
+## Approving sensitive tool calls
+
+In a `supervised` run (the default), each call to a `sensitive` tool pauses the run and asks you in the
+terminal, showing the tool, where it comes from, and its arguments (secrets hidden). Type `y` to allow
+that one call. Anything else denies it, and so does no answer within 10 minutes (the policy's
+`approval_timeout_seconds`). A run with no terminal, or with `--json`, denies every sensitive call.
+Waiting for you does not count against the run's time limit, and `orbis cancel` works while it waits.
+A `bounded` run, where nobody is watching, cannot be granted sensitive tools at all.
+
+From Python, pass `approver=` to `Harness.run`: a function that receives an `ApprovalRequest` and returns
+`True` or an `ApprovalDecision`. Without one, sensitive calls are denied.
 
 ## Use it as a library
 
@@ -233,8 +249,8 @@ Full analysis: [docs/threat-model.md](docs/threat-model.md).
 
 ## Known limitations
 
-- One agent, one task at a time. No delegation, memory or A2A yet. MCP tools must be read-only (low
-  risk) until approval prompts are built, and only local servers (stdio) are supported.
+- One agent, one task at a time. No delegation, memory or A2A yet. Only local MCP servers (stdio) are
+  supported.
 - Tools run in the ORBIS process. That is fine for the two file tools, and it is why no tool can run
   shell commands or code yet.
 - The trace is tamper-*evident*, not tamper-*proof*: someone with write access to `.orbis/orbis.db` can
