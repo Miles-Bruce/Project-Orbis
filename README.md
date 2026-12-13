@@ -255,6 +255,10 @@ when you apply them after looking at them.
      myproject: "C:/Users/you/code/myproject"
    ```
 
+   Or name it for one command with `--project-root myproject=C:/Users/you/code/myproject` (on `run`,
+   `resume`, `diff` and `apply`). Whoever runs the command is the operator, so this is the same as
+   editing the policy; the run records the full path it used.
+
 2. In the task, start from that folder and say where the agent may write:
 
    ```yaml
@@ -282,6 +286,10 @@ or `project_max_files` is refused, never cut short.
 was edited after the run ended, if any file it would change was changed in your folder meanwhile (so it
 never overwrites your own edits), or if it would create a file that already exists in your folder. Each
 file is replaced in one step, and the apply is recorded in the run's trace. A run can be applied once.
+
+**A real example:** [examples/changelog/](examples/changelog/) has an agent write `docs/CHANGELOG.md` for
+ORBIS itself from its git history, on a copy, through a read-only MCP tool. It is Milestone 2's exit test,
+and it runs for free with a scripted model.
 
 ## Evidence bundles: hand a run to someone else
 

@@ -23,13 +23,18 @@ def safe(text: Any, limit: int = 160) -> str:
     return s if len(s) <= limit else s[: limit - 3] + "..."
 
 
+_PREVIEW_TOTAL = re.compile(r"\.\.\.\[(\d+) chars total\]\Z")
+
+
 def _args(arguments: Any) -> str:
     if not isinstance(arguments, dict):
         return safe(arguments, 80)
     parts = []
     for k, v in arguments.items():
         if isinstance(v, str) and len(v) > 40:
-            parts.append(f"{k}=<{len(v)} chars>")
+            # Long values are stored as a preview ending "...[N chars total]"; report the real length.
+            total = _PREVIEW_TOTAL.search(v)
+            parts.append(f"{k}=<{total.group(1) if total else len(v)} chars>")
         else:
             parts.append(f"{k}={safe(v, 40)}")
     return ", ".join(parts)

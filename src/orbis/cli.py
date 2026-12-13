@@ -37,7 +37,7 @@ def _print(text: str = "") -> None:
 
 
 def _harness(args: argparse.Namespace) -> Harness:
-    return Harness.from_default_config(state_dir=args.state_dir, policy_path=getattr(args, "policy", None))
+    return Harness(state_dir=args.state_dir or default_state_dir(), policy=_load_policy(args))
 
 
 # ------------------------------------------------------------------------------------- commands
@@ -313,8 +313,31 @@ def cmd_schema(args: argparse.Namespace) -> int:
 
 
 def _load_policy(args: argparse.Namespace) -> HarnessPolicy:
-    path = args.policy or Path(args.state_dir or default_state_dir()) / "policy.yaml"
-    return load_policy(path) if args.policy or path.exists() else HarnessPolicy()
+    """--policy, else <state-dir>/policy.yaml if it exists, else the defaults; then any --project-root."""
+    given = getattr(args, "policy", None)
+    path = given or Path(args.state_dir or default_state_dir()) / "policy.yaml"
+    policy = load_policy(path) if given or path.exists() else HarnessPolicy()
+    roots = getattr(args, "project_root", None) or []
+    return with_project_roots(policy, roots) if roots else policy
+
+
+def with_project_roots(policy: HarnessPolicy, entries: Sequence[str]) -> HarnessPolicy:
+    """Add (or replace) ``project_roots`` entries given as NAME=FOLDER on the command line.
+
+    Whoever runs the command is the operator, so this is the same as editing the policy file. FOLDER is
+    stored as a full path, so the run's recorded policy shows exactly which folder was used."""
+    roots = dict(policy.project_roots)
+    for entry in entries:
+        name, sep, folder = entry.partition("=")
+        if not sep or not name.strip() or not folder.strip():
+            raise ContractError(f"--project-root must look like NAME=FOLDER, got {entry!r}")
+        roots[name.strip()] = str(Path(folder.strip()).expanduser().resolve())
+    data = policy.model_dump(mode="json")
+    data["project_roots"] = roots
+    try:
+        return HarnessPolicy.model_validate(data)
+    except ValueError as exc:
+        raise ContractError(f"--project-root: {exc}") from None
 
 
 def cmd_mcp_tools(args: argparse.Namespace) -> int:
@@ -409,12 +432,24 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--policy", type=Path, help="harness policy (default: <state-dir>/policy.yaml if present)")
     p.add_argument("--quiet", action="store_true", help="only print the final summary")
     p.add_argument("--json", action="store_true", help="print the result as JSON")
+    p.add_argument(
+        "--project-root",
+        action="append",
+        metavar="NAME=FOLDER",
+        help="add a project_roots entry to the policy for this command (repeatable)",
+    )
     p.set_defaults(func=cmd_run)
 
     p = sub.add_parser("resume", help="continue an interrupted run from its last checkpoint")
     p.add_argument("run", help="run id (or a unique part of it)")
     p.add_argument("--script", type=Path, help="continue with a script instead of the real model (offline)")
     p.add_argument("--policy", type=Path, help="harness policy: must be the one the run started with")
+    p.add_argument(
+        "--project-root",
+        action="append",
+        metavar="NAME=FOLDER",
+        help="add a project_roots entry to the policy for this command (repeatable)",
+    )
     p.add_argument("--quiet", action="store_true", help="only print the final summary")
     p.add_argument("--json", action="store_true", help="print the result as JSON")
     p.set_defaults(func=cmd_resume)
@@ -423,6 +458,12 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("run", help="run id (or a unique part of it)")
     p.add_argument("--stat", action="store_true", help="only list the changed files")
     p.add_argument("--policy", type=Path, help="harness policy (default: <state-dir>/policy.yaml if present)")
+    p.add_argument(
+        "--project-root",
+        action="append",
+        metavar="NAME=FOLDER",
+        help="add a project_roots entry to the policy for this command (repeatable)",
+    )
     p.set_defaults(func=cmd_diff)
 
     p = sub.add_parser(
@@ -431,6 +472,12 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("run", help="run id (or a unique part of it)")
     p.add_argument("--yes", action="store_true", help="do not ask for confirmation")
     p.add_argument("--policy", type=Path, help="harness policy (default: <state-dir>/policy.yaml if present)")
+    p.add_argument(
+        "--project-root",
+        action="append",
+        metavar="NAME=FOLDER",
+        help="add a project_roots entry to the policy for this command (repeatable)",
+    )
     p.set_defaults(func=cmd_apply)
 
     p = sub.add_parser("export", help="write an evidence bundle for a finished run")

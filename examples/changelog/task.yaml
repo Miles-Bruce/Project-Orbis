@@ -1,0 +1,42 @@
+# Milestone 2's exit test: write docs/CHANGELOG.md for ORBIS itself from its git history, on a copy of the
+# repository. The agent reads history only through the read-only git_log MCP tool, may write only inside
+# docs/, and every other file must stay exactly as it was. Your real folder changes only if you run
+# `orbis apply` afterwards. How to run it: examples/changelog/README.md.
+orbis_task: "1"
+task_id: orbis-changelog
+objective: >
+  Write docs/CHANGELOG.md for this repository, covering exactly the commits in the range
+  611170d..ccccd2b (the Milestone 2 work so far).
+deliverables:
+  - docs/CHANGELOG.md
+requirements:
+  - Read the commits with mcp__git__git_log, revision_range "611170d..ccccd2b". Do not guess any commit.
+  - 'Start the file with the line "# Changelog", then a section "## Milestone 2 (in progress)".'
+  - 'Group the commits under "### Features" (subjects starting with feat), "### Fixes" (fix), and
+    "### Other" (everything else). Keep newest first within each group.'
+  - 'One bullet per commit: "- <subject> (<short hash>, <date>)", with the subject, hash and date copied
+    exactly from git_log.'
+  - Every commit in the range appears exactly once. Change no file outside docs/. End the file with a newline.
+project:
+  root: orbis
+write_paths: ["docs/"]
+allowed_tools: [mcp__git__git_log, read_file, write_file]
+autonomy: bounded
+limits:
+  max_steps: 6
+  max_tool_calls: 5
+  max_cost_usd: 0.50
+  timeout_seconds: 300
+verification:
+  - type: file_matches
+    path: docs/CHANGELOG.md
+    pattern: '\A# Changelog\n'
+  - type: file_matches
+    path: docs/CHANGELOG.md
+    pattern: '(?m)^## Milestone 2 \(in progress\)$'
+  - type: file_contains_all
+    path: docs/CHANGELOG.md
+    # Every commit in 611170d..ccccd2b, as `git log --format=%h 611170d..ccccd2b` lists them.
+    texts: [ccccd2b, f058c73, 7fe83bc, b20a728, 7fb6688, aa2e8b8, ea30daf, 1b4ad38, 53e74e9, bfa30a7,
+            d539382, afb5ceb, 2e7356b, 8708b4e, 22dfec7, 660f3b7, f0aa87b]
+  - type: files_unchanged   # no paths: every file outside write_paths

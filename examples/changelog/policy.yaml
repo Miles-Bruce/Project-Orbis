@@ -1,0 +1,16 @@
+# Harness policy for the changelog job. Run ORBIS from the repository's top folder, so the relative path
+# to the git_log server resolves and "." below means this repository.
+#
+# The task works on a copy of the folder named "orbis" in project_roots. Name it when you run, with
+#   --project-root orbis=.
+# (or add `project_roots: {orbis: <absolute path of this folder>}` here). See README.md in this folder.
+orbis_policy: "1"
+mcp_servers:
+  git:
+    # The same read-only server as examples/mcp. It reads the real repository's history (the copy has no
+    # .git folder) and only ever runs `git log`.
+    command: ["{python}", "examples/mcp/git_log_server.py", "--repo", "."]
+    tools:
+      git_log:
+        pin: "sha256:1f871def87c5cf27b626dc2de1f3d8c9128b87ee42b9de8e5996f6aa38389cb1"
+        risk: low   # set by the operator after checking the tool only reads; the server cannot set this

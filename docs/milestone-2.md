@@ -1,6 +1,6 @@
 # Milestone 2: provider independence, real tools, and evidence
 
-> Status: **approved 2026-12-12** ([decisions.md](decisions.md), D-010); steps 0 to 7 are built.
+> Status: **approved 2026-12-12** ([decisions.md](decisions.md), D-010); steps 0 to 7 are built; step 8 is built offline, and its live runs are waiting for the owner's approval.
 > Shape adopted from [positioning.md](positioning.md) §7 (D-009). A step counts as done only when its code
 > and tests exist; progress is tracked in the build-order table.
 
@@ -51,7 +51,7 @@ commits, and each step leaves the project working.
 | 5 ✅ | **More verifiers** | What the useful job needs: `json_schema`, `file_contains_all`, `file_matches`, `files_unchanged` |
 | 6 ✅ | **Project-folder mode** (`orbis diff`, `orbis apply`) | Needed so the useful job can work on a real folder safely |
 | 7 ✅ | **`orbis export` and `orbis verify-bundle`** | Packages everything above into one checkable bundle |
-| 8 | **The useful job** (example, recording, docs) and the live runs, **only with approval** | The exit test |
+| 8 🔶 | **The useful job** (example, recording, docs) and the live runs, **only with approval** | The exit test |
 
 ## Step details
 
@@ -384,6 +384,27 @@ hashes match the trace. It works offline and doesn't need the original database.
 - CI replays the recording on every change.
 - The live Claude run and the live Ollama run happen only with the owner's approval. Their bundles are
   kept as M2's evidence.
+
+> **Offline part done 2026-12-14; live runs not yet done.** As built:
+> [examples/changelog/](../examples/changelog/).
+> - The fixed range is `611170d..ccccd2b`: 17 commits, including GitHub's starter commit, which joined the
+>   history through the merge. A test checks the task's list against `git log`, so a history rewrite
+>   cannot silently break it.
+> - The job uses the existing read-only `git_log` example server (no third-party server was installed).
+>   It reads the real repository's history; the copy has no `.git` folder.
+> - Verifiers: the file starts with `# Changelog`, has the `## Milestone 2 (in progress)` section,
+>   mentions all 17 short hashes, and nothing outside `docs/` changed.
+> - New `--project-root NAME=FOLDER` on `run`, `resume`, `diff` and `apply`, so the example works on any
+>   machine without editing the policy (a policy needs a full path, and no single path is valid on both
+>   Windows and Linux).
+> - CI runs the job with a scripted model on every change: the `git_log` call is real, the model is not.
+>   CI now checks out the full history (`fetch-depth: 0`); the test fails rather than skips in CI if the
+>   commits are missing. CI also no longer keeps its token in the checkout (`persist-credentials: false`).
+> - **Not done yet:** a recording of a *live* model run for CI to replay (acceptance criterion 12 is met
+>   only in its scripted form until then), the live Claude run (criterion 14, paid, needs a key and the
+>   owner's approval), and the live local-model run (criterion 15, needs a model download and approval).
+> - Fixed along the way: the trace showed the length of a long argument's stored preview (about 320
+>   characters) instead of its real length.
 
 ## Live runs
 

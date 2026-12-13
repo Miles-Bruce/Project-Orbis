@@ -1,0 +1,45 @@
+# Pre-written model turns for a free, offline run of the changelog job. The git_log call is real: the MCP
+# server runs and reads this repository's history. Only the "model" is scripted; it writes the changelog a
+# careful model should write, so every verifier passes. A live model has to produce it on its own.
+orbis_script: "1"
+turns:
+  - text: I'll read the commits in the range.
+    tool_calls:
+      - name: mcp__git__git_log
+        arguments: {revision_range: "611170d..ccccd2b", max_count: 50}
+  - text: Writing the changelog.
+    tool_calls:
+      - name: write_file
+        arguments:
+          path: docs/CHANGELOG.md
+          content: |
+            # Changelog
+
+            ## Milestone 2 (in progress)
+
+            ### Features
+
+            - feat(bundle): M2 step 7 - orbis export and orbis verify-bundle (T29) (ccccd2b, 2026-12-14)
+            - feat(project): M2 step 6 - work on a copy of a real folder; orbis diff and orbis apply (T31) (f058c73, 2026-12-14)
+            - feat(verify): M2 step 5 - json_schema, file_contains_all, file_matches, files_unchanged (T34) (7fb6688, 2026-12-14)
+            - feat: M2 step 4 - resume interrupted runs from checkpoints (T30) (1b4ad38, 2026-12-13)
+            - feat: M2 step 3b - approvals for sensitive tools; replay serves MCP results; jsonschema (D-012) (d539382, 2026-12-13)
+            - feat(mcp): M2 step 3a - read-only tools from local MCP servers (afb5ceb, 2026-12-13)
+            - feat(models): M2 step 2 - record and replay; first real local run saved (8708b4e, 2026-12-13)
+            - feat(models): M2 step 1 - OpenAI-compatible adapter (Ollama, vLLM, LM Studio, OpenAI) (22dfec7, 2026-12-13)
+            - feat(harness): M2 step 0 - store run documents, enforce token/cost caps before each call (660f3b7, 2026-12-12)
+
+            ### Fixes
+
+            - fix: first CI results - timeouts on a coarse clock, deep JSON on Python 3.14, action versions (b20a728, 2026-12-14)
+            - fix(mcp): never download a remote $ref while checking tool input (aa2e8b8, 2026-12-14)
+
+            ### Other
+
+            - ci: pin checkout and setup-python to full commit IDs (T24) (7fe83bc, 2026-12-14)
+            - merge: join GitHub's starter commit (keep our README, take GitHub's LICENSE text) (ea30daf, 2026-12-13)
+            - tests: build the made-up key in two parts so the secret scan stays clean (53e74e9, 2026-12-13)
+            - examples+ci: approval demo with a sensitive MCP tool; CI on Linux and Windows only (bfa30a7, 2026-12-13)
+            - docs+examples: hello-file asks for a final newline; freeze the recorded task; close M1 criterion 17 (D-011) (2e7356b, 2026-12-13)
+            - Initial commit (f0aa87b, 2026-12-11)
+  - text: docs/CHANGELOG.md lists all 17 commits in 611170d..ccccd2b, grouped into features, fixes and other.
