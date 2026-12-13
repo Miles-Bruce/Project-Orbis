@@ -13,6 +13,7 @@ import dataclasses
 import hashlib
 import json
 import os
+import platform
 import threading
 import time
 from collections.abc import Callable
@@ -22,6 +23,7 @@ from typing import Any
 
 from . import __version__
 from .approvals import ApprovalDecision, ApprovalRequest, Approver
+from .bundle import BundleError, export_bundle
 from .checkpoint import (
     CHECKPOINT_FORMAT,
     changed_files,
@@ -279,6 +281,30 @@ class Harness:
             recorded=recorded,
             now=workspace_hashes(workspace.resolve()),
             write_paths=write_paths,
+        )
+
+    def export(self, run_id: str, out: Path, *, include_files: bool = False, as_zip: bool = False) -> Path:
+        """Write an evidence bundle for a finished run (see ``orbis.bundle``). Returns where it went."""
+        record = self.store.find_run(run_id)
+        run_id = record.run_id
+        chain = self.store.verify_chain(run_id)
+        if not chain.ok:
+            raise BundleError(f"the run's trace fails its tamper check at event {chain.first_bad_seq}")
+        events = self.store.events(run_id)
+        folder = self.state_dir / "runs" / run_id
+        started = next((e for e in events if e.type == "run.started"), None)
+        project = started.payload.get("project") if started is not None else None
+        diff_text = self.diff(run_id) if isinstance(project, dict) else None
+        return export_bundle(
+            events=events,
+            status=record.status,
+            final_hash=record.last_hash,
+            out=out,
+            workspace=(folder / "workspace").resolve() if (folder / "workspace").is_dir() else None,
+            recording=folder / "recording.jsonl",
+            diff_text=diff_text,
+            include_files=include_files,
+            as_zip=as_zip,
         )
 
     def apply(self, plan: ApplyPlan) -> list[str]:
@@ -607,6 +633,12 @@ class _Run:
                 "provider": self.provider,
                 "model": self.model,
                 "orbis_version": __version__,
+                # Versions and operating system (not the computer's name), for evidence bundles.
+                "environment": {
+                    "python": platform.python_version(),
+                    "os": f"{platform.system()} {platform.release()}",
+                    "machine": platform.machine(),
+                },
                 "document_hashes": hashes,
                 "documents": documents,
                 **(

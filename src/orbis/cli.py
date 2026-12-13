@@ -12,6 +12,7 @@ from typing import Any
 
 from . import __version__
 from .approvals import TerminalApprover
+from .bundle import BundleError, verify_bundle
 from .contracts import (
     AgentGenome,
     HarnessPolicy,
@@ -141,6 +142,53 @@ def cmd_apply(args: argparse.Namespace) -> int:
         done = harness.apply(plan)
         _print(f"applied {len(done)} change(s) to {plan.folder}")
     return 0
+
+
+def cmd_export(args: argparse.Namespace) -> int:
+    with _harness(args) as harness:
+        run_id = harness.store.find_run(args.run).run_id
+        out = args.out or Path.cwd() / f"orbis-bundle-{run_id}"
+        try:
+            path = harness.export(run_id, out, include_files=args.include_files, as_zip=args.zip)
+        except BundleError as exc:
+            print(f"cannot export {run_id}: {exc}", file=sys.stderr)
+            return 2
+    print(
+        "note: the bundle holds the run's prompts, model replies and file contents. Configured secrets and "
+        "common key shapes were removed; nothing else was. Read it before sharing (README.txt).",
+        file=sys.stderr,
+    )
+    _print(f"bundle written: {path}")
+    _print(f"check it with: orbis verify-bundle {path}")
+    return 0
+
+
+def cmd_verify_bundle(args: argparse.Namespace) -> int:
+    try:
+        report = verify_bundle(args.path)
+    except BundleError as exc:
+        print(f"cannot read the bundle: {exc}", file=sys.stderr)
+        return 2
+    if args.json:
+        _print(
+            json.dumps(
+                {
+                    "ok": report.ok,
+                    "run_id": report.run_id,
+                    "final_hash": report.final_hash,
+                    "checks": [{"check": c.name, "ok": c.ok, "detail": c.detail} for c in report.checks],
+                },
+                indent=2,
+            )
+        )
+    else:
+        for c in report.checks:
+            _print(f"{'PASS' if c.ok else 'FAIL'}  {c.name:<16} {safe(c.detail, 400)}")
+        _print()
+        _print(f"bundle {'is consistent' if report.ok else 'FAILED its checks'}: run {report.run_id}")
+        _print(f"final trace hash: {report.final_hash}")
+        _print("compare that hash with one kept elsewhere to know this is the original run")
+    return 0 if report.ok else 1
 
 
 def _report(result: RunResult, as_json: bool) -> None:
@@ -384,6 +432,20 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--yes", action="store_true", help="do not ask for confirmation")
     p.add_argument("--policy", type=Path, help="harness policy (default: <state-dir>/policy.yaml if present)")
     p.set_defaults(func=cmd_apply)
+
+    p = sub.add_parser("export", help="write an evidence bundle for a finished run")
+    p.add_argument("run", help="run id (or a unique part of it)")
+    p.add_argument(
+        "--out", type=Path, help="new folder (or .zip) to write (default: ./orbis-bundle-<run-id>)"
+    )
+    p.add_argument("--zip", action="store_true", help="write a single .zip file")
+    p.add_argument("--include-files", action="store_true", help="include the run's final workspace files")
+    p.set_defaults(func=cmd_export)
+
+    p = sub.add_parser("verify-bundle", help="check an evidence bundle offline")
+    p.add_argument("path", type=Path, help="bundle folder or .zip")
+    p.add_argument("--json", action="store_true", help="print the result as JSON")
+    p.set_defaults(func=cmd_verify_bundle)
 
     p = sub.add_parser("status", help="list recent runs, or show one run")
     p.add_argument("run", nargs="?", help="run id (or a unique part of it)")

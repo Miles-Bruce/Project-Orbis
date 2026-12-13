@@ -105,7 +105,7 @@ flowchart TB
 | 2. Tool interface | Tool registry; each tool declares a typed input schema, a risk level, and a timeout. Arguments are validated before the tool runs. | MCP tools wrapped as ORBIS tools (M2) |
 | 3. Context management | System prompt assembled from Genome (identity, purpose) + Task Contract (objective, requirements, acceptance criteria in words). | Memory recall (M3), token budgeting and summaries |
 | 4. Lifecycle | One agent, one run loop, a state machine (below), bounded retries after failed verification. | Delegation trees (M4), checkpoints and resume (M2) |
-| 5. Observability | Every step writes a structured event to SQLite. `orbis trace` renders a readable timeline; JSONL export. | Live trace view (M5), OpenTelemetry export |
+| 5. Observability | Every step writes a structured event to SQLite. `orbis trace` renders a readable timeline; JSONL export. M2: `orbis export` writes an evidence bundle that `orbis verify-bundle` checks offline. | Live trace view (M5), OpenTelemetry export |
 | 6. Verification | Verifiers declared in the Task Contract run in harness code, not inside the agent. M2 adds `file_contains_all`, `file_matches`, `json_schema` and `files_unchanged`; pattern and schema checks run in a separate, time-limited process. | Test-command verifiers in a sandbox, reviewer agents (M4) |
 | 7. Governance | Least-privilege tool set, global ceilings, budgets, timeouts, cancel, fail-closed rules. | Interactive approvals (M2), autonomy modes beyond `supervised` |
 
@@ -330,6 +330,7 @@ project-orbis/
 │   ├── approvals.py         # a person approves each sensitive tool call (M2)
 │   ├── checkpoint.py        # checkpoint contents and workspace hashes for resume (M2)
 │   ├── project.py           # copy of a real folder, diff, apply (M2)
+│   ├── bundle.py            # evidence bundles: orbis export, orbis verify-bundle (M2)
 │   ├── schemas.py           # JSON Schema checks that never download anything (M2)
 │   ├── verify_worker.py     # pattern and schema checks in a separate, time-limited process (M2)
 │   ├── errors.py

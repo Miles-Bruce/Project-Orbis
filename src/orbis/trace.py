@@ -157,9 +157,9 @@ def to_jsonl(events: Iterable[Event]) -> str:
     return "".join(json.dumps(e.to_dict(), ensure_ascii=False, sort_keys=True) + "\n" for e in events)
 
 
-# Payload keys that legitimately differ between a run and its replay: the replay marker, and wall-clock
-# time used (which also feeds the checkpoint's hash).
-REPLAY_VOLATILE_KEYS = frozenset({"replayed_from", "elapsed_seconds", "checkpoint_sha256"})
+# Payload keys that legitimately differ between a run and its replay: the replay marker, wall-clock time
+# used (which also feeds the checkpoint's hash), and the machine's versions (a replay may run elsewhere).
+REPLAY_VOLATILE_KEYS = frozenset({"replayed_from", "elapsed_seconds", "checkpoint_sha256", "environment"})
 
 
 def comparable(events: list[Event]) -> list[tuple[str, str, Any]]:

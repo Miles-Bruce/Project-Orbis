@@ -66,7 +66,10 @@ TOOL_FOLDERS = frozenset(
 )
 GIT_TIMEOUT_SECONDS = 60
 MAX_DIFF_FILE_BYTES = 1_000_000
-_TERMINAL_CONTROL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f-\x9f]")
+# Control characters that could drive a terminal. A carriage return is fine as part of a Windows line
+# ending (\r\n); on its own it can overwrite what is already on the screen, so it is replaced too.
+_TERMINAL_CONTROL = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]|\r(?!\n)")
+_LINES = re.compile(r"[^\n]*\n|[^\n]+\Z")
 
 
 class ApplyRefused(OrbisError):
@@ -291,9 +294,12 @@ def _text_of(path: Path) -> list[str] | None:
     if not path.is_file() or path.stat().st_size > MAX_DIFF_FILE_BYTES:
         return None
     try:
-        return path.read_bytes().decode("utf-8").splitlines(keepends=True)
+        text = path.read_bytes().decode("utf-8")
     except UnicodeDecodeError:
         return None
+    # Split only at "\n": str.splitlines would also split at a lone "\r" (and other separators), turning
+    # it into a line ending the diff then prints raw.
+    return _LINES.findall(text)
 
 
 def render_diff(changes: Sequence[Change], originals: Path, workspace: Path, *, stat_only: bool) -> str:

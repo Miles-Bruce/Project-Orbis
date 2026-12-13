@@ -1,6 +1,6 @@
 # Milestone 2: provider independence, real tools, and evidence
 
-> Status: **approved 2026-12-12** ([decisions.md](decisions.md), D-010); steps 0 to 6 are built.
+> Status: **approved 2026-12-12** ([decisions.md](decisions.md), D-010); steps 0 to 7 are built.
 > Shape adopted from [positioning.md](positioning.md) §7 (D-009). A step counts as done only when its code
 > and tests exist; progress is tracked in the build-order table.
 
@@ -50,7 +50,7 @@ commits, and each step leaves the project working.
 | 4 ✅ | **Resume** | Builds on recorded runs and the approval flow |
 | 5 ✅ | **More verifiers** | What the useful job needs: `json_schema`, `file_contains_all`, `file_matches`, `files_unchanged` |
 | 6 ✅ | **Project-folder mode** (`orbis diff`, `orbis apply`) | Needed so the useful job can work on a real folder safely |
-| 7 | **`orbis export` and `orbis verify-bundle`** | Packages everything above into one checkable bundle |
+| 7 ✅ | **`orbis export` and `orbis verify-bundle`** | Packages everything above into one checkable bundle |
 | 8 | **The useful job** (example, recording, docs) and the live runs, **only with approval** | The exit test |
 
 ## Step details
@@ -355,6 +355,29 @@ hashes match the trace. It works offline and doesn't need the original database.
 - A bundle can contain private prompts and file contents. `orbis export` says so before writing, and it
   never uploads anything.
 
+> **Done 2026-12-14.** As built: [src/orbis/bundle.py](../src/orbis/bundle.py).
+> - `orbis export RUN [--out PATH] [--zip] [--include-files]`. It refuses a run that hasn't finished, a
+>   run whose trace chain is broken, and an `--out` that already exists. It builds the bundle in a
+>   temporary folder first, so a failed export leaves nothing half-written. The privacy note (T29) is
+>   printed every time.
+> - The summary files are worked out from the trace alone, so `verify-bundle` can recompute them and
+>   compare: `plan.json` (tools, limits, autonomy, prices), `verification.json` (every verification
+>   attempt and the final status), `environment.json` (ORBIS version, provider, model, the models that
+>   answered, and the Python version, operating system and machine type, now recorded in `run.created`),
+>   `workspace-manifest.json` (the hash of every starting file, the changes, and the final files).
+>   Runs made before this step have no environment or final-file record; the files say so.
+> - `--include-files` copies only files whose hashes match the run's final hashes; an edited workspace is
+>   refused.
+> - `orbis verify-bundle PATH [--json]` reads a folder or a zip (safely: no paths outside the bundle, a
+>   size cap) and runs six checks: manifest, files (hashes, nothing extra), trace chain (plus run ID,
+>   event count and final hash), documents (each file's hash equals the one in the trace), summaries,
+>   and workspace files. Exit code 0 if all pass, 1 if any fails, 2 if the bundle can't be read.
+> - The diff and the recording are checked only against the manifest's hashes; the recording is not
+>   replayed.
+> - Fixed along the way: `orbis diff` split lines at a lone carriage return and printed it raw, which can
+>   overwrite text on a terminal. Lines now split only at `\n`, and a lone `\r` shows as `?`; Windows
+>   line endings show normally.
+
 ### Step 8: the useful job
 
 - Ships as `examples/changelog/`: agent, task with a fixed commit range, policy snippet, and a recording.
@@ -445,7 +468,7 @@ exist and get the mitigations above.
 |---|---|---|
 | T27 | An MCP server program misbehaves internally (it runs with your permissions) | Operator-declared servers only, minimal environment, documented as a residual risk |
 | T28 | An MCP server changes a tool's description or schema after approval ("rug pull") | Tool definitions are pinned by hash; any change is refused until re-approved |
-| T29 | Recordings or bundles leak private content | Redaction, local storage only, a warning on export, never uploaded |
+| T29 | Recordings or bundles leak private content | Redaction, local storage only, a warning on export, never uploaded (built: step 7) |
 | T30 | Resume repeats a tool call that has side effects | An in-flight call is never automatically re-run; MCP repeats need approval |
 | T31 | `apply` overwrites your own edits made during the run | Hash check of the real files before applying; refuse on mismatch |
 | T32 | A task redirects model traffic to an attacker's endpoint | Endpoints come from operator policy only |

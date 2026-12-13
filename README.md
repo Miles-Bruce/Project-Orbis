@@ -19,7 +19,8 @@ improve over time. That is built step by step on top of this harness. See the [r
 > **Status: pre-alpha.** Milestone 1, a single-agent secure harness, is implemented and tested.
 > Milestone 2 is in progress: a second model provider (OpenAI-compatible, including local models),
 > record/replay, tools from local MCP servers, approval prompts for sensitive tools, resuming
-> interrupted runs, four more kinds of verifier, and working on a copy of a real folder work.
+> interrupted runs, four more kinds of verifier, working on a copy of a real folder, and evidence
+> bundles that someone else can check work.
 > Multi-agent teams, memory and A2A interoperability are **planned, not built**. Do not use ORBIS for
 > anything important yet.
 
@@ -84,6 +85,7 @@ orbis status                       # recent runs
 orbis trace <run-id>               # what happened, step by step
 orbis trace <run-id> --verify      # check the trace has not been altered
 orbis trace <run-id> --json        # export as JSON Lines
+orbis export <run-id>              # a checkable evidence bundle (see below)
 ```
 
 Runs are stored in `./.orbis/` (set `ORBIS_STATE_DIR` or `--state-dir` to change it). Each run's files
@@ -281,6 +283,35 @@ was edited after the run ended, if any file it would change was changed in your 
 never overwrites your own edits), or if it would create a file that already exists in your folder. Each
 file is replaced in one step, and the apply is recorded in the run's trace. A run can be applied once.
 
+## Evidence bundles: hand a run to someone else
+
+`orbis export` packages one finished run into a folder (or a zip file). `orbis verify-bundle` checks it
+offline, on any machine with ORBIS installed, without your `.orbis` database:
+
+```bash
+orbis export <run-id> --out my-run            # a folder; add --zip for one file
+orbis export <run-id> --include-files         # also copy the run's final files
+orbis verify-bundle my-run                    # PASS/FAIL for each check; exit code 0 means all passed
+```
+
+A bundle holds the task, agent and policy files the run used, the full trace (`trace.jsonl`), summaries
+worked out from the trace (`plan.json`, `verification.json`, `environment.json`,
+`workspace-manifest.json`), the diff for a project-folder run, the recording if the run was recorded, a
+`README.txt`, and a `manifest.json` with the SHA-256 hash of every file.
+
+`verify-bundle` checks that every file matches the manifest and nothing was added; that the trace's hash
+chain is unbroken and ends at the final hash; that the task, agent and policy files are exactly the ones
+the trace recorded; that each summary file is exactly what the trace says; and, with `--include-files`,
+that the files are the run's final files.
+
+Two things to know:
+
+- **A bundle can contain private material:** prompts, file contents and model replies. Secrets that ORBIS
+  knows about are already redacted, but read a bundle before you share it. ORBIS never uploads it.
+- **A bundle proves it is consistent, not that it is the original.** Someone could build a whole new,
+  consistent bundle. To rule that out, compare the final hash that `verify-bundle` prints with the one
+  ORBIS printed when the run ended, kept somewhere else (a commit message, a ticket).
+
 ## Use it as a library
 
 ```python
@@ -360,6 +391,8 @@ Full analysis: [docs/threat-model.md](docs/threat-model.md).
   includes the names of the copied files and anything the agent reads.
 - `orbis apply` replaces files one at a time. If it fails part-way (a full disk, a locked file), the files
   already changed stay changed; the trace records exactly which ones.
+- Evidence bundles are not signed. `verify-bundle` checks the diff and the recording in a bundle only
+  against the manifest's hashes; it does not replay the recording.
 
 ## Project layout
 

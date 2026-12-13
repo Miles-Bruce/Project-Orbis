@@ -357,6 +357,18 @@ def test_diff_output_cannot_drive_your_terminal(tmp_path: Path) -> None:
     assert "\x1b" not in text and "\x07" not in text and "?[2J" in text
 
 
+def test_diff_shows_windows_line_endings_normally_but_not_a_lone_carriage_return(tmp_path: Path) -> None:
+    folder = _project(tmp_path, {"docs/CHANGELOG.md": b"old\r\n"})
+    turns = [{"tool_calls": [_write_call("docs/CHANGELOG.md", "new\r\nfake ok\rREAL\r\n")]}]
+    with Harness(state_dir=tmp_path / "state", policy=_policy(folder)) as h:
+        result = _run(
+            h, [*turns, {"text": "Done."}], verification=[{"type": "file_exists", "path": "README.md"}]
+        )
+        text = h.diff(result.run_id)
+    assert "-old\r\n+new\r\n" in text
+    assert "+fake ok?REAL\r\n" in text
+
+
 def test_files_unchanged_without_paths_checks_everything_outside_write_paths(tmp_path: Path) -> None:
     ws = Workspace(tmp_path / "ws", quota_bytes=10_000, max_file_bytes=1_000, write_paths=["docs/"])
     for rel in ("README.md", "docs/a.md"):
