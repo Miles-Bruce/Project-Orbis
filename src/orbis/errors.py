@@ -35,6 +35,10 @@ class ReplayDiverged(OrbisError):
     """A replayed run asked for something the recording does not contain. Stops the run."""
 
 
+class ResumeRefused(OrbisError):
+    """A run cannot be resumed safely (wrong status, changed files, changed policy, damaged checkpoint)."""
+
+
 class StoreError(OrbisError):
     """The run store could not complete an operation."""
 

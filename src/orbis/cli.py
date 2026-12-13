@@ -22,7 +22,7 @@ from .contracts import (
     load_policy,
     load_task,
 )
-from .errors import ContractError, OrbisError, RunNotFound
+from .errors import ContractError, OrbisError, ResumeRefused, RunNotFound
 from .harness import Harness, RunResult, default_state_dir
 from .mcp import inspect_server, tool_pin
 from .models import ModelAdapter, ReplayAdapter, ScriptedAdapter
@@ -81,6 +81,28 @@ def cmd_run(args: argparse.Namespace) -> int:
                 _print("(costs shown are the original run's estimates)")
             if result.recording:
                 _print(f"recording: {result.recording}")
+        return result.exit_code
+
+
+def cmd_resume(args: argparse.Namespace) -> int:
+    adapter: ModelAdapter | None = ScriptedAdapter.from_file(args.script) if args.script else None
+    with _harness(args) as harness:
+        start = time.time()
+
+        def show(event: Event) -> None:
+            if not (args.quiet or args.json):
+                _print(f"{event.ts - start:7.2f}s  {event.type:<20} {summarize(event)}")
+
+        if not (args.quiet or args.json):
+            _print(f"ORBIS {__version__}: resuming run {args.run}")
+        interactive = not args.json and sys.stdin.isatty() and sys.stderr.isatty()
+        approver = TerminalApprover() if interactive else None
+        try:
+            result = harness.resume(args.run, adapter=adapter, on_event=show, approver=approver)
+        except ResumeRefused as exc:
+            print(f"cannot resume {args.run}: {exc}", file=sys.stderr)
+            return 2
+        _report(result, args.json)
         return result.exit_code
 
 
@@ -303,6 +325,14 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--quiet", action="store_true", help="only print the final summary")
     p.add_argument("--json", action="store_true", help="print the result as JSON")
     p.set_defaults(func=cmd_run)
+
+    p = sub.add_parser("resume", help="continue an interrupted run from its last checkpoint")
+    p.add_argument("run", help="run id (or a unique part of it)")
+    p.add_argument("--script", type=Path, help="continue with a script instead of the real model (offline)")
+    p.add_argument("--policy", type=Path, help="harness policy: must be the one the run started with")
+    p.add_argument("--quiet", action="store_true", help="only print the final summary")
+    p.add_argument("--json", action="store_true", help="print the result as JSON")
+    p.set_defaults(func=cmd_resume)
 
     p = sub.add_parser("status", help="list recent runs, or show one run")
     p.add_argument("run", nargs="?", help="run id (or a unique part of it)")

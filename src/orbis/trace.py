@@ -62,6 +62,22 @@ def summarize(event: Event) -> str:
         return f"{safe(p.get('name'), 40)}: {safe(p.get('reason'), 160)}"
     if t == "model.request":
         return f"step {p.get('step')}"
+    if t == "checkpoint.saved":
+        return f"{safe(p.get('stage'), 16)} step {p.get('step')} tool_calls {p.get('tool_calls')}"
+    if t == "run.resumed":
+        bits = [f"from checkpoint at event {p.get('checkpoint_seq')}", f"steps {p.get('steps')}"]
+        bits.append(f"cost so far ${p.get('cost_usd', 0):.4f}")
+        lost = p.get("lost_model_call")
+        if isinstance(lost, dict):
+            bits.append(
+                f"lost model call charged ${lost.get('cost_usd', 0):.4f} ({safe(lost.get('basis'), 12)})"
+            )
+        flight = p.get("in_flight")
+        if isinstance(flight, dict):
+            bits.append(f"interrupted call {safe(flight.get('name'), 40)}: {safe(flight.get('outcome'), 24)}")
+        return ", ".join(bits)
+    if t in ("run.interrupted", "run.resume_failed"):
+        return safe(p.get("reason"), 300)
     if t == "replay.diverged":
         return safe(p.get("detail"), 300)
     if t == "budget.reply_capped":
@@ -132,8 +148,9 @@ def to_jsonl(events: Iterable[Event]) -> str:
     return "".join(json.dumps(e.to_dict(), ensure_ascii=False, sort_keys=True) + "\n" for e in events)
 
 
-# Payload keys that legitimately differ between a run and its replay.
-REPLAY_VOLATILE_KEYS = frozenset({"replayed_from"})
+# Payload keys that legitimately differ between a run and its replay: the replay marker, and wall-clock
+# time used (which also feeds the checkpoint's hash).
+REPLAY_VOLATILE_KEYS = frozenset({"replayed_from", "elapsed_seconds", "checkpoint_sha256"})
 
 
 def comparable(events: list[Event]) -> list[tuple[str, str, Any]]:

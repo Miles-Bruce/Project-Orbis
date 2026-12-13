@@ -57,7 +57,7 @@ def test_the_saved_local_model_run_replays_for_free(tmp_path: Path) -> None:
     assert result.status == "budget_exceeded" and result.reason == "tool call limit of 4 reached"
     assert (result.steps, result.tool_calls, result.total_tokens) == (6, 4, 7625)
     assert types.count("model.request") == 6 and types.count("verification.result") == 1
-    assert len(types) == 27
+    assert len([t for t in types if t != "checkpoint.saved"]) == 27  # as recorded, before checkpoints
     # Its last write had every entry right but no final newline; the verifier compares exact bytes.
     assert (result.workspace / "fizzbuzz.txt").read_text() == (
         "1\n2\nFizz\n4\nBuzz\nFizz\n7\n8\nFizz\nBuzz\n11\nFizz\n13\n14\nFizzBuzz"

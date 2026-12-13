@@ -51,6 +51,12 @@ class Tool(ABC):
     # True if run() enforces timeout_seconds (and the run deadline) itself, and records what happened. The
     # harness then waits a little longer, so the tool's own, recorded outcome always wins the race.
     manages_own_timeout: bool = False
+    # What `orbis resume` does with a call of this tool that a crash interrupted (see harness.Resume):
+    #   "rerun":           harmless to run again (reads only); it is simply run again.
+    #   "workspace_write": changes only the run's workspace; the workspace hashes show whether it happened.
+    #   "unknown":         anything else. The model is told the result is unknown, and a repeat needs a
+    #                      person's approval. This is the default, so new tools are safe unless they opt in.
+    after_interruption: Literal["rerun", "workspace_write", "unknown"] = "unknown"
 
     @abstractmethod
     def run(self, args: Any, ctx: ToolContext) -> ToolOutcome: ...

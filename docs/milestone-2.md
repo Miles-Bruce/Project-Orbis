@@ -47,7 +47,7 @@ commits, and each step leaves the project working.
 | 2 ✅ | **Record and replay** | Makes every later step testable for free, including MCP and resume scenarios |
 | 3a ✅ | **MCP client, read-only tools** | The first real outside tools, starting with the safest kind (D-011) |
 | 3b ✅ | **Approvals** for sensitive tools | A human in the loop for anything that can change things |
-| 4 | **Resume** | Builds on recorded runs and the approval flow |
+| 4 ✅ | **Resume** | Builds on recorded runs and the approval flow |
 | 5 | **More verifiers** | What the useful job needs: `json_schema`, `file_contains_all`, `file_matches`, `files_unchanged` |
 | 6 | **Project-folder mode** (`orbis diff`, `orbis apply`) | Needed so the useful job can work on a real folder safely |
 | 7 | **`orbis export` and `orbis verify-bundle`** | Packages everything above into one checkable bundle |
@@ -217,6 +217,31 @@ commits, and each step leaves the project working.
 - The library gets an approval callback, so other programs can plug in their own approval screen.
 
 ### Step 4: resume
+
+> **Done 2026-12-13.** As built: [src/orbis/checkpoint.py](../src/orbis/checkpoint.py), checkpoint storage
+> in [src/orbis/store.py](../src/orbis/store.py), `Harness.resume` and `orbis resume`, as planned below,
+> plus:
+>
+> - **When checkpoints are saved:** before every model call, after every reply, and after every tool call
+>   except a reply's last one (the next model-call checkpoint follows immediately). Only the latest is kept.
+>   It is saved together with its `checkpoint.saved` event in one database transaction, and the event
+>   carries the checkpoint's SHA-256. An edited checkpoint no longer matches and is refused.
+> - **A model call lost in a crash** counts as a step and is charged: its reported cost if the reply
+>   reached the trace, otherwise the worst case its reply limit allowed (`model.request` now records the
+>   reply limit and the input estimate). Because each reply limit is sized so the worst case just fits the
+>   budget, a lost call in a tight budget uses up the rest of it.
+> - **Interrupted tool calls:** each tool declares `after_interruption`: `rerun` (`read_file`),
+>   `workspace_write` (`write_file`, judged from the workspace hashes), or `unknown` (the default, and
+>   every MCP tool: the model is told the result is unknown and the next call needs a person's yes).
+>   A call refused or failed before the crash keeps that result; a pending approval is asked again.
+> - **Refusals change nothing:** resume checks status, the trace's hash chain, the checkpoint hash, the
+>   policy hash, the stored task and agent, the model, the tools and limits, and the workspace, all before
+>   the run is touched. Claiming the run is atomic, so two resumes cannot both continue it.
+> - **Elapsed time** continues from the checkpoint, plus the time between the checkpoint and the run's last
+>   event before the crash.
+> - **Known limits:** resume does not add to a run's recording. A file write cut off halfway leaves a
+>   file that matches neither before nor after, so resume refuses (writes are not atomic yet). Resuming a
+>   live Claude run is untested: the conversion of Claude's reply blocks is checked offline only.
 
 - After each completed turn, a checkpoint is saved containing the conversation so far, the counters, and a
   list of workspace file hashes.

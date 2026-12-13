@@ -31,6 +31,7 @@ class ReadFile(Tool):
     Input = ReadFileInput
     risk = "low"
     timeout_seconds = 10.0
+    after_interruption = "rerun"
 
     def run(self, args: Any, ctx: ToolContext) -> ToolOutcome:
         assert isinstance(args, ReadFileInput)
@@ -56,6 +57,7 @@ class WriteFile(Tool):
     Input = WriteFileInput
     risk = "low"
     timeout_seconds = 10.0
+    after_interruption = "workspace_write"
 
     def run(self, args: Any, ctx: ToolContext) -> ToolOutcome:
         assert isinstance(args, WriteFileInput)

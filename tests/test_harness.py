@@ -51,12 +51,16 @@ def test_success_path_records_a_complete_verified_trace(tmp_path: Path) -> None:
     assert _types(result) == [
         "run.created",
         "run.started",
+        "checkpoint.saved",  # before each model call
         "model.request",
         "model.response",
+        "checkpoint.saved",  # after each reply
         "tool.requested",
         "tool.completed",
+        "checkpoint.saved",
         "model.request",
         "model.response",
+        "checkpoint.saved",
         "agent.claimed_done",
         "verification.started",
         "verification.result",

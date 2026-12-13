@@ -177,13 +177,13 @@ stateDiagram-v2
     running --> timed_out : wall-clock deadline hit
     running --> cancelled : orbis cancel or Ctrl+C
     running --> interrupted : process died<br/>(detected on next start)
+    interrupted --> running : orbis resume<br/>(all checks pass)
     rejected --> [*]
     succeeded --> [*]
     failed --> [*]
     budget_exceeded --> [*]
     timed_out --> [*]
     cancelled --> [*]
-    interrupted --> [*]
 ```
 
 Key point: **only the verifier can move a run to `succeeded`.** The agent saying "done" only moves it to
@@ -191,7 +191,10 @@ Key point: **only the verifier can move a run to `succeeded`.** The agent saying
 
 `interrupted`: if the machine crashes mid-run, the run's state and every event up to the crash are
 already on disk. On the next start ORBIS marks such runs `interrupted` so nothing is left falsely
-"running". *Resuming* an interrupted run from a checkpoint is planned for M2, not M1.
+"running". Since M2, `orbis resume` continues such a run from its latest checkpoint, without resetting
+any budget and without silently repeating a tool call the crash interrupted (see
+[milestone-2.md, step 4](milestone-2.md#step-4-resume)). A run that cannot be resumed safely stays
+`interrupted`.
 
 ## 7. Data flow of a single run (Milestone 1)
 

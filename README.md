@@ -18,7 +18,8 @@ improve over time. That is built step by step on top of this harness. See the [r
 
 > **Status: pre-alpha.** Milestone 1, a single-agent secure harness, is implemented and tested.
 > Milestone 2 is in progress: a second model provider (OpenAI-compatible, including local models),
-> record/replay, tools from local MCP servers, and approval prompts for sensitive tools work.
+> record/replay, tools from local MCP servers, approval prompts for sensitive tools, and resuming
+> interrupted runs work.
 > Multi-agent teams, memory and A2A interoperability are **planned, not built**. Do not use ORBIS for
 > anything important yet.
 
@@ -39,7 +40,8 @@ improve over time. That is built step by step on top of this harness. See the [r
 - **Independent verification:** only the harness's verifiers can mark a run `succeeded`.
 - **Observable and tamper-evident:** every step is written to a local SQLite database as a hash-chained
   event; `orbis trace --verify` detects edits. Secrets are redacted before anything is stored.
-- **Survives crashes:** state is on disk after every step; runs killed mid-way are marked `interrupted`.
+- **Survives crashes:** state is on disk after every step; runs killed mid-way are marked `interrupted`
+  and can be resumed (Milestone 2, see below).
 - **Provider-agnostic:** one small adapter interface. Ships with Claude (via Anthropic's official SDK),
   any OpenAI-compatible server (Ollama, vLLM, LM Studio, OpenAI), and an offline *scripted* adapter for
   free, deterministic runs.
@@ -210,6 +212,33 @@ the scripted model writes its report regardless; `orbis trace <run-id>` shows yo
 From Python, pass `approver=` to `Harness.run`: a function that receives an `ApprovalRequest` and returns
 `True` or an `ApprovalDecision`. Without one, sensitive calls are denied.
 
+## Resuming an interrupted run
+
+If ORBIS is killed mid-run (power cut, closed terminal, crash), the next ORBIS command marks the run
+`interrupted`. To continue it from where it stopped:
+
+```bash
+orbis resume <run-id>
+```
+
+ORBIS saves a checkpoint before every model call, after every reply and after every tool call. Resuming
+is deliberately cautious:
+
+- **Nothing is reset.** Steps, tool calls, tokens, cost and time already used still count. A model call
+  that was under way at the crash may have been paid for, so it counts as a step and is charged at the
+  worst case its budget allowed (marked as a conservative estimate). With a tight budget, that can use up
+  what was left.
+- **Your workspace must be untouched.** If any file in the run's workspace changed since the checkpoint,
+  resume refuses and lists the files.
+- **A tool call that was under way is never silently repeated.** A file write is checked against the
+  workspace (did it happen or not?). A file read is simply done again. For anything else, such as an
+  MCP tool, the model is told the result is unknown, and repeating that tool needs your approval, even if
+  it is normally low risk. An approval that was waiting is asked again.
+- **Same rules as before:** the run must use the same policy file, and its trace and checkpoint must pass
+  their tamper checks. Otherwise resume refuses and changes nothing.
+
+From Python: `harness.resume(run_id, approver=...)`. Resuming a recorded run does not add to its recording.
+
 ## Use it as a library
 
 ```python
@@ -268,7 +297,8 @@ Full analysis: [docs/threat-model.md](docs/threat-model.md).
   rebuild the whole chain. Keep the final hash printed at the end of a run if it matters.
 - Costs are estimates from a price table (as of 2026-11-03) and can go out of date. Unknown models are
   priced conservatively or rejected.
-- Interrupted runs are detected but cannot be resumed yet (Milestone 2).
+- Resume has been tested with the scripted model and the file and MCP tools. Resuming a real Claude run
+  (which carries Claude's thinking blocks across the crash) has not been tried live yet.
 - Whatever is in the prompt is sent to the model provider you choose.
 
 ## Project layout

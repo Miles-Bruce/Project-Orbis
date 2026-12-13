@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import contextlib
 import dataclasses
+import hashlib
 import json
 import os
 import threading
@@ -21,6 +22,17 @@ from typing import Any
 
 from . import __version__
 from .approvals import ApprovalDecision, ApprovalRequest, Approver
+from .checkpoint import (
+    CHECKPOINT_FORMAT,
+    changed_files,
+    file_sha256,
+    message_from_json,
+    message_to_json,
+    result_from_json,
+    result_to_json,
+    same_path,
+    workspace_hashes,
+)
 from .context import build_system_prompt, build_task_message, verification_feedback, wrap_tool_output
 from .contracts import (
     AgentGenome,
@@ -38,6 +50,7 @@ from .errors import (
     OrbisError,
     PolicyViolation,
     ReplayDiverged,
+    ResumeRefused,
     ToolInputError,
     WorkspaceError,
 )
@@ -54,12 +67,12 @@ from .models import (
     UserMessage,
     create_adapter,
 )
-from .models.base import Message
+from .models.base import AssistantMessage, Message
 from .models.recording import RecordingAdapter, ReplayAdapter
 from .pricing import ModelUsage, estimate_cost, lookup_price
 from .redaction import Redactor
-from .store import Event, Store, new_run_id
-from .tools import ToolContext, ToolRegistry, ToolTimeout, call_with_timeout, default_registry
+from .store import Checkpoint, Event, RunRecord, Store, new_run_id
+from .tools import Tool, ToolContext, ToolRegistry, ToolTimeout, call_with_timeout, default_registry
 from .trace import safe
 from .verify import CheckResult, run_verifiers
 from .workspace import Workspace
@@ -207,12 +220,111 @@ class Harness:
         run.approver = approver
         return run.execute()
 
+    def resume(
+        self,
+        run_id: str,
+        *,
+        adapter: ModelAdapter | None = None,
+        on_event: EventCallback | None = None,
+        approver: Approver | None = None,
+    ) -> RunResult:
+        """Continue an ``interrupted`` run from its latest checkpoint. Budgets and time already used still
+        count. Refuses (``ResumeRefused``, nothing changed) unless the trace, the checkpoint, the policy and
+        the workspace all show it is safe. A tool call the crash interrupted is never silently run again."""
+        self.recover()
+        record = self.store.find_run(run_id)
+        run_id = record.run_id
+        if record.status != "interrupted":
+            raise ResumeRefused(
+                f"run {run_id} is {record.status}; only interrupted runs (whose process stopped without "
+                "finishing) can be resumed"
+            )
+        if isinstance(adapter, ReplayAdapter | RecordingAdapter):
+            raise ResumeRefused("resume continues a run live; to rerun a recording, replay it from the start")
+        chain = self.store.verify_chain(run_id)
+        if not chain.ok:
+            raise ResumeRefused(
+                f"the run's trace fails its tamper check at event {chain.first_bad_seq} ({chain.reason})"
+            )
+        checkpoint = self.store.load_checkpoint(run_id)
+        if checkpoint is None:
+            raise ResumeRefused(
+                "the run stopped before its first checkpoint, so there is nothing to resume; "
+                "start the task again"
+            )
+        events = self.store.events(run_id)
+        announced = [e for e in events if e.type == "checkpoint.saved"]
+        if (
+            not announced
+            or announced[-1].seq != checkpoint.seq
+            or announced[-1].payload.get("checkpoint_sha256") != checkpoint.sha256
+        ):
+            raise ResumeRefused(
+                "the saved checkpoint does not match the run's trace (it may have been edited)"
+            )
+        if hash_document(document_data(self.policy)) != record.policy_hash:
+            raise ResumeRefused(
+                "the operator policy is not the one this run started with; resume with the same policy file"
+            )
+        documents = events[0].payload.get("documents") if events[0].type == "run.created" else None
+        try:
+            assert isinstance(documents, dict)
+            task = TaskContract.model_validate_json(json.dumps(documents["task"]))
+            genome = AgentGenome.model_validate_json(json.dumps(documents["agent"]))
+        except Exception:
+            raise ResumeRefused("the run's task and agent could not be read back from its trace") from None
+        if (hash_document(document_data(task)), hash_document(document_data(genome))) != (
+            record.task_hash,
+            record.genome_hash,
+        ):
+            raise ResumeRefused(
+                "the task or agent stored in the trace does not match the run's recorded hashes"
+            )
+        run = _Run(self, task, genome, adapter, on_event, run_id)
+        if run.adapter_error is not None:
+            raise ResumeRefused(f"cannot resume: {run.adapter_error}")
+        if (run.provider, run.model) != (record.provider, record.model):
+            raise ResumeRefused(
+                f"the run used {record.provider}/{record.model}; it must be resumed with the same model, "
+                f"not {run.provider}/{run.model}"
+            )
+        run.approver = approver
+        return run.resume(record, checkpoint, events)
+
 
 class _Stop(Exception):
     def __init__(self, status: str, reason: str) -> None:
         super().__init__(reason)
         self.status = status
         self.reason = reason
+
+
+@dataclass
+class _Pending:
+    """The model's latest reply while its tool calls are handled (one result per finished call)."""
+
+    stop_reason: str
+    results: list[ToolResult] = field(default_factory=list)
+
+
+@dataclass
+class _LoopState:
+    """Where the loop starts: a new run starts with the task message, a resumed one from a checkpoint."""
+
+    messages: list[Message]
+    context: int | None = None  # upper estimate of the next request's input tokens; None = compute it
+    pending: _Pending | None = None
+
+
+@dataclass(frozen=True)
+class _Settled:
+    """What resume decided about a tool call that was in progress when the run was interrupted."""
+
+    outcome: (
+        str  # for the trace: rerun | not_run | asked_again | completed | partial | refused | failed | ...
+    )
+    result: ToolResult | None  # given to the model as the call's result; None = the call is handled again
+    written: str | None = None  # workspace path that call is known to have written (allowed to differ)
 
 
 class _Run:
@@ -284,11 +396,19 @@ class _Run:
         self.mcp: McpBackend | None = None
         self.approver: Approver | None = None
         self.approvals = 0
+        self.time_limit = 0.0  # the run's timeout_seconds, set when the loop starts
+        # Tools whose next call needs a person's yes even if low risk: a call of theirs was interrupted
+        # with an unknown result (T30). Saved in checkpoints.
+        self.reapprove: set[str] = set()
+        # Call ids already counted against max_tool_calls before an interruption (handled again on resume).
+        self.precounted: set[str] = set()
 
     # --------------------------------------------------------------------------------- plumbing
 
     def emit(self, type_: str, actor: str, payload: dict[str, Any]) -> Event:
-        event = self.store.append_event(self.run_id, type_, actor, payload)
+        return self.notify(self.store.append_event(self.run_id, type_, actor, payload))
+
+    def notify(self, event: Event) -> Event:
         if self.on_event is not None:
             with contextlib.suppress(Exception):  # a display callback must never break a run
                 self.on_event(event)
@@ -423,9 +543,16 @@ class _Run:
                 "price_per_mtok": lookup_price(self.policy.price_table(), self.provider, self.model),
             },
         )
+        self.deadline = time.monotonic() + plan.limits.timeout_seconds
+        first = UserMessage(build_task_message(self.task, plan.tools, input_sizes))
+        return self.drive(plan, workspace, _LoopState([first]))
+
+    def drive(self, plan: RunPlan, workspace: Workspace, state: _LoopState) -> RunResult:
+        """Run the loop to the end and turn every way it can stop into a finished run."""
         assert self.adapter is not None
+        self.time_limit = plan.limits.timeout_seconds
         try:
-            return self.loop(plan, workspace, input_sizes)
+            return self.loop(plan, workspace, state)
         except _Stop as stop:
             return self.finish(stop.status, stop.reason)
         except KeyboardInterrupt:
@@ -475,24 +602,28 @@ class _Run:
     def limit_exceeded(self, name: str, used: Any, allowed: Any) -> None:
         self.emit("limit.exceeded", "governance", {"limit": name, "used": used, "allowed": allowed})
 
-    def loop(self, plan: RunPlan, workspace: Workspace, input_sizes: dict[str, int]) -> RunResult:
+    def loop(self, plan: RunPlan, workspace: Workspace, state: _LoopState) -> RunResult:
         assert self.adapter is not None
         limits = plan.limits
-        self.deadline = time.monotonic() + limits.timeout_seconds
         ctx = ToolContext(workspace=workspace, policy=self.policy, mcp=self.mcp)
         specs = tuple(
             ToolSpec(t.name, t.description, t.input_schema())
             for t in (self.h.registry.get(n) for n in plan.tools)
         )
         system = build_system_prompt(self.genome, external_tools=self.mcp is not None)
-        messages: list[Message] = [UserMessage(build_task_message(self.task, plan.tools, input_sizes))]
+        messages = state.messages
+        pending = state.pending
         prices = self.policy.price_table()
         # Upper estimate, in tokens, of the next request's input.
-        context = (
-            REQUEST_OVERHEAD_TOKENS
-            + _utf8(system)
-            + sum(_utf8(json.dumps(s.input_schema)) + _utf8(s.name + s.description) for s in specs)
-            + sum(_message_bytes(m) + MESSAGE_OVERHEAD_TOKENS for m in messages)
+        context: int = (
+            state.context
+            if state.context is not None
+            else (
+                REQUEST_OVERHEAD_TOKENS
+                + _utf8(system)
+                + sum(_utf8(json.dumps(s.input_schema)) + _utf8(s.name + s.description) for s in specs)
+                + sum(_message_bytes(m) + MESSAGE_OVERHEAD_TOKENS for m in messages)
+            )
         )
 
         def append(message: Message) -> None:
@@ -501,79 +632,99 @@ class _Run:
             context += _message_bytes(message) + MESSAGE_OVERHEAD_TOKENS
 
         while True:
-            self.check_before_step(plan)
-            reply_limit = self.reply_limit(limits, prices, context)
-            self.steps += 1
-            self.emit("model.request", "harness", {"step": self.steps, "messages": len(messages)})
-            remaining = self.deadline - time.monotonic()
-            try:
-                response = self.adapter.complete(
-                    ModelRequest(system, tuple(messages), specs, reply_limit),
-                    timeout=remaining,
+            if pending is None:
+                self.check_before_step(plan)
+                self.save_checkpoint("before_model", messages, context, None)
+                reply_limit = self.reply_limit(limits, prices, context)
+                self.steps += 1
+                # The reply limit and input estimate let a resume charge a call lost in a crash at worst case.
+                self.emit(
+                    "model.request",
+                    "harness",
+                    {
+                        "step": self.steps,
+                        "messages": len(messages),
+                        "max_output_tokens": reply_limit,
+                        "estimated_input_tokens": context,
+                    },
                 )
-            except ModelTimeout as exc:
-                if time.monotonic() >= self.deadline:
-                    self.limit_exceeded("timeout_seconds", None, limits.timeout_seconds)
-                    raise _Stop("timed_out", f"run exceeded {limits.timeout_seconds}s") from None
-                raise _Stop("failed", f"model timeout: {exc}") from None
-            except ModelError as exc:
-                raise _Stop("failed", f"model error: {exc}") from None
+                remaining = self.deadline - time.monotonic()
+                try:
+                    response = self.adapter.complete(
+                        ModelRequest(system, tuple(messages), specs, reply_limit),
+                        timeout=remaining,
+                    )
+                except ModelTimeout as exc:
+                    if time.monotonic() >= self.deadline:
+                        self.limit_exceeded("timeout_seconds", None, limits.timeout_seconds)
+                        raise _Stop("timed_out", f"run exceeded {limits.timeout_seconds}s") from None
+                    raise _Stop("failed", f"model timeout: {exc}") from None
+                except ModelError as exc:
+                    raise _Stop("failed", f"model error: {exc}") from None
 
-            self.account(response.usage, prices)
-            self.report_divergences()
-            self.emit(
-                "model.response",
-                "agent",
-                {
-                    "step": self.steps,
-                    "text": _preview(response.text),
-                    "tool_calls": [
-                        {"id": c.id, "name": c.name, "arguments": _preview(c.arguments, 300)}
-                        for c in response.tool_calls
-                    ],
-                    "stop_reason": response.stop_reason,
-                    "input_tokens": response.input_tokens,
-                    "output_tokens": response.output_tokens,
-                    "cost_usd": round(self.step_cost, 6),
-                    "served_by": response.served_by if response.served_by != self.model else None,
-                    "fallback_ran": bool(response.extra.get("fallback_ran")),
-                    "request_id": response.request_id,
-                },
-            )
-            messages.append(response.as_message())
-            # The provider's own count of this request, plus everything it produced, plus framing.
-            context = (
-                max((u.input_tokens for u in response.usage), default=context)
-                + response.output_tokens
-                + MESSAGE_OVERHEAD_TOKENS
-            )
+                self.account(response.usage, prices)
+                self.report_divergences()
+                self.emit(
+                    "model.response",
+                    "agent",
+                    {
+                        "step": self.steps,
+                        "text": _preview(response.text),
+                        "tool_calls": [
+                            {"id": c.id, "name": c.name, "arguments": _preview(c.arguments, 300)}
+                            for c in response.tool_calls
+                        ],
+                        "stop_reason": response.stop_reason,
+                        "input_tokens": response.input_tokens,
+                        "output_tokens": response.output_tokens,
+                        "cost_usd": round(self.step_cost, 6),
+                        "served_by": response.served_by if response.served_by != self.model else None,
+                        "fallback_ran": bool(response.extra.get("fallback_ran")),
+                        "request_id": response.request_id,
+                    },
+                )
+                messages.append(response.as_message())
+                # The provider's own count of this request, plus everything it produced, plus framing.
+                context = (
+                    max((u.input_tokens for u in response.usage), default=context)
+                    + response.output_tokens
+                    + MESSAGE_OVERHEAD_TOKENS
+                )
 
-            if self.input_tokens + self.output_tokens > limits.max_tokens:
-                self.limit_exceeded("max_tokens", self.input_tokens + self.output_tokens, limits.max_tokens)
-                raise _Stop("budget_exceeded", f"token limit of {limits.max_tokens} exceeded")
-            if self.cost > limits.max_cost_usd:
-                self.limit_exceeded("max_cost_usd", round(self.cost, 6), limits.max_cost_usd)
-                raise _Stop("budget_exceeded", f"cost limit of ${limits.max_cost_usd} exceeded")
-            if response.stop_reason == "refusal":
-                category = response.refusal_category or "unspecified"
-                raise _Stop("failed", f"the model declined the request (category: {category})")
+                if self.input_tokens + self.output_tokens > limits.max_tokens:
+                    used = self.input_tokens + self.output_tokens
+                    self.limit_exceeded("max_tokens", used, limits.max_tokens)
+                    raise _Stop("budget_exceeded", f"token limit of {limits.max_tokens} exceeded")
+                if self.cost > limits.max_cost_usd:
+                    self.limit_exceeded("max_cost_usd", round(self.cost, 6), limits.max_cost_usd)
+                    raise _Stop("budget_exceeded", f"cost limit of ${limits.max_cost_usd} exceeded")
+                if response.stop_reason == "refusal":
+                    category = response.refusal_category or "unspecified"
+                    raise _Stop("failed", f"the model declined the request (category: {category})")
+                pending = _Pending(response.stop_reason)
+                self.save_checkpoint("after_model", messages, context, pending)
 
-            if response.tool_calls:
-                results = [self.handle_call(call, plan, ctx) for call in response.tool_calls]
-                append(ToolResultsMessage(tuple(results)))
+            reply = messages[-1]
+            assert isinstance(reply, AssistantMessage)
+            if reply.tool_calls:
+                for call in reply.tool_calls[len(pending.results) :]:
+                    pending.results.append(self.handle_call(call, plan, ctx))
+                    if len(pending.results) < len(reply.tool_calls):  # after the last one: next checkpoint
+                        self.save_checkpoint("after_model", messages, context, pending)
+                append(ToolResultsMessage(tuple(pending.results)))
+                pending = None
                 if self.pending_stop is not None:
                     raise self.pending_stop
                 continue
 
-            if response.stop_reason == "max_tokens":
+            stop_reason, pending = pending.stop_reason, None
+            if stop_reason == "max_tokens":
                 append(UserMessage("Your previous reply was cut off by the output limit. Please continue."))
                 continue
 
             # The agent claims it is done. Only the verifiers decide.
             self.attempts += 1
-            self.emit(
-                "agent.claimed_done", "agent", {"attempt": self.attempts, "text": _preview(response.text)}
-            )
+            self.emit("agent.claimed_done", "agent", {"attempt": self.attempts, "text": _preview(reply.text)})
             self.store.update_run(self.run_id, status="verifying")
             self.emit("verification.started", "verifier", {"checks": len(self.task.verification)})
             self.checks = run_verifiers(self.task.verification, workspace)
@@ -680,18 +831,300 @@ class _Run:
                 self.emit("replay.diverged", "harness", {"step": self.steps, "detail": detail})
             self.reported_divergences = len(self.adapter.divergences)
 
-    def request_approval(self, call: ToolCall, tool: Any, args: Any) -> ApprovalDecision:
+    # ------------------------------------------------------------------------------- checkpoints
+
+    def elapsed(self) -> float:
+        """Seconds of the run's time limit used so far (time spent waiting for a person excluded)."""
+        return max(0.0, self.time_limit - (self.deadline - time.monotonic()))
+
+    def save_checkpoint(
+        self, stage: str, messages: list[Message], context: int, pending: _Pending | None
+    ) -> None:
+        """Save everything needed to continue from here. ``before_model``: the next step is a model call.
+        ``after_model``: the last message is the model's reply; ``pending.results`` holds the results of
+        its calls that have finished."""
+        elapsed = round(self.elapsed(), 3)
+        data = {
+            "format": CHECKPOINT_FORMAT,
+            "stage": stage,
+            "counters": {
+                "steps": self.steps,
+                "tool_calls": self.tool_calls,
+                "attempts": self.attempts,
+                "input_tokens": self.input_tokens,
+                "output_tokens": self.output_tokens,
+                "cost_usd": self.cost,
+                "cost_conservative": self.cost_conservative,
+                "models_used": self.models_used,
+                "approvals": self.approvals,
+            },
+            "elapsed_seconds": elapsed,
+            "context_tokens": context,
+            "messages": [message_to_json(m) for m in messages],
+            "stop_reason": pending.stop_reason if pending is not None else None,
+            "results": [result_to_json(r) for r in pending.results] if pending is not None else [],
+            "pending_stop": [self.pending_stop.status, self.pending_stop.reason]
+            if self.pending_stop
+            else None,
+            "reapprove": sorted(self.reapprove),
+            "precounted": sorted(self.precounted),
+            "workspace": workspace_hashes(self.workspace_dir.resolve()),
+        }
+        payload = {
+            "stage": stage,
+            "step": self.steps,
+            "tool_calls": self.tool_calls,
+            "elapsed_seconds": elapsed,
+        }
+        self.notify(self.store.save_checkpoint(self.run_id, data, payload))
+
+    # ------------------------------------------------------------------------------------ resume
+
+    def resume(self, record: RunRecord, checkpoint: Checkpoint, events: list[Event]) -> RunResult:
+        """Continue from ``checkpoint``. Everything is checked before the run is touched: any refusal
+        leaves it exactly as it was (still ``interrupted``)."""
+        data = checkpoint.data
+        if data.get("format") != CHECKPOINT_FORMAT:
+            raise ResumeRefused(
+                f"the checkpoint has format {data.get('format')!r}; "
+                f"this ORBIS reads format {CHECKPOINT_FORMAT}"
+            )
+        try:
+            plan = resolve_plan(
+                self.task, self.genome, self.policy, self.h.registry, provider=self.provider, model=self.model
+            )
+        except PolicyViolation as exc:
+            raise ResumeRefused(f"the run would no longer be allowed: {exc}") from None
+        limits = json.loads(json.dumps(plan.limits.model_dump()))
+        if list(plan.tools) != record.effective_tools or limits != record.limits:
+            raise ResumeRefused("the run's tools or limits would differ from when it started")
+        if not self.workspace_dir.is_dir():
+            raise ResumeRefused(f"the run's workspace folder is missing: {self.workspace_dir}")
+        workspace = Workspace(
+            self.workspace_dir,
+            quota_bytes=self.policy.workspace_quota_bytes,
+            max_file_bytes=self.policy.max_file_bytes,
+        )
+        try:
+            stage = str(data["stage"])
+            messages = [message_from_json(m) for m in data["messages"]]
+            results = [result_from_json(r) for r in data["results"]]
+            counters = data["counters"]
+            self.steps = int(counters["steps"])
+            self.tool_calls = int(counters["tool_calls"])
+            self.attempts = int(counters["attempts"])
+            self.input_tokens = int(counters["input_tokens"])
+            self.output_tokens = int(counters["output_tokens"])
+            self.cost = float(counters["cost_usd"])
+            self.cost_conservative = bool(counters["cost_conservative"])
+            self.models_used = {
+                str(k): {"input_tokens": int(v["input_tokens"]), "output_tokens": int(v["output_tokens"])}
+                for k, v in counters["models_used"].items()
+            }
+            self.approvals = int(counters["approvals"])
+            self.reapprove = {str(n) for n in data["reapprove"]}
+            self.precounted = {str(n) for n in data["precounted"]}
+            if data["pending_stop"]:
+                self.pending_stop = _Stop(str(data["pending_stop"][0]), str(data["pending_stop"][1]))
+            elapsed = float(data["elapsed_seconds"])
+            context = int(data["context_tokens"])
+            before = {str(k): str(v) for k, v in data["workspace"].items()}
+            reply = messages[-1]
+            if stage not in ("before_model", "after_model") or (
+                stage == "after_model" and not isinstance(reply, AssistantMessage)
+            ):
+                raise ValueError(f"unexpected stage {stage!r}")
+        except (KeyError, TypeError, ValueError, IndexError) as exc:
+            raise ResumeRefused(f"the checkpoint is incomplete ({type(exc).__name__}: {exc})") from None
+
+        after = [e for e in events if e.seq > checkpoint.seq]
+        lost = self.charge_lost_call(after) if stage == "before_model" else None
+        in_flight: dict[str, Any] | None = None
+        written: str | None = None
+        if (
+            isinstance(reply, AssistantMessage)
+            and stage == "after_model"
+            and len(results) < len(reply.tool_calls)
+        ):
+            call = reply.tool_calls[len(results)]
+            seen = {e.type: e for e in after if e.payload.get("call_id") == call.id}
+            if "tool.requested" in seen:
+                if call.id not in self.precounted:
+                    self.tool_calls += 1  # it was counted before the interruption
+                settled = self.settle_interrupted(call, seen, workspace, before)
+                in_flight = {"call_id": call.id, "name": call.name, "outcome": settled.outcome}
+                written = settled.written
+                if settled.result is None:
+                    self.precounted.add(call.id)  # handled again below, without counting it twice
+                else:
+                    self.precounted.discard(call.id)
+                    results.append(settled.result)
+
+        changed = [
+            k
+            for k in changed_files(before, workspace_hashes(workspace.root))
+            if written is None or not same_path(k, written)
+        ]
+        if changed:
+            shown = ", ".join(changed[:10]) + (f" and {len(changed) - 10} more" if len(changed) > 10 else "")
+            raise ResumeRefused(
+                f"files in the run's workspace changed after its last checkpoint: {shown}. "
+                "Resuming could build on files the agent never saw; start the task again"
+            )
+        if not self.store.reopen_interrupted_run(self.run_id):
+            raise ResumeRefused("the run is no longer interrupted (another process may have resumed it)")
+
+        # Time between the checkpoint and the last thing the run did before it stopped also counts.
+        tail = [e for e in after if e.type not in ("run.interrupted", "run.resume_failed")]
+        if tail:
+            elapsed += max(0.0, tail[-1].ts - checkpoint.saved_at)
+        self.time_limit = plan.limits.timeout_seconds
+        self.deadline = time.monotonic() + self.time_limit - elapsed
+        self.emit(
+            "run.resumed",
+            "harness",
+            {
+                "checkpoint_seq": checkpoint.seq,
+                "stage": stage,
+                "steps": self.steps,
+                "tool_calls": self.tool_calls,
+                "cost_usd": round(self.cost, 6),
+                "elapsed_seconds": round(elapsed, 3),
+                "lost_model_call": lost,
+                "in_flight": in_flight,
+            },
+        )
+        pending = _Pending(str(data["stop_reason"]), results) if stage == "after_model" else None
+        self.save_checkpoint(stage, messages, context, pending)  # what resume decided is now durable
+        try:
+            self.connect_mcp(plan)
+        except (McpError, PolicyViolation) as exc:
+            if self.mcp is not None:
+                self.mcp.close()
+            reason = f"could not resume: {exc}"
+            self.emit("run.resume_failed", "harness", {"reason": reason})
+            self.store.update_run(self.run_id, status="interrupted", finished_at=time.time(), error=reason)
+            raise ResumeRefused(reason) from None
+        return self.drive(plan, workspace, _LoopState(messages, context, pending))
+
+    def charge_lost_call(self, after: list[Event]) -> dict[str, Any] | None:
+        """A model call made after the checkpoint may have been paid for even though its reply was lost.
+        It counts as a step and is charged: its reported cost if the reply reached the trace, otherwise
+        the worst case the budget allowed for it (marked as a conservative estimate)."""
+        request = next((e for e in after if e.type == "model.request"), None)
+        if request is None:
+            return None
+        self.steps += 1
+        step = request.payload.get("step")
+        response = next(
+            (e for e in after if e.type == "model.response" and e.payload.get("step") == step), None
+        )
+        if response is not None:
+            p = response.payload
+            tokens_in, tokens_out = int(p.get("input_tokens", 0)), int(p.get("output_tokens", 0))
+            usd = float(p.get("cost_usd", 0.0))
+            basis = "reported"
+        else:
+            estimate = int(request.payload.get("estimated_input_tokens", 0))
+            reply = int(request.payload.get("max_output_tokens", self.genome.model.max_output_tokens))
+            rates = self.attempt_rates(self.policy.price_table())
+            tokens_in, tokens_out = len(rates) * estimate, len(rates) * reply
+            usd = sum(estimate * r[0] + reply * r[1] for r in rates) / 1_000_000
+            basis = "worst_case"
+            self.cost_conservative = True
+        self.input_tokens += tokens_in
+        self.output_tokens += tokens_out
+        self.cost += usd
+        entry = self.models_used.setdefault(self.model, {"input_tokens": 0, "output_tokens": 0})
+        entry["input_tokens"] += tokens_in
+        entry["output_tokens"] += tokens_out
+        return {
+            "step": step,
+            "input_tokens": tokens_in,
+            "output_tokens": tokens_out,
+            "cost_usd": round(usd, 6),
+            "basis": basis,
+        }
+
+    def settle_interrupted(
+        self, call: ToolCall, seen: dict[str, Event], workspace: Workspace, before: dict[str, str]
+    ) -> _Settled:
+        """Decide what to do with a tool call the interruption caught in progress. Never re-runs a call
+        that may have had an effect outside the workspace (see Tool.after_interruption)."""
+        if "tool.denied" in seen:
+            reason = seen["tool.denied"].payload.get("reason", "")
+            return _Settled("refused", ToolResult(call.id, f"Refused by the ORBIS harness: {reason}", True))
+        if "approval.denied" in seen:
+            reason = f"not approved by a person: {seen['approval.denied'].payload.get('reason', '')}"
+            return _Settled("refused", ToolResult(call.id, f"Refused by the ORBIS harness: {reason}", True))
+        if "tool.failed" in seen:
+            return _Settled(
+                "failed", ToolResult(call.id, f"Error: {seen['tool.failed'].payload.get('error')}", True)
+            )
+        tool = self.h.registry.get(call.name) if call.name in self.h.registry else None
+        if tool is not None:
+            needs_person = tool.risk == "sensitive" or call.name in self.reapprove
+            if needs_person and "approval.granted" not in seen:
+                # It cannot have started: it was waiting for (or about to ask for) a person's yes.
+                return _Settled("asked_again" if "approval.requested" in seen else "not_run", None)
+            if tool.after_interruption == "rerun":
+                return _Settled("rerun", None)
+            if tool.after_interruption == "workspace_write":
+                return self.settle_write(call, tool, workspace, before)
+        self.reapprove.add(call.name)
+        if "tool.completed" in seen:
+            note = (
+                "ORBIS: this call finished just before the run was interrupted, but its output was lost. "
+                "If you need the output, call the tool again; a person must approve the repeat."
+            )
+            return _Settled("completed_output_lost", ToolResult(call.id, note, is_error=True))
+        note = (
+            "ORBIS: the run was interrupted while this call was in progress. Whether it ran, partly ran "
+            "or did not run at all is unknown; do not assume either. Calling it again needs a person's "
+            "approval."
+        )
+        return _Settled("unknown", ToolResult(call.id, note, is_error=True))
+
+    def settle_write(
+        self, call: ToolCall, tool: Tool, workspace: Workspace, before: dict[str, str]
+    ) -> _Settled:
+        """A workspace write: compare the target file with the checkpoint and with the intended content."""
+        try:
+            args = tool.validate(call.arguments)
+            path, content = str(args.path), str(args.content)
+            target = workspace.resolve(path)
+        except (ToolInputError, WorkspaceError, AttributeError):
+            return _Settled("not_run", None)  # it would have been refused before writing anything
+        rel = target.relative_to(workspace.root).as_posix()
+        old = next((v for k, v in before.items() if same_path(k, rel)), None)
+        now = file_sha256(target) if target.is_file() else None
+        if now == old:
+            return _Settled("not_run", None)
+        data = content.encode("utf-8")
+        if now == hashlib.sha256(data).hexdigest():
+            output = wrap_tool_output(call.name, f"Wrote {len(data)} bytes to {path}.")
+            return _Settled("completed", ToolResult(call.id, output), written=rel)
+        return _Settled("partial", None)  # neither before nor after: the workspace check refuses to resume
+
+    # --------------------------------------------------------------------------------- approvals
+
+    def request_approval(
+        self, call: ToolCall, tool: Any, args: Any, *, repeat: bool = False
+    ) -> ApprovalDecision:
         """Ask a person about one sensitive call. No answer, no approver, or a failing approver: denied.
         Time spent waiting is added back to the run's deadline. Decisions are recorded for replay."""
         n = self.approvals
         self.approvals += 1
         server = getattr(tool, "server", None)
         source = f"MCP server '{server}'" if server else "built-in tool"
+        risk = str(tool.risk)
+        if repeat:
+            risk += "; repeat of a call that a crash interrupted, whose result is unknown"
         shown = safe(self.store.redactor.value(args), 1500)
         self.emit(
             "approval.requested",
             "harness",
-            {"call_id": call.id, "name": call.name, "risk": tool.risk, "arguments": _preview(args, 300)},
+            {"call_id": call.id, "name": call.name, "risk": risk, "arguments": _preview(args, 300)},
         )
         timeout = self.policy.approval_timeout_seconds
         if isinstance(self.adapter, ReplayAdapter):
@@ -704,7 +1137,7 @@ class _Run:
         elif self.approver is None:
             decision = ApprovalDecision(False, "no one was available to approve it (non-interactive run)")
         else:
-            request = ApprovalRequest(self.run_id, call.id, call.name, tool.risk, source, shown, timeout)
+            request = ApprovalRequest(self.run_id, call.id, call.name, risk, source, shown, timeout)
             decision = self.wait_for_approver(request, timeout)
         if isinstance(self.adapter, RecordingAdapter):
             self.adapter.record_extra(
@@ -755,13 +1188,16 @@ class _Run:
         limits = plan.limits
         if self.pending_stop is not None:
             return ToolResult(call.id, "Refused: the run is stopping.", is_error=True)
-        if self.tool_calls >= limits.max_tool_calls:
-            self.limit_exceeded("max_tool_calls", self.tool_calls + 1, limits.max_tool_calls)
-            self.pending_stop = _Stop(
-                "budget_exceeded", f"tool call limit of {limits.max_tool_calls} reached"
-            )
-            return ToolResult(call.id, "Refused: tool call limit reached.", is_error=True)
-        self.tool_calls += 1
+        if call.id in self.precounted:
+            self.precounted.discard(call.id)  # resumed: already counted before the interruption
+        else:
+            if self.tool_calls >= limits.max_tool_calls:
+                self.limit_exceeded("max_tool_calls", self.tool_calls + 1, limits.max_tool_calls)
+                self.pending_stop = _Stop(
+                    "budget_exceeded", f"tool call limit of {limits.max_tool_calls} reached"
+                )
+                return ToolResult(call.id, "Refused: tool call limit reached.", is_error=True)
+            self.tool_calls += 1
         self.emit(
             "tool.requested",
             "agent",
@@ -780,15 +1216,18 @@ class _Run:
             self.emit("tool.failed", "tool", {"call_id": call.id, "name": call.name, "error": str(exc)})
             return ToolResult(call.id, str(exc), is_error=True)
 
-        # Sensitive tools: only after the arguments passed every check, and only with a person's yes.
-        if tool.risk == "sensitive":
-            decision = self.request_approval(call, tool, args)
+        # Sensitive tools, and repeats of calls whose result a crash made unknown (T30): only after the
+        # arguments passed every check, and only with a person's yes.
+        repeat = call.name in self.reapprove
+        if tool.risk == "sensitive" or repeat:
+            decision = self.request_approval(call, tool, args, repeat=repeat)
             if not decision.approved:
                 reason = f"not approved by a person: {decision.reason}"
                 self.emit(
                     "tool.denied", "governance", {"call_id": call.id, "name": call.name, "reason": reason}
                 )
                 return ToolResult(call.id, f"Refused by the ORBIS harness: {reason}", is_error=True)
+            self.reapprove.discard(call.name)
 
         timeout = min(tool.timeout_seconds, self.deadline - time.monotonic())
         if timeout <= 0:

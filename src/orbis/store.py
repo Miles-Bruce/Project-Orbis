@@ -79,6 +79,13 @@ CREATE TABLE IF NOT EXISTS events (
     hash      TEXT NOT NULL,
     PRIMARY KEY (run_id, seq)
 );
+CREATE TABLE IF NOT EXISTS checkpoints (
+    run_id   TEXT PRIMARY KEY REFERENCES runs(run_id),
+    seq      INTEGER NOT NULL,
+    saved_at REAL NOT NULL,
+    data     TEXT NOT NULL,
+    sha256   TEXT NOT NULL
+);
 """
 
 _UPDATABLE = frozenset(
@@ -164,6 +171,21 @@ class RunRecord:
     cancel_requested: bool = False
     last_seq: int = 0
     last_hash: str = GENESIS_HASH
+
+
+@dataclass(frozen=True)
+class Checkpoint:
+    """The latest saved state of a run (see harness: resume). ``seq`` is the trace event that announced it."""
+
+    run_id: str
+    seq: int
+    saved_at: float
+    data: dict[str, Any]
+    sha256: str  # SHA-256 of the stored (redacted, canonical) JSON
+
+
+def checkpoint_digest(data_json: str) -> str:
+    return hashlib.sha256(data_json.encode("utf-8")).hexdigest()
 
 
 @dataclass(frozen=True)
@@ -301,6 +323,17 @@ class Store:
         row = self._conn.execute("SELECT cancel_requested FROM runs WHERE run_id=?", (run_id,)).fetchone()
         return bool(row and row["cancel_requested"])
 
+    def reopen_interrupted_run(self, run_id: str) -> bool:
+        """Claim an interrupted run for this process so it can continue. Atomic: of two processes trying to
+        resume the same run at once, only one succeeds. Returns False if the run is not interrupted."""
+        with self._tx() as c:
+            cur = c.execute(
+                "UPDATE runs SET status='running', pid=?, host=?, finished_at=NULL, error=NULL, "
+                "cancel_requested=0, updated_at=? WHERE run_id=? AND status='interrupted'",
+                (os.getpid(), socket.gethostname(), time.time(), run_id),
+            )
+            return cur.rowcount > 0
+
     def mark_interrupted_runs(self) -> list[str]:
         """Runs still 'active' whose process on this machine has died are marked 'interrupted'."""
         host = socket.gethostname()
@@ -328,26 +361,65 @@ class Store:
     # --------------------------------------------------------------------------------------- events
 
     def append_event(self, run_id: str, type_: str, actor: str, payload: dict[str, Any]) -> Event:
+        with self._tx() as c:
+            return self._append(c, run_id, type_, actor, payload)
+
+    def _append(
+        self, c: sqlite3.Connection, run_id: str, type_: str, actor: str, payload: dict[str, Any]
+    ) -> Event:
         safe_payload = self.redactor.value(payload)
         payload_json = _canonical(safe_payload)
-        with self._tx() as c:
-            row = c.execute("SELECT last_seq, last_hash FROM runs WHERE run_id=?", (run_id,)).fetchone()
-            if row is None:
-                raise RunNotFound(run_id)
-            seq = int(row["last_seq"]) + 1
-            prev = str(row["last_hash"])
-            ts = time.time()
-            digest = event_hash(prev, run_id, seq, ts, type_, actor, payload_json)
-            c.execute(
-                "INSERT INTO events (run_id, seq, ts, type, actor, payload, prev_hash, hash) "
-                "VALUES (?,?,?,?,?,?,?,?)",
-                (run_id, seq, ts, type_, actor, payload_json, prev, digest),
-            )
-            c.execute(
-                "UPDATE runs SET last_seq=?, last_hash=?, updated_at=? WHERE run_id=?",
-                (seq, digest, ts, run_id),
-            )
+        row = c.execute("SELECT last_seq, last_hash FROM runs WHERE run_id=?", (run_id,)).fetchone()
+        if row is None:
+            raise RunNotFound(run_id)
+        seq = int(row["last_seq"]) + 1
+        prev = str(row["last_hash"])
+        ts = time.time()
+        digest = event_hash(prev, run_id, seq, ts, type_, actor, payload_json)
+        c.execute(
+            "INSERT INTO events (run_id, seq, ts, type, actor, payload, prev_hash, hash) "
+            "VALUES (?,?,?,?,?,?,?,?)",
+            (run_id, seq, ts, type_, actor, payload_json, prev, digest),
+        )
+        c.execute(
+            "UPDATE runs SET last_seq=?, last_hash=?, updated_at=? WHERE run_id=?",
+            (seq, digest, ts, run_id),
+        )
         return Event(run_id, seq, ts, type_, actor, safe_payload, prev, digest)
+
+    # ---------------------------------------------------------------------------------- checkpoints
+
+    def save_checkpoint(self, run_id: str, data: dict[str, Any], payload: dict[str, Any]) -> Event:
+        """Replace the run's checkpoint with ``data`` (redacted first) and append a ``checkpoint.saved``
+        event carrying ``payload`` plus the checkpoint's SHA-256, in one transaction: a crash can never
+        leave a checkpoint without its event, or the other way round."""
+        data_json = _canonical(self.redactor.value(data))
+        digest = checkpoint_digest(data_json)
+        with self._tx() as c:
+            event = self._append(
+                c, run_id, "checkpoint.saved", "harness", {**payload, "checkpoint_sha256": digest}
+            )
+            c.execute(
+                "INSERT INTO checkpoints (run_id, seq, saved_at, data, sha256) VALUES (?,?,?,?,?) "
+                "ON CONFLICT(run_id) DO UPDATE SET seq=excluded.seq, saved_at=excluded.saved_at, "
+                "data=excluded.data, sha256=excluded.sha256",
+                (run_id, event.seq, event.ts, data_json, digest),
+            )
+        return event
+
+    def load_checkpoint(self, run_id: str) -> Checkpoint | None:
+        """The latest checkpoint, or None. Its digest is recomputed from the stored text, so a checkpoint
+        edited after it was saved no longer matches the hash in its (hash-chained) trace event."""
+        row = self._conn.execute("SELECT * FROM checkpoints WHERE run_id=?", (run_id,)).fetchone()
+        if row is None:
+            return None
+        return Checkpoint(
+            run_id=row["run_id"],
+            seq=row["seq"],
+            saved_at=row["saved_at"],
+            data=json.loads(row["data"]),
+            sha256=checkpoint_digest(row["data"]),
+        )
 
     def events(self, run_id: str) -> list[Event]:
         rows = self._conn.execute("SELECT * FROM events WHERE run_id=? ORDER BY seq", (run_id,)).fetchall()
