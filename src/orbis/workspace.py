@@ -13,17 +13,19 @@ into the workspace, so this race is not reachable by the agent.
 from __future__ import annotations
 
 import os
+import shutil
 import stat
 import sys
+from collections.abc import Sequence
 from pathlib import Path
 
 from .errors import WorkspaceError
-from .paths import normalize_relative_path
+from .paths import normalize_relative_path, within_write_paths
 
 _FILE_ATTRIBUTE_REPARSE_POINT = 0x400
 
 
-def _is_link_like(path: Path) -> bool:
+def is_link_like(path: Path) -> bool:
     try:
         st = os.lstat(path)
     except FileNotFoundError:
@@ -35,12 +37,21 @@ def _is_link_like(path: Path) -> bool:
 
 
 class Workspace:
-    def __init__(self, root: str | Path, *, quota_bytes: int, max_file_bytes: int) -> None:
+    def __init__(
+        self,
+        root: str | Path,
+        *,
+        quota_bytes: int,
+        max_file_bytes: int,
+        write_paths: Sequence[str] | None = None,
+    ) -> None:
         root_path = Path(root)
         root_path.mkdir(parents=True, exist_ok=True)
         self.root = root_path.resolve(strict=True)
         self.quota_bytes = quota_bytes
         self.max_file_bytes = max_file_bytes
+        # The task's write_paths: the only folders and files writes may touch (None: anywhere inside).
+        self.write_paths = tuple(write_paths) if write_paths is not None else None
 
     def resolve(self, rel: str) -> Path:
         """Map a workspace-relative path to a real path, or raise WorkspaceError."""
@@ -51,7 +62,7 @@ class Workspace:
         target = self.root
         for part in norm.split("/"):
             target = target / part
-            if _is_link_like(target):
+            if is_link_like(target):
                 raise WorkspaceError(f"invalid path {rel!r}: symbolic links are not allowed")
         if not target.resolve(strict=False).is_relative_to(self.root):
             raise WorkspaceError(f"invalid path {rel!r}: it points outside the workspace")
@@ -80,7 +91,13 @@ class Workspace:
     def exists(self, rel: str) -> bool:
         return self.resolve(rel).exists()
 
-    def write_text(self, rel: str, content: str) -> int:
+    def write_text(self, rel: str, content: str, *, preparing: bool = False) -> int:
+        """Write a file. ``preparing`` is for the harness placing a task's input files before the agent
+        starts; write_paths limits only what happens after that."""
+        norm = self.relative(rel)
+        if not preparing and not within_write_paths(norm, self.write_paths):
+            allowed = ", ".join(self.write_paths or ())
+            raise WorkspaceError(f"{norm} is outside the paths this task may write ({allowed})")
         data = content.encode("utf-8")
         if len(data) > self.max_file_bytes:
             raise WorkspaceError(
@@ -102,3 +119,18 @@ class Workspace:
         with os.fdopen(fd, "wb") as fh:  # binary: exact bytes, no newline translation on Windows
             fh.write(data)
         return len(data)
+
+    def relative(self, rel: str) -> str:
+        """The normalised form of a workspace-relative path, or WorkspaceError."""
+        try:
+            return normalize_relative_path(rel)
+        except ValueError as exc:
+            raise WorkspaceError(f"invalid path {rel!r}: {exc}") from None
+
+    def copy_in(self, rel: str, source: Path) -> None:
+        """Place an exact copy of ``source`` at ``rel`` while the workspace is being prepared (project
+        copies). The caller has already checked sizes; write_paths does not apply to preparation."""
+        target = self.resolve(rel)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target = self.resolve(rel)  # re-check after creating folders
+        shutil.copyfile(source, target, follow_symlinks=False)

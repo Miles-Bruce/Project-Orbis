@@ -40,6 +40,9 @@ def build_system_prompt(genome: AgentGenome, *, external_tools: bool = False) ->
     return "\n".join(parts)
 
 
+MAX_LISTED_FILES = 300  # files named in the task message; a project copy can have thousands
+
+
 def _section(title: str, items: list[str]) -> list[str]:
     if not items:
         return []
@@ -52,7 +55,14 @@ def build_task_message(task: TaskContract, tools: tuple[str, ...], input_sizes: 
     lines += _section("Requirements", task.requirements)
     lines += _section("Constraints", task.constraints)
     lines += _section("Acceptance criteria", task.acceptance_criteria)
-    lines += _section("Files already in your workspace", [f"{p} ({n} bytes)" for p, n in input_sizes.items()])
+    files = [f"{p} ({n} bytes)" for p, n in input_sizes.items()]
+    if len(files) > MAX_LISTED_FILES:
+        files = [*files[:MAX_LISTED_FILES], f"... and {len(files) - MAX_LISTED_FILES} more files"]
+    lines += _section("Files already in your workspace", files)
+    if task.write_paths is not None:
+        lines += _section(
+            "You may write only these folders and files (any other write is refused)", list(task.write_paths)
+        )
     lines += ["", f"Tools available: {', '.join(tools) if tools else 'none'}"]
     return "\n".join(lines)
 

@@ -70,6 +70,19 @@ from .models import (
 from .models.base import AssistantMessage, Message
 from .models.recording import RecordingAdapter, ReplayAdapter
 from .pricing import ModelUsage, estimate_cost, lookup_price
+from .project import (
+    ApplyPlan,
+    ApplyRefused,
+    apply_changes,
+    as_changes,
+    check_apply,
+    copy_project,
+    list_project,
+    project_folder,
+    render_diff,
+    save_originals,
+    workspace_changes,
+)
 from .redaction import Redactor
 from .store import Checkpoint, Event, RunRecord, Store, new_run_id
 from .tools import Tool, ToolContext, ToolRegistry, ToolTimeout, call_with_timeout, default_registry
@@ -204,6 +217,87 @@ class Harness:
 
     def recover(self) -> list[str]:
         return self.store.mark_interrupted_runs()
+
+    # ------------------------------------------------------------------------------- diff and apply
+
+    def _started(self, run_id: str) -> dict[str, Any]:
+        started = next((e for e in self.store.events(run_id) if e.type == "run.started"), None)
+        if started is None or not isinstance(started.payload.get("start_files"), dict):
+            raise ApplyRefused(f"run {run_id} has no record of its starting files")
+        return started.payload
+
+    def diff(self, run_id: str, *, stat_only: bool = False) -> str:
+        """What the run changed in its workspace: one line per file, then line-by-line differences."""
+        run_id = self.store.find_run(run_id).run_id
+        start = self._started(run_id)["start_files"]
+        workspace = self.state_dir / "runs" / run_id / "workspace"
+        now = workspace_hashes(workspace.resolve()) if workspace.is_dir() else {}
+        changes = as_changes(start, workspace_changes(start, now))
+        return render_diff(
+            changes, self.state_dir / "runs" / run_id / "original", workspace, stat_only=stat_only
+        )
+
+    def plan_apply(self, run_id: str) -> ApplyPlan:
+        """Check everything ``apply`` needs before touching anything; raise ApplyRefused with the reason."""
+        record = self.store.find_run(run_id)
+        run_id = record.run_id
+        if record.status != "succeeded":
+            raise ApplyRefused(
+                f"run {run_id} ended '{record.status}'; only a succeeded run (its verifiers passed) "
+                "can be applied"
+            )
+        chain = self.store.verify_chain(run_id)
+        if not chain.ok:
+            raise ApplyRefused(f"the run's trace fails its tamper check at event {chain.first_bad_seq}")
+        events = self.store.events(run_id)
+        if any(e.type == "run.applied" for e in events):
+            raise ApplyRefused(f"run {run_id} was already applied")
+        started = self._started(run_id)
+        project = started.get("project")
+        if not isinstance(project, dict):
+            raise ApplyRefused(
+                "this run did not start from a project folder, so there is nothing to copy back"
+            )
+        folder = Path(str(project["path"]))
+        configured = self.policy.project_roots.get(str(project["root"]))
+        if configured is None or not folder.is_relative_to(Path(configured).resolve()):
+            raise ApplyRefused(f"the harness policy no longer allows the folder {folder}")
+        finished = next((e for e in events if e.type == "run.finished"), None)
+        recorded = finished.payload.get("changes") if finished is not None else None
+        documents = events[0].payload.get("documents") or {}
+        write_paths = documents.get("task", {}).get("write_paths")
+        workspace = self.state_dir / "runs" / run_id / "workspace"
+        if not isinstance(recorded, dict) or not workspace.is_dir() or not folder.is_dir():
+            raise ApplyRefused(
+                "the run's record of its changes, its workspace or the project folder is missing"
+            )
+        return check_apply(
+            run_id=run_id,
+            folder=folder,
+            workspace=workspace.resolve(),
+            start=started["start_files"],
+            recorded=recorded,
+            now=workspace_hashes(workspace.resolve()),
+            write_paths=write_paths,
+        )
+
+    def apply(self, plan: ApplyPlan) -> list[str]:
+        """Copy a checked plan's changes into the real folder and record it in the run's trace."""
+        done: list[str] = []
+        try:
+            apply_changes(plan, done)
+        except OSError as exc:
+            self.store.append_event(
+                plan.run_id,
+                "run.apply_failed",
+                "operator",
+                {"folder": str(plan.folder), "done": done, "error": f"{type(exc).__name__}: {exc}"},
+            )
+            raise
+        self.store.append_event(
+            plan.run_id, "run.applied", "operator", {"folder": str(plan.folder), "done": done}
+        )
+        return done
 
     def run(
         self,
@@ -384,6 +478,7 @@ class _Run:
         self.provider = adapter.provider if adapter else genome.model.provider
         self.model = adapter.model if adapter else genome.model.model
         self.workspace_dir = harness.state_dir / "runs" / run_id / "workspace"
+        self.originals_dir = harness.state_dir / "runs" / run_id / "original"  # for `orbis diff`
         self.steps = 0
         self.tool_calls = 0
         self.attempts = 0
@@ -420,12 +515,25 @@ class _Run:
                 self.on_event(event)
         return event
 
+    def open_workspace(self) -> Workspace:
+        return Workspace(
+            self.workspace_dir,
+            quota_bytes=self.policy.workspace_quota_bytes,
+            max_file_bytes=self.policy.max_file_bytes,
+            write_paths=self.task.write_paths,
+        )
+
     def finish(self, status: str, reason: str = "") -> RunResult:
+        changes: dict[str, str | None] | None = None
+        if self.start_files is not None and self.workspace_dir.is_dir():
+            # What the run changed, so `orbis apply` can tell whether the workspace was edited afterwards.
+            changes = workspace_changes(self.start_files, workspace_hashes(self.workspace_dir.resolve()))
         self.emit(
             "run.finished",
             "harness",
             {
                 "status": status,
+                "changes": changes,
                 "reason": reason,
                 "steps": self.steps,
                 "tool_calls": self.tool_calls,
@@ -519,13 +627,19 @@ class _Run:
                 provider=self.provider,
                 model=self.model,
             )
-            workspace = Workspace(
-                self.workspace_dir,
-                quota_bytes=self.policy.workspace_quota_bytes,
-                max_file_bytes=self.policy.max_file_bytes,
-            )
-            input_sizes = {f.path: workspace.write_text(f.path, f.content) for f in self.task.inputs}
+            workspace = self.open_workspace()
+            project: dict[str, Any] | None = None
+            if self.task.project is not None:
+                listing = list_project(project_folder(self.task, self.policy), self.policy, self.h.state_dir)
+                copy_project(listing, workspace)
+                input_sizes = {f.rel: f.size for f in listing.files}
+                project = {"root": self.task.project.root, **listing.summary()}
+            else:
+                input_sizes = {
+                    f.path: workspace.write_text(f.path, f.content, preparing=True) for f in self.task.inputs
+                }
             self.start_files = workspace_hashes(workspace.root)
+            save_originals(self.start_files, workspace, self.task.write_paths, self.originals_dir)
             self.connect_mcp(plan)
         except (PolicyViolation, WorkspaceError, McpError) as exc:
             reason = str(exc) if not isinstance(exc, McpError) else f"run rejected: {exc}"
@@ -548,6 +662,7 @@ class _Run:
                 "notes": list(plan.notes),
                 "inputs": input_sizes,
                 "start_files": self.start_files,
+                "project": project,
                 "price_per_mtok": lookup_price(self.policy.price_table(), self.provider, self.model),
             },
         )
@@ -912,11 +1027,7 @@ class _Run:
             raise ResumeRefused("the run's tools or limits would differ from when it started")
         if not self.workspace_dir.is_dir():
             raise ResumeRefused(f"the run's workspace folder is missing: {self.workspace_dir}")
-        workspace = Workspace(
-            self.workspace_dir,
-            quota_bytes=self.policy.workspace_quota_bytes,
-            max_file_bytes=self.policy.max_file_bytes,
-        )
+        workspace = self.open_workspace()
         try:
             stage = str(data["stage"])
             messages = [message_from_json(m) for m in data["messages"]]

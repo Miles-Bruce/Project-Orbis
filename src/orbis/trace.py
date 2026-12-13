@@ -46,6 +46,7 @@ def summarize(event: Event) -> str:
             f"tools={p.get('tools')} steps<={lim.get('max_steps')} tools<={lim.get('max_tool_calls')} "
             f"tokens<={lim.get('max_tokens')} cost<=${lim.get('max_cost_usd')} "
             f"timeout={lim.get('timeout_seconds')}s attempts<={lim.get('max_attempts')}"
+            + _project_summary(p.get("project"))
         )
     if t == "run.rejected":
         return safe(p.get("reason"), 300)
@@ -116,9 +117,17 @@ def summarize(event: Event) -> str:
             f"{'PASS' if c.get('passed') else 'FAIL'} {safe(c.get('check'), 60)}" for c in checks
         )
         return f"{'PASSED' if p.get('passed') else 'FAILED'}: {marks}"
+    if t in ("run.applied", "run.apply_failed"):
+        done = p.get("done")
+        text = (
+            f"{len(done) if isinstance(done, list) else 0} change(s) copied into {safe(p.get('folder'), 200)}"
+        )
+        return text + (f"; then failed: {safe(p.get('error'), 200)}" if t == "run.apply_failed" else "")
     if t == "run.finished":
+        changes = p.get("changes")
+        changed = f" files_changed={len(changes)}" if isinstance(changes, dict) else ""
         return (
-            f"status={p.get('status')} steps={p.get('steps')} tool_calls={p.get('tool_calls')} "
+            f"status={p.get('status')} steps={p.get('steps')} tool_calls={p.get('tool_calls')}{changed} "
             f"tokens={p.get('total_tokens')} cost=${p.get('cost_usd', 0):.4f}"
             + (" (conservative estimate)" if p.get("cost_conservative") else "")
             + (f" reason: {safe(p.get('reason'), 120)}" if p.get("reason") else "")
@@ -160,3 +169,15 @@ def comparable(events: list[Event]) -> list[tuple[str, str, Any]]:
         (e.type, e.actor, {k: v for k, v in e.payload.items() if k not in REPLAY_VOLATILE_KEYS})
         for e in events
     ]
+
+
+def _project_summary(project: Any) -> str:
+    if not isinstance(project, dict):
+        return ""
+    skipped = project.get("skipped")
+    parts = [f"{n} {safe(r, 40)}" for r, n in skipped.items()] if isinstance(skipped, dict) else []
+    return (
+        f" project={safe(project.get('root'), 40)}: copied {project.get('files')} files "
+        f"({project.get('bytes')} bytes, listed by {safe(project.get('listed_by'), 12)})"
+        + (f", skipped {', '.join(parts)}" if parts else "")
+    )

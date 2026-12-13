@@ -8,6 +8,9 @@ Accepted paths are relative, use forward slashes, and are portable across Window
 
 from __future__ import annotations
 
+import os
+from collections.abc import Sequence
+
 MAX_PATH_CHARS = 240
 MAX_PATH_DEPTH = 16
 
@@ -58,3 +61,25 @@ def normalize_relative_path(raw: str) -> str:
     if not clean:
         raise ValueError("path does not name a file")
     return "/".join(clean)
+
+
+def normalize_write_path(raw: str) -> str:
+    """A ``write_paths`` entry: a folder written with a trailing slash ('docs/') or a single file."""
+    if isinstance(raw, str) and raw.endswith("/"):
+        return normalize_relative_path(raw[:-1]) + "/"
+    return normalize_relative_path(raw)
+
+
+def within_write_paths(rel: str, write_paths: Sequence[str] | None) -> bool:
+    """May ``rel`` (a normalised relative path) be written? ``None`` means no restriction. Compared the
+    way this operating system compares file names, so 'DOCS/x' counts as inside 'docs/' on Windows."""
+    if write_paths is None:
+        return True
+    target = os.path.normcase(rel)
+    for entry in write_paths:
+        if entry.endswith("/"):
+            if target.startswith(os.path.normcase(entry[:-1]) + os.sep):
+                return True
+        elif target == os.path.normcase(entry):
+            return True
+    return False

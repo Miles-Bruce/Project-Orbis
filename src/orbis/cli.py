@@ -26,6 +26,7 @@ from .errors import ContractError, OrbisError, ResumeRefused, RunNotFound
 from .harness import Harness, RunResult, default_state_dir
 from .mcp import inspect_server, tool_pin
 from .models import ModelAdapter, ReplayAdapter, ScriptedAdapter
+from .project import ApplyRefused
 from .store import Event, RunRecord, Store
 from .trace import render, safe, summarize, to_jsonl
 
@@ -104,6 +105,42 @@ def cmd_resume(args: argparse.Namespace) -> int:
             return 2
         _report(result, args.json)
         return result.exit_code
+
+
+def cmd_diff(args: argparse.Namespace) -> int:
+    with _harness(args) as harness:
+        try:
+            sys.stdout.write(harness.diff(args.run, stat_only=args.stat))
+        except ApplyRefused as exc:
+            print(f"cannot show changes for {args.run}: {exc}", file=sys.stderr)
+            return 2
+    return 0
+
+
+def cmd_apply(args: argparse.Namespace) -> int:
+    with _harness(args) as harness:
+        try:
+            plan = harness.plan_apply(args.run)
+        except ApplyRefused as exc:
+            print(f"cannot apply {args.run}: {exc}", file=sys.stderr)
+            return 2
+        if not plan.changes:
+            _print(f"run {plan.run_id} changed nothing; your folder is untouched")
+            return 0
+        _print(f"These changes from run {plan.run_id} will be copied into {plan.folder}:")
+        sys.stdout.write(harness.diff(plan.run_id, stat_only=True))
+        if not args.yes:
+            if not (sys.stdin.isatty() and sys.stderr.isatty()):
+                print("cannot apply: no one to confirm; run in a terminal, or add --yes", file=sys.stderr)
+                return 2
+            sys.stderr.write("Apply them? Type y and press Enter (anything else cancels): ")
+            sys.stderr.flush()
+            if sys.stdin.readline().strip().lower() not in ("y", "yes"):
+                _print("cancelled; your folder is untouched")
+                return 1
+        done = harness.apply(plan)
+        _print(f"applied {len(done)} change(s) to {plan.folder}")
+    return 0
 
 
 def _report(result: RunResult, as_json: bool) -> None:
@@ -333,6 +370,20 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--quiet", action="store_true", help="only print the final summary")
     p.add_argument("--json", action="store_true", help="print the result as JSON")
     p.set_defaults(func=cmd_resume)
+
+    p = sub.add_parser("diff", help="show what a run changed in its workspace")
+    p.add_argument("run", help="run id (or a unique part of it)")
+    p.add_argument("--stat", action="store_true", help="only list the changed files")
+    p.add_argument("--policy", type=Path, help="harness policy (default: <state-dir>/policy.yaml if present)")
+    p.set_defaults(func=cmd_diff)
+
+    p = sub.add_parser(
+        "apply", help="copy a succeeded project run's changes into the real folder (asks first)"
+    )
+    p.add_argument("run", help="run id (or a unique part of it)")
+    p.add_argument("--yes", action="store_true", help="do not ask for confirmation")
+    p.add_argument("--policy", type=Path, help="harness policy (default: <state-dir>/policy.yaml if present)")
+    p.set_defaults(func=cmd_apply)
 
     p = sub.add_parser("status", help="list recent runs, or show one run")
     p.add_argument("run", nargs="?", help="run id (or a unique part of it)")

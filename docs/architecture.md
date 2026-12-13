@@ -101,7 +101,7 @@ flowchart TB
 
 | Layer | Milestone 1 implementation | Later |
 |---|---|---|
-| 1. Execution environment | Each run gets its own folder. File tools cannot escape it (path traversal and symlink checks). | Container sandbox (M5+), network policy |
+| 1. Execution environment | Each run gets its own folder. File tools cannot escape it (path traversal and symlink checks). M2: a task may start from a copy of a real folder named in the policy; writes are limited to the task's `write_paths`; `orbis apply` copies changes back after review. | Container sandbox (M5+), network policy |
 | 2. Tool interface | Tool registry; each tool declares a typed input schema, a risk level, and a timeout. Arguments are validated before the tool runs. | MCP tools wrapped as ORBIS tools (M2) |
 | 3. Context management | System prompt assembled from Genome (identity, purpose) + Task Contract (objective, requirements, acceptance criteria in words). | Memory recall (M3), token budgeting and summaries |
 | 4. Lifecycle | One agent, one run loop, a state machine (below), bounded retries after failed verification. | Delegation trees (M4), checkpoints and resume (M2) |
@@ -328,6 +328,10 @@ project-orbis/
 │   ├── procs.py             # crash detection (process liveness)
 │   ├── mcp.py               # MCP client: approved, pinned tools from local servers (M2)
 │   ├── approvals.py         # a person approves each sensitive tool call (M2)
+│   ├── checkpoint.py        # checkpoint contents and workspace hashes for resume (M2)
+│   ├── project.py           # copy of a real folder, diff, apply (M2)
+│   ├── schemas.py           # JSON Schema checks that never download anything (M2)
+│   ├── verify_worker.py     # pattern and schema checks in a separate, time-limited process (M2)
 │   ├── errors.py
 │   ├── cli.py               # the `orbis` command
 │   └── models/

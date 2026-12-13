@@ -19,7 +19,7 @@ improve over time. That is built step by step on top of this harness. See the [r
 > **Status: pre-alpha.** Milestone 1, a single-agent secure harness, is implemented and tested.
 > Milestone 2 is in progress: a second model provider (OpenAI-compatible, including local models),
 > record/replay, tools from local MCP servers, approval prompts for sensitive tools, resuming
-> interrupted runs, and four more kinds of verifier work.
+> interrupted runs, four more kinds of verifier, and working on a copy of a real folder work.
 > Multi-agent teams, memory and A2A interoperability are **planned, not built**. Do not use ORBIS for
 > anything important yet.
 
@@ -239,6 +239,48 @@ is deliberately cautious:
 
 From Python: `harness.resume(run_id, approver=...)`. Resuming a recorded run does not add to its recording.
 
+## Working on a real folder (copy, review, apply)
+
+An agent never writes into your real folder. It works on a copy, and its changes reach your folder only
+when you apply them after looking at them.
+
+1. Name the folders tasks may use in your policy (`.orbis/policy.yaml`). Task files refer to them by name
+   only, so a task can never pick a folder on your computer:
+
+   ```yaml
+   orbis_policy: "1"
+   project_roots:
+     myproject: "C:/Users/you/code/myproject"
+   ```
+
+2. In the task, start from that folder and say where the agent may write:
+
+   ```yaml
+   project: {root: myproject}        # add folder: docs to start from a sub-folder
+   write_paths: ["docs/", "CHANGELOG.md"]
+   verification:
+     - {type: files_unchanged}       # nothing outside write_paths may change
+   ```
+
+3. Run it, then review and apply:
+
+   ```bash
+   orbis diff <run-id>          # every changed file, line by line (--stat for just the list)
+   orbis apply <run-id>         # shows the list and asks before copying anything
+   ```
+
+What is copied: in a git repository, the files git tracks or would track, so `.gitignore` is respected
+(if git can't list them, the run is refused rather than copying ignored files, which often hold secrets).
+Version-control folders, tool and build folders (`node_modules`, `.venv`, `__pycache__`, …), links, files
+over the size limit, files named like secrets (`.env`, `*.pem`, `*.key`, SSH keys) and ORBIS's own state
+folder are always skipped. The run's trace lists what was skipped. A copy larger than the workspace quota
+or `project_max_files` is refused, never cut short.
+
+`apply` only works for a run whose verifiers passed. It refuses, and changes nothing, if the run's copy
+was edited after the run ended, if any file it would change was changed in your folder meanwhile (so it
+never overwrites your own edits), or if it would create a file that already exists in your folder. Each
+file is replaced in one step, and the apply is recorded in the run's trace. A run can be applied once.
+
 ## Use it as a library
 
 ```python
@@ -294,6 +336,7 @@ validate them too. Key ideas:
 | The model is tricked by text in a file | It can only *request* actions; code checks every request |
 | It calls a tool it shouldn't | Refused and logged; the tool never runs |
 | It writes outside its folder | Blocked by path rules and filesystem checks |
+| It changes your real files | It only ever has a copy; `orbis apply` asks you, and refuses if your files changed meanwhile |
 | It loops forever or overspends | Turn, tool, token, cost and time limits stop it |
 | It says "done" when it isn't | Independent verifiers decide; failures are retried only within limits |
 | Someone edits the log afterwards | The hash chain no longer verifies |
@@ -313,7 +356,10 @@ Full analysis: [docs/threat-model.md](docs/threat-model.md).
   priced conservatively or rejected.
 - Resume has been tested with the scripted model and the file and MCP tools. Resuming a real Claude run
   (which carries Claude's thinking blocks across the crash) has not been tried live yet.
-- Whatever is in the prompt is sent to the model provider you choose.
+- Whatever is in the prompt is sent to the model provider you choose. In project-folder mode that
+  includes the names of the copied files and anything the agent reads.
+- `orbis apply` replaces files one at a time. If it fails part-way (a full disk, a locked file), the files
+  already changed stay changed; the trace records exactly which ones.
 
 ## Project layout
 

@@ -1,6 +1,6 @@
 # Milestone 2: provider independence, real tools, and evidence
 
-> Status: **approved 2026-12-12** ([decisions.md](decisions.md), D-010); steps 0 to 5 are built.
+> Status: **approved 2026-12-12** ([decisions.md](decisions.md), D-010); steps 0 to 6 are built.
 > Shape adopted from [positioning.md](positioning.md) §7 (D-009). A step counts as done only when its code
 > and tests exist; progress is tracked in the build-order table.
 
@@ -49,7 +49,7 @@ commits, and each step leaves the project working.
 | 3b ✅ | **Approvals** for sensitive tools | A human in the loop for anything that can change things |
 | 4 ✅ | **Resume** | Builds on recorded runs and the approval flow |
 | 5 ✅ | **More verifiers** | What the useful job needs: `json_schema`, `file_contains_all`, `file_matches`, `files_unchanged` |
-| 6 | **Project-folder mode** (`orbis diff`, `orbis apply`) | Needed so the useful job can work on a real folder safely |
+| 6 ✅ | **Project-folder mode** (`orbis diff`, `orbis apply`) | Needed so the useful job can work on a real folder safely |
 | 7 | **`orbis export` and `orbis verify-bundle`** | Packages everything above into one checkable bundle |
 | 8 | **The useful job** (example, recording, docs) and the live runs, **only with approval** | The exit test |
 
@@ -300,6 +300,33 @@ As in M1, failure feedback to the agent never reveals the expected answer.
   why (T31).
 - This is the recommended design (decision O3). The alternative, letting agents write directly into your
   folder, is simpler but riskier.
+
+> **Done 2026-12-14.** As built:
+> - Policy `project_roots: {name: absolute folder}` and `project_max_files` (default 5,000). Task
+>   `project: {root, folder}` names a root, never a path, so task files stay portable. `write_paths`
+>   (folders end in `/`) is enforced by the workspace itself; it is required with `project` and optional
+>   otherwise. A project task cannot also have inline inputs.
+> - The copy: inside a git repository, `git ls-files --cached --others --exclude-standard` (with
+>   `core.fsmonitor` off and `GIT_*` variables removed); if git can't list the files the run is refused.
+>   Otherwise a folder walk. Always skipped: version-control, tool and build folders, links, files over
+>   `max_file_bytes`, secret-looking names, and the ORBIS state folder. Over the quota or the file limit,
+>   the run is refused rather than copying part of the folder. `run.started` records what was copied and
+>   skipped (counts and examples) and the hash of every starting file.
+> - The task message lists up to 300 copied files and the write paths. There is still no "list folder"
+>   tool.
+> - `run.finished` records the hash of every changed file. `orbis diff` compares with a copy of each
+>   writable file kept at the start (`runs/<id>/original/`) and strips terminal control characters.
+> - `orbis apply` works for succeeded project runs only. It checks the trace's hash chain and that the
+>   policy still allows the folder. It refuses if the workspace differs from what `run.finished` recorded,
+>   if any change is outside `write_paths`, if a real file to change or delete differs from the copy
+>   (T31), or if a file to create already exists (for example one that was skipped). It asks first unless
+>   given `--yes`, replaces each file with a temporary file plus rename, and appends `run.applied` (or
+>   `run.apply_failed` with what was done) to the trace. A run can be applied once.
+> - `files_unchanged` without `paths` now means "every file outside `write_paths`".
+> - New task and policy fields are left out of stored documents while unset, so every existing task and
+>   policy keeps its hash (checked against the step 5 code).
+> - **Known limits:** apply is not atomic across files; a file changed in your folder between the check
+>   and the copy (a race of milliseconds) is not detected.
 
 ### Step 7: evidence bundle
 

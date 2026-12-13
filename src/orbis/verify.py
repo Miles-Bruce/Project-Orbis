@@ -15,7 +15,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from .checkpoint import file_sha256
+from .checkpoint import file_sha256, workspace_hashes
 from .contracts import (
     MAX_VERIFIER_SCHEMA_BYTES,
     FileAbsent,
@@ -29,6 +29,7 @@ from .contracts import (
     VerifierSpec,
 )
 from .errors import WorkspaceError
+from .paths import within_write_paths
 from .workspace import Workspace
 
 MAX_VERIFY_BYTES = 5_000_000
@@ -95,6 +96,17 @@ def _unchanged(spec: FilesUnchanged, ws: Workspace, start: Mapping[str, str] | N
     label = spec.type
     if start is None:
         return CheckResult(label, False, "this run has no record of its starting files")
+    if spec.paths is None:  # everything outside write_paths
+        now = workspace_hashes(ws.root)
+        problems = [
+            f"{rel} was {'created' if rel not in start else 'deleted' if rel not in now else 'changed'}"
+            for rel in sorted(set(start) | set(now))
+            if start.get(rel) != now.get(rel) and not within_write_paths(rel, ws.write_paths)
+        ]
+        if not problems:
+            return CheckResult(label, True, "no file outside write_paths changed")
+        shown = "; ".join(problems[:10]) + (f"; and {len(problems) - 10} more" if len(problems) > 10 else "")
+        return CheckResult(label, False, shown)
     before = {os.path.normcase(k): v for k, v in start.items()}
     problems = []
     for rel in spec.paths:

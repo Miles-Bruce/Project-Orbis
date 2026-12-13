@@ -28,15 +28,25 @@ from pydantic import (
 )
 
 from .errors import ContractError
-from .paths import normalize_relative_path
+from .paths import normalize_relative_path, normalize_write_path
 from .pricing import DEFAULT_PRICES
 from .schemas import compile_schema
 
 MAX_CONTRACT_FILE_BYTES = 2_000_000
 MAX_PATTERN_CHARS = 500  # file_matches: long patterns are hard to review and easier to make pathological
 MAX_VERIFIER_SCHEMA_BYTES = 100_000
+DEFAULT_PROJECT_MAX_FILES = 5_000
+
+
+def _is_none(value: Any) -> bool:
+    # Fields added after a document format was first used are left out of the stored (and hashed) form
+    # while unset, so documents that don't use them keep the hash they always had.
+    return value is None
+
 
 RelPath = Annotated[str, AfterValidator(normalize_relative_path)]
+# A folder ('docs/', with the slash) or a single file ('CHANGELOG.md') the agent may write.
+WritePath = Annotated[str, AfterValidator(normalize_write_path)]
 Slug = Annotated[str, Field(pattern=r"^[a-z0-9][a-z0-9-]{0,63}$")]
 MCP_PREFIX = "mcp__"
 
@@ -210,17 +220,20 @@ class JsonMatchesSchema(_Strict):
 
 class FilesUnchanged(_Strict):
     type: Literal["files_unchanged"]
-    paths: list[RelPath] = Field(
+    paths: list[RelPath] | None = Field(
+        None,
+        exclude_if=_is_none,
         min_length=1,
         max_length=1000,
         description="These files must be byte-identical to how they were when the run started. A file "
-        "that did not exist then must still not exist.",
+        "that did not exist then must still not exist. Leave out to mean every file outside the task's "
+        "write_paths.",
     )
 
     @field_validator("paths")
     @classmethod
-    def _unique(cls, value: list[str]) -> list[str]:
-        if len({p.casefold() for p in value}) != len(value):
+    def _unique(cls, value: list[str] | None) -> list[str] | None:
+        if value is not None and len({p.casefold() for p in value}) != len(value):
             raise ValueError("each path may be listed only once")
         return value
 
@@ -248,6 +261,14 @@ class InputFile(_Strict):
     content: str = Field(max_length=1_000_000)
 
 
+class ProjectSource(_Strict):
+    """Start from a copy of a real folder. The folder itself is named in the operator policy
+    (``project_roots``), so a task file never contains a path on your computer and cannot pick one."""
+
+    root: Slug = Field(description="The name of a project_roots entry in the operator policy.")
+    folder: RelPath | None = Field(None, description="A sub-folder of that root; leave out for the root.")
+
+
 class TaskContract(_Strict):
     orbis_task: Literal["1"]
     task_id: Slug | None = None
@@ -261,6 +282,19 @@ class TaskContract(_Strict):
         description="Human-readable criteria shown to the agent. Verifiers are not shown.",
     )
     inputs: list[InputFile] = Field(default_factory=list)
+    project: ProjectSource | None = Field(
+        None,
+        exclude_if=_is_none,
+        description="Start from a copy of a real folder instead of inline input files.",
+    )
+    write_paths: list[WritePath] | None = Field(
+        None,
+        exclude_if=_is_none,
+        min_length=1,
+        max_length=100,
+        description="If set, the agent may write only these folders ('docs/') and files ('CHANGELOG.md'). "
+        "Required with project.",
+    )
     allowed_tools: list[ToolName] = Field(default_factory=list)
     autonomy: Autonomy = "supervised"
     limits: Limits = Limits()
@@ -278,6 +312,21 @@ class TaskContract(_Strict):
         paths = [i.path for i in self.inputs]
         if len(paths) != len(set(paths)):
             raise ValueError("inputs contain the same path more than once")
+        return self
+
+    @model_validator(mode="after")
+    def _project_rules(self) -> TaskContract:
+        if self.project is not None:
+            if self.inputs:
+                raise ValueError("a task starts either from a project folder or from inputs, not both")
+            if self.write_paths is None:
+                raise ValueError("a project task must list write_paths: the only places the agent may write")
+        if self.write_paths is None and any(
+            isinstance(v, FilesUnchanged) and v.paths is None for v in self.verification
+        ):
+            raise ValueError(
+                "files_unchanged without paths means 'everything outside write_paths'; set write_paths"
+            )
         return self
 
 
@@ -445,6 +494,18 @@ class HarnessPolicy(_Strict):
         default_factory=dict,
         description="Local MCP servers whose approved tools agents may be granted, as mcp__<server>__<tool>.",
     )
+    project_roots: dict[Slug, str] = Field(
+        default_factory=dict,
+        exclude_if=lambda v: not v,
+        description="Real folders that tasks may start from, by name. A task names one with project.root "
+        "and always works on a copy.",
+    )
+    project_max_files: int = Field(
+        DEFAULT_PROJECT_MAX_FILES,
+        ge=1,
+        exclude_if=lambda v: v == DEFAULT_PROJECT_MAX_FILES,
+        description="Most files a project copy may have.",
+    )
     secret_env_vars: list[str] = Field(
         default_factory=lambda: [
             "ANTHROPIC_API_KEY",
@@ -466,6 +527,14 @@ class HarnessPolicy(_Strict):
             merged: dict[str, Any] = dict(_default_prices())
             merged.update(value)
             return merged
+        return value
+
+    @field_validator("project_roots")
+    @classmethod
+    def _absolute_roots(cls, value: dict[str, str]) -> dict[str, str]:
+        for name, folder in value.items():
+            if not folder.strip() or not Path(folder).is_absolute():
+                raise ValueError(f"project root {name!r} must be an absolute folder path")
         return value
 
     @field_validator("endpoints")
