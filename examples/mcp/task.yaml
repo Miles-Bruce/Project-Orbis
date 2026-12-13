@@ -1,0 +1,19 @@
+# Uses a read-only MCP tool (git_log) granted by name, then writes one file.
+orbis_task: "1"
+task_id: recent-commits
+objective: List the five most recent commits of this repository in commits.txt.
+deliverables:
+  - commits.txt
+requirements:
+  - One commit per line, newest first, exactly as git_log prints it (short hash, date, subject).
+  - End the file with a newline.
+allowed_tools: [mcp__git__git_log, write_file]
+autonomy: supervised
+limits:
+  max_steps: 5
+  max_tool_calls: 4
+  max_cost_usd: 0.15
+  timeout_seconds: 120
+verification:
+  - type: file_exists
+    path: commits.txt

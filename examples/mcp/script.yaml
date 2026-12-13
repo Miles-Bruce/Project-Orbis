@@ -1,0 +1,16 @@
+# Pre-written model turns for a free, offline demo. The git_log call is real (the MCP server runs and reads
+# this repository's history); only the "model" is scripted, so the file it writes is a fixed placeholder.
+# The trace records the call and the size of its result. Add --record to also keep the result itself.
+orbis_script: "1"
+turns:
+  - text: I'll read the five most recent commits.
+    tool_calls:
+      - name: mcp__git__git_log
+        arguments: {revision_range: HEAD, max_count: 5}
+  - text: Writing the list.
+    tool_calls:
+      - name: write_file
+        arguments:
+          path: commits.txt
+          content: "(scripted demo: a real model would copy the git_log output here)\n"
+  - text: commits.txt lists the five most recent commits.

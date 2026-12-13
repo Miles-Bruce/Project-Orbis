@@ -28,8 +28,17 @@ from .contracts import (
     hash_document,
     load_policy,
 )
-from .errors import ContractError, ModelError, OrbisError, PolicyViolation, ToolInputError, WorkspaceError
+from .errors import (
+    ContractError,
+    McpError,
+    ModelError,
+    OrbisError,
+    PolicyViolation,
+    ToolInputError,
+    WorkspaceError,
+)
 from .governance import RunPlan, authorize, resolve_plan
+from .mcp import McpSessions, McpTool, with_mcp_tools
 from .models import (
     ModelAdapter,
     ModelRequest,
@@ -143,7 +152,8 @@ class Harness:
     ) -> None:
         self.state_dir = Path(state_dir) if state_dir is not None else default_state_dir()
         self.policy = policy or HarnessPolicy()
-        self.registry = registry or default_registry()
+        # Operator-approved MCP tools join the registry; their servers start only when a run uses them.
+        self.registry = with_mcp_tools(registry or default_registry(), self.policy)
         self.store = Store(self.state_dir, Redactor.from_env(self.policy.secret_names()))
 
     @classmethod
@@ -260,6 +270,7 @@ class _Run:
         self.pending_stop: _Stop | None = None
         self.deadline = 0.0
         self.reported_divergences = 0
+        self.mcp: McpSessions | None = None
 
     # --------------------------------------------------------------------------------- plumbing
 
@@ -375,9 +386,11 @@ class _Run:
                 max_file_bytes=self.policy.max_file_bytes,
             )
             input_sizes = {f.path: workspace.write_text(f.path, f.content) for f in self.task.inputs}
-        except (PolicyViolation, WorkspaceError) as exc:
-            self.emit("run.rejected", "governance", {"reason": str(exc)})
-            return self.finish("rejected", str(exc))
+            self.connect_mcp(plan)
+        except (PolicyViolation, WorkspaceError, McpError) as exc:
+            reason = str(exc) if not isinstance(exc, McpError) else f"run rejected: {exc}"
+            self.emit("run.rejected", "governance", {"reason": reason})
+            return self.finish("rejected", reason)
 
         self.store.update_run(
             self.run_id,
@@ -411,6 +424,19 @@ class _Run:
         except Exception as exc:
             self.finish("failed", f"internal error: {type(exc).__name__}: {exc}")
             raise
+        finally:
+            if self.mcp is not None:
+                self.mcp.close()
+
+    def connect_mcp(self, plan: RunPlan) -> None:
+        """Start the MCP servers whose tools this run was granted, and check each tool is exactly the one
+        the operator approved. Any problem rejects the run before the model is called."""
+        tools = [t for t in (self.h.registry.get(n) for n in plan.tools) if isinstance(t, McpTool)]
+        if not tools:
+            return
+        self.mcp = McpSessions(self.policy)
+        for report in self.mcp.connect(tools):
+            self.emit("mcp.connected", "harness", report)
 
     def check_before_step(self, plan: RunPlan) -> None:
         if self.store.is_cancel_requested(self.run_id):
@@ -430,12 +456,12 @@ class _Run:
         assert self.adapter is not None
         limits = plan.limits
         self.deadline = time.monotonic() + limits.timeout_seconds
-        ctx = ToolContext(workspace=workspace, policy=self.policy)
+        ctx = ToolContext(workspace=workspace, policy=self.policy, mcp=self.mcp)
         specs = tuple(
             ToolSpec(t.name, t.description, t.input_schema())
             for t in (self.h.registry.get(n) for n in plan.tools)
         )
-        system = build_system_prompt(self.genome)
+        system = build_system_prompt(self.genome, external_tools=self.mcp is not None)
         messages: list[Message] = [UserMessage(build_task_message(self.task, plan.tools, input_sizes))]
         prices = self.policy.price_table()
         # Upper estimate, in tokens, of the next request's input.
@@ -675,10 +701,17 @@ class _Run:
             self.emit("tool.failed", "tool", {"call_id": call.id, "name": call.name, "error": error})
             return ToolResult(call.id, f"Error: {error}", is_error=True)
 
-        self.emit(
-            "tool.completed",
-            "tool",
-            {"call_id": call.id, "name": call.name, "summary": outcome.summary, "data": outcome.data},
-        )
+        if outcome.is_error:
+            self.emit(
+                "tool.failed",
+                "tool",
+                {"call_id": call.id, "name": call.name, "error": outcome.summary, "data": outcome.data},
+            )
+        else:
+            self.emit(
+                "tool.completed",
+                "tool",
+                {"call_id": call.id, "name": call.name, "summary": outcome.summary, "data": outcome.data},
+            )
         output = outcome.output[: self.policy.max_tool_output_chars]
-        return ToolResult(call.id, wrap_tool_output(call.name, output))
+        return ToolResult(call.id, wrap_tool_output(call.name, output), is_error=outcome.is_error)

@@ -27,6 +27,10 @@ class ModelError(OrbisError):
     """A model adapter could not produce a response."""
 
 
+class McpError(OrbisError):
+    """An MCP server could not be started, misbehaved, or did not answer in time."""
+
+
 class StoreError(OrbisError):
     """The run store could not complete an operation."""
 

@@ -18,10 +18,12 @@ from .contracts import (
     json_schema,
     load_document,
     load_genome,
+    load_policy,
     load_task,
 )
 from .errors import ContractError, OrbisError, RunNotFound
 from .harness import Harness, RunResult, default_state_dir
+from .mcp import inspect_server, tool_pin
 from .models import ModelAdapter, ReplayAdapter, ScriptedAdapter
 from .store import Event, RunRecord, Store
 from .trace import render, safe, summarize, to_jsonl
@@ -197,6 +199,64 @@ def cmd_schema(args: argparse.Namespace) -> int:
     return 0
 
 
+def _load_policy(args: argparse.Namespace) -> HarnessPolicy:
+    path = args.policy or Path(args.state_dir or default_state_dir()) / "policy.yaml"
+    return load_policy(path) if args.policy or path.exists() else HarnessPolicy()
+
+
+def cmd_mcp_tools(args: argparse.Namespace) -> int:
+    """Start one MCP server from the policy and show its tools, their pins and their approval state."""
+    policy = _load_policy(args)
+    spec = policy.mcp_servers.get(args.server)
+    if spec is None:
+        names = ", ".join(sorted(policy.mcp_servers)) or "none"
+        raise ContractError(f"the policy has no MCP server named {args.server!r} (servers: {names})")
+    _print(f"starting MCP server {args.server!r}: {safe(' '.join(spec.command), 200)}")
+    conn, tools = inspect_server(args.server, spec)
+    try:
+        info = conn.server_info if isinstance(conn.server_info, dict) else {}
+        _print(
+            f"protocol {conn.protocol}; the server calls itself "
+            f"{safe(info.get('name', '?'), 40)} {safe(info.get('version', ''), 20)} (unverified)"
+        )
+        problems = 0
+        offered = set()
+        for tool in tools:
+            name = str(tool["name"])
+            offered.add(name)
+            pin = tool_pin(tool)
+            approval = spec.tools.get(name)
+            if approval is None:
+                state = "not approved"
+            elif approval.pin == pin:
+                state = f"APPROVED (risk: {approval.risk})"
+            else:
+                problems += 1
+                state = f"CHANGED since approval: refused until re-approved (approved {approval.pin})"
+            _print()
+            _print(f"{safe(name, 64)}   {state}")
+            _print(f"  pin: {pin}")
+            _print(f"  description (from the server, untrusted): {safe(tool.get('description') or '', 300)}")
+            annotations = tool.get("annotations")
+            if isinstance(annotations, dict) and annotations:
+                _print(f"  the server claims: {safe(annotations, 200)} (ignored by ORBIS)")
+        for name in sorted(set(spec.tools) - offered):
+            problems += 1
+            _print()
+            _print(f"{name}   MISSING: approved in the policy, but the server no longer offers it")
+        _print()
+        example = next((t for t in tools if str(t["name"]) not in spec.tools), None)
+        if example is None:
+            _print("Every tool this server offers is approved in the policy.")
+        else:
+            _print(f"To approve a tool, add it under mcp_servers.{args.server}.tools in your policy, e.g.:")
+            _print(f'    {example["name"]}: {{pin: "{tool_pin(example)}", risk: sensitive}}')
+            _print("Use 'risk: low' only for a tool you have checked cannot change anything (it only reads).")
+        return 1 if problems else 0
+    finally:
+        conn.close()
+
+
 def cmd_version(_args: argparse.Namespace) -> int:
     _print(f"orbis {__version__}")
     return 0
@@ -261,6 +321,13 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("schema", help="print the JSON Schema for a file type")
     p.add_argument("kind", choices=["task", "genome", "policy"])
     p.set_defaults(func=cmd_schema)
+
+    p = sub.add_parser("mcp", help="inspect MCP servers declared in the harness policy")
+    mcp_sub = p.add_subparsers(dest="mcp_command", required=True)
+    q = mcp_sub.add_parser("tools", help="start a server and list its tools, pins and approval state")
+    q.add_argument("server", help="server name from the policy's mcp_servers")
+    q.add_argument("--policy", type=Path, help="harness policy (default: <state-dir>/policy.yaml if present)")
+    q.set_defaults(func=cmd_mcp_tools)
 
     p = sub.add_parser("version", help="print the ORBIS version")
     p.set_defaults(func=cmd_version)

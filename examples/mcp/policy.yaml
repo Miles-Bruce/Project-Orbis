@@ -1,0 +1,18 @@
+# Harness policy for the MCP example: one local, read-only MCP server (git_log_server.py, in this folder).
+# Run ORBIS from the repository's top folder, so the relative paths below resolve.
+#
+#   orbis mcp tools git --policy examples/mcp/policy.yaml        # see the server's tools and their pins
+#   orbis run examples/mcp/task.yaml --agent examples/mcp/agent.yaml --policy examples/mcp/policy.yaml \
+#     --script examples/mcp/script.yaml                          # free, offline demo
+#
+# MCP servers can only be declared here, in the operator's policy, never in a task or agent file.
+orbis_policy: "1"
+mcp_servers:
+  git:
+    command: ["{python}", "examples/mcp/git_log_server.py", "--repo", "."]   # {python}: the Python running ORBIS
+    tools:
+      git_log:
+        # The fingerprint of the tool's name, description and input schema, approved by the operator.
+        # If the server ever changes them, ORBIS refuses the tool until this is updated.
+        pin: "sha256:1f871def87c5cf27b626dc2de1f3d8c9128b87ee42b9de8e5996f6aa38389cb1"
+        risk: low   # set by the operator after checking the tool only reads; the server cannot set this

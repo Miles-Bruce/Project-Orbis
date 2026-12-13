@@ -1,6 +1,6 @@
 # Milestone 2: provider independence, real tools, and evidence
 
-> Status: **approved 2026-12-12** ([decisions.md](decisions.md), D-010); building has started at step 0.
+> Status: **approved 2026-12-12** ([decisions.md](decisions.md), D-010); steps 0 to 3a are built.
 > Shape adopted from [positioning.md](positioning.md) §7 (D-009). A step counts as done only when its code
 > and tests exist; progress is tracked in the build-order table.
 
@@ -45,7 +45,8 @@ commits, and each step leaves the project working.
 | 0 ✅ | **Groundwork:** store the exact task, agent and policy documents with each run, not just their hashes; enforce the cost cap *before* each model call | Export needs the documents. The cost fix closes the overshoot documented in the README |
 | 1 ✅ | **OpenAI-compatible adapter** | Proves provider independence first, and gives a free local option for everything after |
 | 2 ✅ | **Record and replay** | Makes every later step testable for free, including MCP and resume scenarios |
-| 3 | **MCP client and approvals** | The first real outside tools, with a human in the loop for anything sensitive |
+| 3a ✅ | **MCP client, read-only tools** | The first real outside tools, starting with the safest kind (D-011) |
+| 3b | **Approvals** for sensitive tools | A human in the loop for anything that can change things |
 | 4 | **Resume** | Builds on recorded runs and the approval flow |
 | 5 | **More verifiers** | What the useful job needs: `json_schema`, `file_contains_all`, `file_matches`, `files_unchanged` |
 | 6 | **Project-folder mode** (`orbis diff`, `orbis apply`) | Needed so the useful job can work on a real folder safely |
@@ -131,14 +132,46 @@ commits, and each step leaves the project working.
 
 ### Step 3: MCP client and approvals
 
+> **Step 3a done 2026-12-13** (read-only tools first, D-011). As built:
+> [src/orbis/mcp.py](../src/orbis/mcp.py), `orbis mcp tools <server>`, and the example
+> [examples/mcp/](../examples/mcp/) (a small read-only `git_log` server, written for ORBIS, standard library
+> only). Nothing was installed or downloaded.
+>
+> - **No SDK:** the client uses the standard library, like the step 1 adapter. The official MCP Python SDK
+>   would be a new dependency, which needs the owner's approval, and stdio is simple enough without it.
+> - **Protocol:** MCP 2026-07-28 removed the `initialize` handshake; every request now carries its version.
+>   ORBIS probes with `server/discover` and falls back to the 2025 handshake for older servers (versions
+>   2024-11-05 to 2025-11-25). The policy can force one with `protocol:`.
+> - **Names:** tools appear as `mcp__<server>__<tool>`, not `mcp.<server>.<tool>` as planned, because
+>   Claude's and OpenAI's tool-name rules don't allow dots.
+> - **Approval:** a tool exists for agents only if the policy lists it with its pin (a hash of name,
+>   description and input schema). `orbis mcp tools <server>` shows each tool's pin and state: approved,
+>   not approved, changed, or missing. A changed or missing tool rejects the run before the model is
+>   called. Servers start only when a run is actually granted one of their tools, and stop when it ends.
+> - **Risk:** `sensitive` unless the policy says `risk: low`; the server's annotations are ignored. Until
+>   step 3b, sensitive tools are refused, so only operator-approved read-only tools can run.
+> - **Untrusted data:** the description shown to the model is labelled as coming from the server and
+>   capped at 2,000 characters. Output is capped and labelled like file contents. A server's error text is
+>   labelled too, and its log (stderr) goes only to the trace. Images and audio are replaced by a short
+>   note. A server that writes anything but MCP messages to stdout is stopped.
+> - **Arguments** get basic checks against the tool's schema (required fields, unknown fields, top-level
+>   types); the server must still validate its own input. Full JSON Schema checking needs the
+>   `jsonschema` package, planned for step 5 (owner's approval needed to add it).
+> - **Known limits:** if a server crashes mid-run, its tools report "not available" for the rest of the
+>   run (no automatic restart). On Windows, stopping a server stops that program but not any helper
+>   programs it started itself. Replaying a recording runs MCP tools again for real, as it does file
+>   tools. Only local servers over stdio; no remote servers or sign-in.
+> - **Tests:** a fake server in `tests/` covers both protocol versions, pinning, risk, failures, timeouts,
+>   size caps, hostile output, the minimal environment, and that servers are stopped after a run.
+
 **MCP client** (spec 2026-07-28; support in the official Python SDK is checked when building):
 
 - MCP servers are declared **only in the operator policy**: command, arguments, and the environment
   variables passed to them. Secrets are not passed unless listed by name.
 - **Transport:** local servers over stdio only in M2. Remote HTTP servers, with their sign-in flows, come
   later.
-- Tools appear as `mcp.<server>.<tool>` and must be granted by name, exactly like built-in tools
-  (genome ∩ task ∩ policy).
+- Tools appear as `mcp__<server>__<tool>` (built as this; see above) and must be granted by name, exactly
+  like built-in tools (genome ∩ task ∩ policy).
 - **Risk defaults to `sensitive`.** Hints the server gives about itself, such as "read-only", are untrusted
   and never lower the risk. Only the operator policy can mark an MCP tool `low` risk.
 - **Pinning:** the hash of each tool's name, description and input schema is recorded when the operator
@@ -343,5 +376,7 @@ downloading Ollama. O5: deferred to M3. The original questions and recommendatio
 - The OpenAI-compatible adapter targets the chat completions format, preferably with no vendor SDK.
 - Model endpoints, MCP servers and project roots are set only in the operator policy.
 - MCP: stdio only, risk defaults to `sensitive`, and tool definitions are pinned.
+- MCP client built on the standard library (no SDK dependency); tool names use `mcp__` and `__`, since
+  model APIs reject dots.
 - Replay matches requests by hash and fails loudly on divergence.
 - Resume never resets budgets and never silently repeats a tool call.

@@ -5,7 +5,9 @@ Rules:
 - Effective limits = the smallest value set by the task or genome, else the policy default.
 - Any task or genome limit above the policy ceiling rejects the run (it is never silently clamped).
 - A cost budget always applies; if the model's price is unknown the run is rejected (fail closed).
-- Sensitive tools need human approval, which arrives in M2; until then they are refused.
+- Sensitive tools need human approval, which arrives in M2 step 3b; until then they are refused.
+- MCP tools exist only if the operator approved them in the policy, and are sensitive unless the operator
+  marked them low risk. A server's own claims about its tools never lower the risk.
 """
 
 from __future__ import annotations
@@ -45,6 +47,8 @@ def resolve_plan(
     unknown = sorted(t for t in requested if t not in registry)
     if unknown:
         errors.append(f"unknown tool(s) {unknown}; registered tools are {registry.names()}")
+        if any(t.startswith("mcp__") for t in unknown):
+            errors.append("MCP tools must be approved in the harness policy (mcp_servers.<server>.tools)")
 
     permitted = set(registry.names())
     if policy.allowed_tools is not None:
@@ -55,7 +59,14 @@ def resolve_plan(
             notes.append(f"tool {name!r} allowed by the task but not granted (genome or policy)")
     for name in effective:
         if registry.get(name).risk == "sensitive":
-            errors.append(f"tool {name!r} is sensitive and needs human approval, which is not available yet")
+            hint = (
+                " (an operator can mark a read-only MCP tool 'risk: low' in the policy)"
+                if name.startswith("mcp__")
+                else ""
+            )
+            errors.append(
+                f"tool {name!r} is sensitive and needs human approval, which is not available yet{hint}"
+            )
 
     values: dict[str, float | int] = {}
     for fname in LIMIT_FIELDS:

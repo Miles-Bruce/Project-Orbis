@@ -29,6 +29,7 @@ class ToolTimeout(OrbisError):
 class ToolContext:
     workspace: Workspace
     policy: HarnessPolicy
+    mcp: Any = None  # the run's McpSessions when MCP tools are granted (see orbis.mcp)
 
 
 @dataclass(frozen=True)
@@ -36,14 +37,16 @@ class ToolOutcome:
     output: str  # returned to the model (as untrusted data)
     summary: str  # one line for the trace
     data: dict[str, Any] = field(default_factory=dict)
+    is_error: bool = False  # the tool ran but reports a failure (still returned as untrusted data)
 
 
 class Tool(ABC):
-    name: ClassVar[str]
-    description: ClassVar[str]
+    # Built-in tools set these on the class; MCP tools (orbis.mcp) set them per instance.
+    name: str
+    description: str
     Input: ClassVar[type[BaseModel]]
-    risk: ClassVar[Literal["low", "sensitive"]] = "low"
-    timeout_seconds: ClassVar[float] = 10.0
+    risk: Literal["low", "sensitive"] = "low"
+    timeout_seconds: float = 10.0
 
     @abstractmethod
     def run(self, args: Any, ctx: ToolContext) -> ToolOutcome: ...
@@ -56,7 +59,7 @@ class Tool(ABC):
                 prop.pop("title", None)
         return schema
 
-    def validate(self, arguments: Any) -> BaseModel:
+    def validate(self, arguments: Any) -> Any:
         if not isinstance(arguments, dict):
             raise ToolInputError(f"{self.name}: arguments must be an object")
         try:

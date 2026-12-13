@@ -34,7 +34,42 @@ MAX_CONTRACT_FILE_BYTES = 2_000_000
 
 RelPath = Annotated[str, AfterValidator(normalize_relative_path)]
 Slug = Annotated[str, Field(pattern=r"^[a-z0-9][a-z0-9-]{0,63}$")]
-ToolName = Annotated[str, Field(pattern=r"^[a-z][a-z0-9_]{0,63}$")]
+MCP_PREFIX = "mcp__"
+
+
+def _check_tool_name(name: str) -> str:
+    if name.startswith(MCP_PREFIX) and split_mcp_tool_name(name) is None:
+        raise ValueError("MCP tool names have the form mcp__<server>__<tool>")
+    return name
+
+
+# Built-in tools are lower-case words; MCP tools are mcp__<server>__<tool> (model APIs forbid dots in names).
+ToolName = Annotated[
+    str,
+    Field(
+        pattern=r"^(?:[a-z][a-z0-9_]{0,63}|mcp__[a-z0-9][a-z0-9-]{0,63}__[A-Za-z0-9_-]{1,64})$",
+        max_length=64,
+    ),
+    AfterValidator(_check_tool_name),
+]
+McpToolKey = Annotated[str, Field(pattern=r"^[A-Za-z0-9_-]{1,64}$")]
+EnvName = Annotated[str, Field(pattern=r"^[A-Za-z_][A-Za-z0-9_]{0,63}$")]
+
+
+def mcp_tool_name(server: str, tool: str) -> str:
+    return f"{MCP_PREFIX}{server}__{tool}"
+
+
+def split_mcp_tool_name(name: str) -> tuple[str, str] | None:
+    """(server, tool) for an ORBIS MCP tool name, else None. Server names cannot contain '_'."""
+    if not name.startswith(MCP_PREFIX):
+        return None
+    server, sep, tool = name[len(MCP_PREFIX) :].partition("__")
+    if not (sep and server and tool) or "_" in server or not server[0].isalnum():
+        return None
+    return server, tool
+
+
 Autonomy = Literal["supervised", "bounded"]
 
 
@@ -255,6 +290,48 @@ class Endpoint(_Strict):
         return self
 
 
+class McpToolApproval(_Strict):
+    """The operator's approval of one MCP tool. Only approved tools exist for agents."""
+
+    pin: str = Field(
+        pattern=r"^sha256:[0-9a-f]{64}$",
+        description="Fingerprint of the tool's name, description and input schema, as shown by "
+        "'orbis mcp tools <server>'. If the server changes the tool, it is refused until re-approved.",
+    )
+    risk: Literal["low", "sensitive"] = Field(
+        "sensitive",
+        description="Only the operator can mark a tool 'low' risk (for example, read-only tools). What the "
+        "server says about its own tools is never trusted.",
+    )
+    timeout_seconds: float = Field(30.0, gt=0, le=600)
+
+
+class McpServer(_Strict):
+    """A local MCP server, started by ORBIS over stdio. It runs with your user account's permissions:
+    ORBIS controls which of its tools are called, not what the program does internally."""
+
+    transport: Literal["stdio"] = "stdio"
+    command: list[str] = Field(
+        min_length=1,
+        description="Program and arguments. '{python}' as the program means the Python running ORBIS.",
+    )
+    cwd: str | None = Field(None, description="Working folder for the server (default: where ORBIS runs).")
+    env: dict[EnvName, str] = Field(
+        default_factory=dict, description="Extra environment variables (plain values, not secrets)."
+    )
+    pass_env: list[EnvName] = Field(
+        default_factory=list,
+        description="Names of variables copied from your environment (for example a token). Their "
+        "values are redacted from every trace. Nothing else from your environment is passed, apart from "
+        "basic system variables such as PATH.",
+    )
+    protocol: Literal["auto", "2026-07-28", "2025-11-25"] = "auto"
+    startup_timeout_seconds: float = Field(20.0, gt=0, le=300)
+    tools: dict[McpToolKey, McpToolApproval] = Field(
+        default_factory=dict, description="Approved tools, keyed by the server's own tool name."
+    )
+
+
 def _default_prices() -> dict[str, Price]:
     return {k: Price(input_per_mtok=i, output_per_mtok=o) for k, (i, o) in DEFAULT_PRICES.items()}
 
@@ -279,6 +356,10 @@ class HarnessPolicy(_Strict):
     endpoints: dict[Slug, Endpoint] = Field(
         default_factory=dict,
         description="Extra model providers by name; an agent genome selects one with model.provider.",
+    )
+    mcp_servers: dict[Slug, McpServer] = Field(
+        default_factory=dict,
+        description="Local MCP servers whose approved tools agents may be granted, as mcp__<server>__<tool>.",
     )
     secret_env_vars: list[str] = Field(
         default_factory=lambda: [
@@ -311,6 +392,18 @@ class HarnessPolicy(_Strict):
             raise ValueError(f"endpoint names {clash} are reserved for built-in providers")
         return value
 
+    @field_validator("mcp_servers")
+    @classmethod
+    def _mcp_names_fit(cls, value: dict[str, McpServer]) -> dict[str, McpServer]:
+        for server, spec in value.items():
+            for tool in spec.tools:
+                full = mcp_tool_name(server, tool)
+                if len(full) > 64:
+                    raise ValueError(
+                        f"tool name {full!r} is longer than 64 characters; use a shorter server name"
+                    )
+        return value
+
     @model_validator(mode="after")
     def _defaults_within_ceilings(self) -> HarnessPolicy:
         for name in LIMIT_FIELDS:
@@ -322,12 +415,14 @@ class HarnessPolicy(_Strict):
         return {k: (p.input_per_mtok, p.output_per_mtok) for k, p in self.prices.items()}
 
     def secret_names(self) -> list[str]:
-        """Every environment variable whose value must be redacted: the configured list plus each
-        endpoint's API key variable."""
+        """Every environment variable whose value must be redacted: the configured list, each endpoint's
+        API key variable, and every variable passed to an MCP server."""
         names = list(self.secret_env_vars)
-        for endpoint in self.endpoints.values():
-            if endpoint.api_key_env and endpoint.api_key_env not in names:
-                names.append(endpoint.api_key_env)
+        extra = [e.api_key_env for e in self.endpoints.values() if e.api_key_env]
+        extra += [n for s in self.mcp_servers.values() for n in s.pass_env]
+        for name in extra:
+            if name not in names:
+                names.append(name)
         return names
 
 

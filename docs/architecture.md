@@ -323,6 +323,7 @@ project-orbis/
 │   ├── redaction.py         # secret redaction before storage
 │   ├── pricing.py           # price table, cost estimates
 │   ├── procs.py             # crash detection (process liveness)
+│   ├── mcp.py               # MCP client: approved, pinned tools from local servers (M2)
 │   ├── errors.py
 │   ├── cli.py               # the `orbis` command
 │   └── models/
@@ -331,7 +332,7 @@ project-orbis/
 │       ├── anthropic_adapter.py  # Claude via the official SDK (D-005)
 │       ├── openai_compat.py # OpenAI-compatible servers (Ollama, vLLM, ...), standard library only
 │       └── recording.py     # record a run's model traffic; replay it for free (M2)
-├── examples/hello-file/, examples/injection-guard/
+├── examples/hello-file/, examples/injection-guard/, examples/local/, examples/mcp/
 ├── tests/
 ├── docs/
 ├── pyproject.toml, README.md, CONTRIBUTING.md, LICENSE, NOTICE

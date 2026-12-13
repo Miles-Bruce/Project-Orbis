@@ -49,6 +49,13 @@ def summarize(event: Event) -> str:
         )
     if t == "run.rejected":
         return safe(p.get("reason"), 300)
+    if t == "mcp.connected":
+        info = p.get("server_info") if isinstance(p.get("server_info"), dict) else {}
+        label = f"{safe(info.get('name'), 40)} {safe(info.get('version'), 20)}" if info else "unnamed"
+        return (
+            f"server {safe(p.get('server'), 40)} ({label}, protocol {safe(p.get('protocol'), 12)}): "
+            f"approved tools checked {safe(p.get('tools'), 160)}"
+        )
     if t == "model.request":
         return f"step {p.get('step')}"
     if t == "replay.diverged":

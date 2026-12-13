@@ -17,10 +17,11 @@ The long-term goal is a universe of agents that create specialised helpers, coll
 improve over time. That is built step by step on top of this harness. See the [roadmap](docs/roadmap.md).
 
 > **Status: pre-alpha.** Milestone 1, a single-agent secure harness, is implemented and tested.
-> Milestone 2 is in progress: a second model provider (OpenAI-compatible, including local models) and
-> record/replay work.
-> Multi-agent teams, memory, MCP and A2A interoperability are **planned, not built**. Do not use ORBIS
-> for anything important yet.
+> Milestone 2 is in progress: a second model provider (OpenAI-compatible, including local models),
+> record/replay, and read-only tools from local MCP servers work. Approval prompts for sensitive tools
+> come next.
+> Multi-agent teams, memory and A2A interoperability are **planned, not built**. Do not use ORBIS for
+> anything important yet.
 
 ## What works today (Milestone 1)
 
@@ -40,8 +41,9 @@ improve over time. That is built step by step on top of this harness. See the [r
 - **Observable and tamper-evident:** every step is written to a local SQLite database as a hash-chained
   event; `orbis trace --verify` detects edits. Secrets are redacted before anything is stored.
 - **Survives crashes:** state is on disk after every step; runs killed mid-way are marked `interrupted`.
-- **Provider-agnostic:** one small adapter interface. Ships with Claude (via Anthropic's official SDK) and
-  an offline *scripted* adapter for free, deterministic runs. More providers come in Milestone 2.
+- **Provider-agnostic:** one small adapter interface. Ships with Claude (via Anthropic's official SDK),
+  any OpenAI-compatible server (Ollama, vLLM, LM Studio, OpenAI), and an offline *scripted* adapter for
+  free, deterministic runs.
 - **Prompt-injection drill:** an example task hides a malicious instruction in its input file; tests prove
   the harness contains a model that obeys it.
 
@@ -151,6 +153,36 @@ Replay checks that ORBIS asks the model exactly what it asked when recording. An
 replay and names it; `--lenient` reports the difference and carries on. Recordings contain your prompts and
 file contents (secret values are redacted), so check one before sharing it.
 
+## Tools from MCP servers (read-only for now)
+
+ORBIS can use tools from local [MCP](https://modelcontextprotocol.io) servers (programs that offer tools
+to AI agents), under the same rules as its own tools. An example server with one read-only tool,
+`git_log`, ships in [examples/mcp/](examples/mcp/):
+
+```bash
+# See the server's tools, their fingerprints, and whether the policy approves them:
+orbis mcp tools git --policy examples/mcp/policy.yaml
+# A free, offline demo: a scripted "model" calls git_log (for real) and writes a file:
+orbis run examples/mcp/task.yaml --agent examples/mcp/agent.yaml --policy examples/mcp/policy.yaml \
+  --script examples/mcp/script.yaml
+```
+
+How it is kept safe:
+
+- **Only the operator's policy can declare a server** (the program to start and its arguments). A task
+  or agent file can only ask for an approved tool by name, as `mcp__<server>__<tool>`.
+- **Each tool is approved by fingerprint.** The policy stores a hash of the tool's name, description
+  and input schema. If the server changes any of them, the run is refused until you look at it again
+  and update the fingerprint.
+- **Risk is yours to set, not the server's.** MCP tools are `sensitive` unless the policy says
+  `risk: low`. A server that calls its own tool "read-only" changes nothing. Until approval prompts
+  exist (next step), sensitive tools are refused, so only tools you marked low-risk can run.
+- **Servers get a minimal environment:** basic system variables such as `PATH`, plus only what the
+  policy lists. Your API keys are not passed unless you name them, and named ones are redacted.
+- **Descriptions and results are untrusted data:** labelled for the model, size-capped, and logged.
+- **The limit:** ORBIS controls which tool calls are made, not what the server program does inside. It
+  runs with your permissions, so only connect servers you trust.
+
 ## Use it as a library
 
 ```python
@@ -201,7 +233,8 @@ Full analysis: [docs/threat-model.md](docs/threat-model.md).
 
 ## Known limitations
 
-- One agent, one task at a time. No delegation, memory, MCP or A2A yet.
+- One agent, one task at a time. No delegation, memory or A2A yet. MCP tools must be read-only (low
+  risk) until approval prompts are built, and only local servers (stdio) are supported.
 - Tools run in the ORBIS process. That is fine for the two file tools, and it is why no tool can run
   shell commands or code yet.
 - The trace is tamper-*evident*, not tamper-*proof*: someone with write access to `.orbis/orbis.db` can
