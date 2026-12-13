@@ -152,13 +152,24 @@ def test_json_schema_failures_name_places_and_rules_but_never_expected_values(tm
     [
         ('{"a": 1,\n  oops}', "the file is not valid JSON (line 2, column 3)"),
         ('{"a": NaN}', "the file is not valid JSON (NaN is not allowed in JSON)"),
-        ("[" * 100_000 + "]" * 100_000, "the file is nested too deeply to check"),
     ],
 )
 def test_json_schema_on_files_that_are_not_json(tmp_path: Path, text: str, detail: str) -> None:
     ws = _ws(tmp_path, **{"out.json": text})
     result = _check(ws, type="json_schema", path="out.json", schema={"type": "object"})
     assert not result.passed and result.detail == detail
+
+
+def test_json_schema_on_a_very_deeply_nested_file_fails_safely(tmp_path: Path) -> None:
+    # Whether Python can read JSON nested 100,000 levels deep depends on the version and the operating
+    # system (Python 3.14 on Linux can). Either way the check must fail cleanly, not crash or hang.
+    ws = _ws(tmp_path, **{"out.json": "[" * 100_000 + "]" * 100_000})
+    result = _check(ws, type="json_schema", path="out.json", schema={"type": "object"})
+    assert not result.passed
+    assert result.detail in (
+        "the file is nested too deeply to check",
+        "the file breaks the schema in 1 place(s): at $: breaks the 'type' rule",
+    )
 
 
 def test_json_schema_never_downloads_a_referenced_schema(tmp_path: Path, schema_server: SchemaServer) -> None:

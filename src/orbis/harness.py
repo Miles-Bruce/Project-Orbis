@@ -81,6 +81,10 @@ EventCallback = Callable[[Event], None]
 PREVIEW_CHARS = 2000
 TOOL_TIMEOUT_GRACE_SECONDS = 2.0  # extra wait for tools that enforce (and record) their own timeout
 APPROVAL_POLL_SECONDS = 0.25
+# A timeout given the run's remaining time can end a few milliseconds before the deadline: on Windows with
+# Python 3.11 and 3.12, time.monotonic() only moves every ~16 ms. Within this margin it counts as the run
+# running out of time, not as the model or tool being slow.
+CLOCK_SLACK_SECONDS = 0.05
 
 # Pre-call budget estimates (see _Run.reply_limit). Deliberately pessimistic: a request is assumed to
 # cost at least one token per UTF-8 byte (byte-level tokenizers never produce more), plus overhead.
@@ -592,6 +596,10 @@ class _Run:
         for report in self.mcp.connect(tools):
             self.emit("mcp.connected", "harness", report)
 
+    def out_of_time(self) -> bool:
+        """After a timeout: was it the run's deadline that ran out (allowing for a coarse clock)?"""
+        return time.monotonic() >= self.deadline - CLOCK_SLACK_SECONDS
+
     def check_before_step(self, plan: RunPlan) -> None:
         if self.store.is_cancel_requested(self.run_id):
             self.emit("run.cancelled", "harness", {"reason": "cancel requested"})
@@ -659,7 +667,7 @@ class _Run:
                         timeout=remaining,
                     )
                 except ModelTimeout as exc:
-                    if time.monotonic() >= self.deadline:
+                    if self.out_of_time():
                         self.limit_exceeded("timeout_seconds", None, limits.timeout_seconds)
                         raise _Stop("timed_out", f"run exceeded {limits.timeout_seconds}s") from None
                     raise _Stop("failed", f"model timeout: {exc}") from None
@@ -1248,7 +1256,7 @@ class _Run:
             outcome = call_with_timeout(lambda: tool.run(args, ctx), wait)
         except ToolTimeout as exc:
             self.emit("tool.failed", "tool", {"call_id": call.id, "name": call.name, "error": str(exc)})
-            if time.monotonic() >= self.deadline:
+            if self.out_of_time():
                 self.pending_stop = _Stop("timed_out", f"run exceeded {limits.timeout_seconds}s")
             return ToolResult(call.id, str(exc), is_error=True)
         except WorkspaceError as exc:

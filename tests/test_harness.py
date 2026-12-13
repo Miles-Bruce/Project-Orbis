@@ -11,7 +11,7 @@ import pytest
 from pydantic import BaseModel, ConfigDict
 
 from orbis import Harness, HarnessPolicy, ScriptedAdapter
-from orbis.models import ToolResultsMessage, UserMessage
+from orbis.models import ModelTimeout, ToolResultsMessage, UserMessage
 from orbis.store import Store
 from orbis.tools import Tool, ToolContext, ToolOutcome, default_registry
 from orbis.trace import render
@@ -332,6 +332,24 @@ def test_wall_clock_timeout_during_model_call(tmp_path: Path) -> None:
     result, _, _ = _run(tmp_path, [{"text": "thinking...", "delay_seconds": 5}], task=task)
     assert result.status == "timed_out" and result.exit_code == 4
     assert time.monotonic() - started < 3
+
+
+class _GivesUpEarly(ScriptedAdapter):
+    """Like an HTTP client whose timer fires a few milliseconds before the run's clock shows the deadline
+    (what a ~16 ms clock tick does on Windows with older Pythons)."""
+
+    def complete(self, request: Any, *, timeout: float) -> Any:
+        time.sleep(max(timeout - 0.02, 0))
+        raise ModelTimeout("the request timed out")
+
+
+def test_a_timeout_that_ends_just_before_the_deadline_still_counts_as_the_run_timing_out(
+    tmp_path: Path,
+) -> None:
+    task = make_task(limits={"timeout_seconds": 0.3})
+    with Harness(state_dir=tmp_path / "state") as h:
+        result = h.run(task, make_genome(), adapter=_GivesUpEarly([{"text": "x"}]))
+    assert result.status == "timed_out", result.reason
 
 
 class _SlowInput(BaseModel):
