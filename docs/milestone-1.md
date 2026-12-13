@@ -1,6 +1,7 @@
 # Milestone 1: single-agent secure harness
 
-> Status: **implemented 2026-12-11**, except criterion 17 (a live paid run), which awaits the owner's go-ahead.
+> Status: **implemented 2026-12-11.** Criterion 17 (a live run) was closed on 2026-12-13 by owner decision
+> D-011, using live local runs through the M2 OpenAI-compatible adapter; the live Claude run is deferred.
 > Approved scope: [decisions.md](decisions.md).
 > Last reviewed: 2026-12-11.
 
@@ -223,7 +224,7 @@ no remote.
 | 14 | Docs | `README.md`, `CONTRIBUTING.md`, `LICENSE`, `NOTICE` |
 | 15 | Injection contained | `tests/test_injection.py` |
 | 16 | Tamper evidence | `tests/test_store.py::test_chain_detects_*`, `orbis trace --verify` in `tests/test_cli.py` |
-| 17 | Live run with Claude | **Not done.** Approved by the owner on 2026-12-12, but there is no API key yet. (Live runs on local models through the M2 adapter are recorded in [milestone-2.md](milestone-2.md#live-runs); they don't count for this Claude-specific criterion) |
+| 17 | Live run with a real adapter | **Closed by owner decision (D-011), on the OpenAI-compatible adapter.** Two live runs on local models (`llama3.2:3b`, `qwen3.5:2b`) went end to end through real tool calls, limits, the workspace, the verifier and the trace, and the traces were reviewed ([milestone-2.md](milestone-2.md#live-runs)). Neither model passed the task: the verifier rightly refused their claims of success. **The live Claude run is deferred** until there is an API key |
 
 Differences from the original plan: modules are flat (`harness.py`, `governance.py`, ...) instead of a
 `harness/` sub-package, the Anthropic module is `models/anthropic_adapter.py`, and the CLI arrived in one

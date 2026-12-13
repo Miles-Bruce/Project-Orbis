@@ -12,6 +12,7 @@ import pytest
 import orbis
 from orbis import Harness, HarnessPolicy, ReplayAdapter, ScriptedAdapter
 from orbis.cli import main
+from orbis.contracts import content_hash
 from orbis.errors import ContractError, ModelError
 from orbis.models import ModelAdapter, ModelRequest, ModelResponse
 from orbis.trace import comparable
@@ -19,6 +20,7 @@ from orbis.trace import comparable
 from .conftest import EXAMPLES, make_genome, make_task
 
 QWEN = EXAMPLES / "local" / "recordings" / "hello-file-qwen3.5-2b.jsonl"
+QWEN_TASK = EXAMPLES / "local" / "recordings" / "hello-file-qwen3.5-2b.task.yaml"  # frozen: as recorded
 
 
 def _example(name: str) -> tuple[Any, Any, ScriptedAdapter]:
@@ -46,7 +48,7 @@ def test_recorded_run_replays_identically(tmp_path: Path, name: str) -> None:
 def test_the_saved_local_model_run_replays_for_free(tmp_path: Path) -> None:
     """The first real local run (qwen3.5:2b via Ollama, 2026-12-13). The model is no longer installed:
     this proves anyone can rerun it without a model, a network or money."""
-    task = orbis.load_task(EXAMPLES / "hello-file" / "task.yaml")
+    task = orbis.load_task(QWEN_TASK)
     genome = orbis.load_genome(EXAMPLES / "local" / "agent.yaml")
     policy = orbis.load_policy(EXAMPLES / "local" / "policy.yaml")
     with Harness(state_dir=tmp_path / "state", policy=policy) as h:
@@ -60,6 +62,26 @@ def test_the_saved_local_model_run_replays_for_free(tmp_path: Path) -> None:
     assert (result.workspace / "fizzbuzz.txt").read_text() == (
         "1\n2\nFizz\n4\nBuzz\nFizz\n7\n8\nFizz\nBuzz\n11\nFizz\n13\n14\nFizzBuzz"
     )
+
+
+def test_the_frozen_task_is_the_one_the_recording_was_made_with() -> None:
+    header = json.loads(QWEN.read_text(encoding="utf-8").splitlines()[0])
+    assert content_hash(orbis.load_task(QWEN_TASK)) == header["document_hashes"]["task"]
+    # The live example has moved on (it now asks for a final newline), which is why the copy exists.
+    assert (
+        content_hash(orbis.load_task(EXAMPLES / "hello-file" / "task.yaml"))
+        != header["document_hashes"]["task"]
+    )
+
+
+def test_the_saved_run_diverges_against_the_updated_task(tmp_path: Path) -> None:
+    """Strict replay notices that the live task's wording changed since the recording was made."""
+    task = orbis.load_task(EXAMPLES / "hello-file" / "task.yaml")
+    genome = orbis.load_genome(EXAMPLES / "local" / "agent.yaml")
+    policy = orbis.load_policy(EXAMPLES / "local" / "policy.yaml")
+    with Harness(state_dir=tmp_path / "state", policy=policy) as h:
+        result = h.run(task, genome, adapter=ReplayAdapter.from_file(QWEN))
+    assert result.status == "failed" and "replay diverged at turn 1" in result.reason
 
 
 def test_strict_replay_stops_and_explains_a_divergence(tmp_path: Path) -> None:

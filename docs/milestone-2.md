@@ -257,8 +257,12 @@ What these show:
   a real model.
 - **Small local models are not reliable at exact tasks.** Their claims of success were wrong every time.
   ORBIS caught all of them.
-- **One thing to look at:** the `hello-file` requirements don't say the file must end with a newline,
-  but the verifier requires one.
+- **A gap in the task, now fixed (D-011):** the `hello-file` requirements didn't say the file must end
+  with a newline, but the verifier required one. The requirements now say so, and the verifier stays
+  strict. The task as recorded is kept, unedited, at
+  [hello-file-qwen3.5-2b.task.yaml](../examples/local/recordings/hello-file-qwen3.5-2b.task.yaml), so
+  the recording still replays; replayed against the updated task it diverges at turn 1, as it should.
+- **M1 criterion 17** is closed on these runs by owner decision (D-011). The live Claude run is deferred.
 
 Both models were then deleted (`ollama rm`), freeing 4.38 GB of disk space. No model is downloaded again
 without the owner's approval. The run databases stay in the local `.orbis/` folder, which git ignores; the

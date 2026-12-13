@@ -31,7 +31,7 @@ signature feature and does not depend on multi-agent work. Who this is for and w
 - Git repository initialised; master context PDF stored in `docs/`.
 - **Exit:** owner approves the plan.
 
-## M1: Single-agent secure harness (implemented; live run pending approval)
+## M1: Single-agent secure harness (implemented; live Claude run deferred, D-011)
 
 One agent, one task, one tool, persistent state, independent verification, a complete trace.
 Full scope and acceptance criteria: [milestone-1.md](milestone-1.md).

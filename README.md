@@ -140,9 +140,12 @@ with no model, no network and no cost:
 ```bash
 # A real run of a small local model (qwen3.5:2b), recorded on 2026-12-13. It ends budget_exceeded:
 # the model's answers were not exactly right, and the verifier caught it.
-orbis run examples/hello-file/task.yaml --agent examples/local/agent.yaml \
+orbis run examples/local/recordings/hello-file-qwen3.5-2b.task.yaml --agent examples/local/agent.yaml \
   --policy examples/local/policy.yaml --replay examples/local/recordings/hello-file-qwen3.5-2b.jsonl
 ```
+
+The replay uses a frozen copy of the task as it was when recorded. The live `hello-file` task has since
+gained a "newline at the end" requirement, so replaying against it stops at turn 1 with a divergence.
 
 Replay checks that ORBIS asks the model exactly what it asked when recording. Any difference stops the
 replay and names it; `--lenient` reports the difference and carries on. Recordings contain your prompts and

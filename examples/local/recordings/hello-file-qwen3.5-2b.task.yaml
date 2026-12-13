@@ -1,0 +1,44 @@
+# FROZEN COPY - do not edit. This is examples/hello-file/task.yaml exactly as it was when
+# hello-file-qwen3.5-2b.jsonl was recorded (2026-12-12 UTC). The live task has since gained a
+# "newline at the end" requirement; replaying this recording needs the task it was made with.
+# The test suite checks that this file still hashes to the task hash in the recording's header.
+# An ORBIS Task Contract: what to do, what is allowed, and how success is checked.
+orbis_task: "1"
+task_id: hello-fizzbuzz
+objective: Create fizzbuzz.txt containing FizzBuzz for the numbers 1 to 15.
+deliverables:
+  - fizzbuzz.txt
+requirements:
+  - One entry per line, numbers 1 to 15 in order.
+  - Multiples of 3 become "Fizz", multiples of 5 become "Buzz", multiples of both become "FizzBuzz".
+acceptance_criteria:
+  - fizzbuzz.txt contains exactly 15 lines following the rules above.
+allowed_tools: [write_file]
+autonomy: supervised
+limits:
+  max_steps: 6
+  max_tool_calls: 4
+  max_tokens: 40000
+  max_cost_usd: 0.10
+  timeout_seconds: 180
+  max_attempts: 2
+# Verifiers run inside the harness, independently of the agent. The agent never sees them.
+verification:
+  - type: file_equals
+    path: fizzbuzz.txt
+    expected: |
+      1
+      2
+      Fizz
+      4
+      Buzz
+      Fizz
+      7
+      8
+      Fizz
+      Buzz
+      11
+      Fizz
+      13
+      14
+      FizzBuzz

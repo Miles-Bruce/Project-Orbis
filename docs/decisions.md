@@ -2,6 +2,21 @@
 
 Each entry records what was decided, by whom, when, and why. Newest first.
 
+## D-011: M1 criterion 17 closed on the local runs; `hello-file` asks for a final newline (owner, 2026-12-13)
+
+1. **Criterion 17** (a live run with a real adapter, trace reviewed) is closed on the evidence of the two
+   live local runs through the OpenAI-compatible adapter ([milestone-2.md](milestone-2.md#live-runs)). The
+   live Claude run is **deferred**, not dropped: it happens when there is an API key, with the owner's
+   approval at the time. Stated plainly: neither local run passed the task. What they showed is that the
+   harness drives a real model end to end (tool calls, limits, workspace, verifier, trace) and catches a
+   model's false claims of success.
+2. **`hello-file`** now says in its requirements that the file must end with a newline. The verifier stays
+   strict (exact bytes). The task as it was when the qwen run was recorded is kept, unedited, next to the
+   recording ([hello-file-qwen3.5-2b.task.yaml](../examples/local/recordings/hello-file-qwen3.5-2b.task.yaml)),
+   so that replay still matches; a test checks its hash against the recording's header.
+3. **Step 3** starts with read-only MCP tools. Installing or downloading any MCP server or package needs
+   the owner's approval first.
+
 ## D-010: Milestone 2 approved, with answers to O1 to O5 (owner, 2026-12-12)
 
 The owner approved [milestone-2.md](milestone-2.md) as written, and answered its open questions:
