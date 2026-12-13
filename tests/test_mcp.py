@@ -24,7 +24,7 @@ from orbis.mcp import McpConnection, check_arguments, compile_schema, render_res
 from orbis.procs import pid_alive
 
 from . import fake_mcp_server
-from .conftest import EXAMPLES, REPO_ROOT, make_genome, make_task
+from .conftest import EXAMPLES, REPO_ROOT, SchemaServer, make_genome, make_task
 
 FAKE = Path(fake_mcp_server.__file__)
 DEFS = fake_mcp_server.tool_definitions()
@@ -197,15 +197,20 @@ def test_arguments_get_full_json_schema_checks() -> None:
     assert any(p.startswith("tags: ") and "too long" in p for p in problems)
 
 
-def test_invalid_or_remote_schemas_are_handled_without_network() -> None:
+def test_invalid_or_remote_schemas_are_handled_without_network(schema_server: SchemaServer) -> None:
     with pytest.raises(ValueError, match="schema is invalid"):
         compile_schema({"type": "object", "properties": {"a": {"type": "no-such-type"}}})
-    remote = compile_schema(
-        {"type": "object", "properties": {"a": {"$ref": "https://example.invalid/s.json"}}}
-    )
-    started = time.monotonic()
+    # The reference points at a real server that would answer. Left to its defaults, jsonschema would
+    # download it; ORBIS must not, so the server must see no request at all.
+    remote = compile_schema({"type": "object", "properties": {"a": {"$ref": schema_server.url}}})
     assert check_arguments(remote, {"a": 1})[0].startswith("the tool's schema could not be applied")
-    assert time.monotonic() - started < 1  # refused at once: nothing was fetched
+    assert schema_server.hits == []
+    # References inside the schema itself still work.
+    local = compile_schema(
+        {"$defs": {"n": {"type": "integer"}}, "type": "object", "properties": {"a": {"$ref": "#/$defs/n"}}}
+    )
+    assert check_arguments(local, {"a": 1}) == []
+    assert check_arguments(local, {"a": "x"}) != []
 
 
 # ----------------------------------------------------------------------------------------- harness

@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+import http.server
+import threading
+from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
@@ -50,3 +53,37 @@ def task() -> TaskContract:
 @pytest.fixture
 def genome() -> AgentGenome:
     return make_genome()
+
+
+class SchemaServer:
+    """A web server on this computer only, standing in for a remote schema. ``hits`` lists every request
+    it received, so a test can prove that nothing was fetched."""
+
+    def __init__(self) -> None:
+        self.hits: list[str] = []
+        hits = self.hits
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def do_GET(self) -> None:
+                hits.append(self.path)
+                body = b'{"type": "string"}'
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def log_message(self, *args: Any) -> None:
+                pass
+
+        self.server = http.server.HTTPServer(("127.0.0.1", 0), Handler)
+        self.url = f"http://127.0.0.1:{self.server.server_address[1]}/schema.json"
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+
+
+@pytest.fixture
+def schema_server() -> Iterator[SchemaServer]:
+    server = SchemaServer()
+    yield server
+    server.server.shutdown()
+    server.server.server_close()

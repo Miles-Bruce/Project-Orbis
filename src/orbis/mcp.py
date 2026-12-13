@@ -36,11 +36,9 @@ from collections.abc import Callable, Iterable
 from pathlib import Path
 from typing import IO, Any
 
-from jsonschema import Draft202012Validator
-from jsonschema.validators import validator_for
 from pydantic import BaseModel
 
-from . import __version__
+from . import __version__, schemas
 from .contracts import HarnessPolicy, McpServer, hash_document, mcp_tool_name, split_mcp_tool_name
 from .errors import McpError, PolicyViolation, ReplayDiverged, ToolInputError
 from .models.recording import first_difference
@@ -407,16 +405,9 @@ def render_result(result: dict[str, Any]) -> tuple[str, bool]:
 
 def compile_schema(schema: Any) -> Any:
     """A jsonschema validator for a tool's input schema (dialect from its $schema, else 2020-12, as MCP
-    specifies). Raises ValueError if the schema itself is invalid. Remote $refs are never fetched: the
-    validator has no retrieval set up, so such a reference fails as unresolvable."""
-    if not isinstance(schema, dict) or len(json.dumps(schema)) > MAX_SCHEMA_BYTES:
-        raise ValueError("the input schema is not an object or is too large")
-    try:
-        cls = validator_for(schema, default=Draft202012Validator)
-        cls.check_schema(schema)
-        return cls(schema)
-    except Exception as exc:
-        raise ValueError(f"the input schema is invalid: {str(exc).splitlines()[0][:200]}") from None
+    specifies). Raises ValueError if the schema itself is invalid. Remote $refs are never fetched (see
+    ``orbis.schemas``), so such a reference fails as unresolvable."""
+    return schemas.compile_schema(schema, max_bytes=MAX_SCHEMA_BYTES, what="the input schema")
 
 
 def check_arguments(validator: Any, arguments: Any) -> list[str]:

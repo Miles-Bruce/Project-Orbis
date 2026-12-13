@@ -156,7 +156,11 @@ commits, and each step leaves the project working.
 >   note. A server that writes anything but MCP messages to stdout is stopped.
 > - **Arguments** get full JSON Schema checks with the `jsonschema` package (added 2026-12-13, D-012): the
 >   tool's schema is checked when the run connects, and every call's arguments before the call (and
->   before any person is asked to approve it). Remote `$ref`s are never fetched.
+>   before any person is asked to approve it). Remote `$ref`s are never fetched. *Correction (2026-12-14):
+  as first built this was not true. jsonschema's default still downloads a `$ref` that points at a web
+  address, and the test missed it because its address could never answer. Fixed during step 5: every
+  validator now gets an empty registry (`orbis/schemas.py`), and the test uses a local server that must
+  receive no request.*
 > - **Known limits:** if a server crashes mid-run, its tools report "not available" for the rest of the
 >   run (no automatic restart). On Windows, stopping a server stops that program but not any helper
 >   programs it started itself. Only local servers over stdio; no remote servers or sign-in.
