@@ -50,13 +50,16 @@ Full scope and acceptance criteria: [milestone-1.md](milestone-1.md).
 - **Exit:** example tasks pass on two providers; an MCP tool runs under governance; a crashed run resumes;
   a recorded run replays identically; and **one useful job** (a changelog update on a copy of a real
   repository, writes limited to `docs/`, under $0.50) passes its verifiers.
+- **As built (2026-12-15):** everything above is built and tested. Example tasks pass on both provider
+  families in tests (with stand-in servers); the two small local models tried live did not pass. The useful
+  job passes end to end with a scripted model in CI; no real model has passed it yet. The two local models tried failed honestly (`llama3.2:3b` and `qwen3.5:2b` on the small `hello-file` task, and `qwen3.5:2b` on this job), and the Claude live run is deferred until an API key exists. See [milestone-2.md](milestone-2.md) and decisions D-013 and D-014.
 
 Planned in detail and approved (D-010): [milestone-2.md](milestone-2.md). Following the
 positioning review ([positioning.md](positioning.md) §7, decision D-009), M2 adds a **useful-job exit
 test**, a fixed **build order**, and an **`orbis export` evidence bundle**.
 
-> **Open owner decision:** whether to move "ORBIS as an MCP server" (one `run_task_contract` tool) from M6 to
-> late M2 or M3. Until decided it stays in M6, and the M2 plan does not include it.
+> **Decided (D-010, O1):** "ORBIS as an MCP server" (one `run_task_contract` tool) stays in M6 for now and is
+> revisited after M2.
 
 ## M3: Tiny-pieces memory store
 

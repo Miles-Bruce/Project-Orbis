@@ -1,6 +1,7 @@
 # Milestone 2: provider independence, real tools, and evidence
 
-> Status: **approved 2026-12-12** ([decisions.md](decisions.md), D-010); steps 0 to 8 are built. The live Claude run is deferred (D-013).
+> Status: **approved 2026-12-12** ([decisions.md](decisions.md), D-010); steps 0 to 8 are built. The useful job passes end to end with a scripted model in CI; no real model has
+> passed it yet (D-014). The live Claude run is deferred (D-013).
 > Shape adopted from [positioning.md](positioning.md) §7 (D-009). A step counts as done only when its code
 > and tests exist; progress is tracked in the build-order table.
 
@@ -34,6 +35,9 @@ It must pass three ways:
 2. **Live on a free local model** through the OpenAI-compatible adapter. This needs Ollama installed, which
    is also the owner's call. Small local models may not be capable enough; if so, that is reported honestly.
 3. **Replayed from a recording** in CI, for free, with the same result.
+
+> **As it turned out (D-013, D-014):** the useful job passes end to end with a scripted model in CI; no real model has passed it yet. The two local models tried failed honestly (`llama3.2:3b` and `qwen3.5:2b` on the small `hello-file` task, and `qwen3.5:2b` on this job), and the Claude live run is deferred until an API key exists. Criterion 12 is closed on the scripted run
+> (D-014); criterion 15 on the honest local attempt (D-013); criterion 14 is deferred.
 
 ## Build order
 
@@ -498,7 +502,8 @@ Milestone 2 is done when **all** of these are true. Each is shown by an automate
     and refuses if the real folder changed meanwhile.
 11. **Evidence bundle:** `verify-bundle` passes on a fresh export. It fails if any file, event, or document
     in the bundle is altered.
-12. **Useful job, replayed:** the changelog example passes from its recording in CI.
+12. **Useful job, replayed:** the changelog example passes from its recording in CI. *(Closed on the
+    scripted run, D-014: the job passes end to end with a scripted model in CI; no real model has passed it yet. The two local models tried failed honestly (`llama3.2:3b` and `qwen3.5:2b` on the small `hello-file` task, and `qwen3.5:2b` on this job), and the Claude live run is deferred until an API key exists.)*
 13. **Quality gates and docs:** pytest, ruff and mypy pass. The README, threat model and as-built docs
     describe M2 accurately.
 14. *(manual, paid, needs approval; **deferred**, D-013)* The useful job passes live on Claude, within $0.50, and its bundle is
@@ -508,17 +513,17 @@ Milestone 2 is done when **all** of these are true. Each is shown by an automate
 
 ## Threat model additions
 
-These will be added to [threat-model.md](threat-model.md) when the steps are built. T17 and T18 already
-exist and get the mitigations above.
+All of these except T33 are built and are in [threat-model.md](threat-model.md), which has the full
+mitigations. T17 and T18 already existed and got the mitigations above. T33 comes with the AI judge (M3).
 
 | ID | Threat | Mitigation |
 |---|---|---|
-| T27 | An MCP server program misbehaves internally (it runs with your permissions) | Operator-declared servers only, minimal environment, documented as a residual risk |
-| T28 | An MCP server changes a tool's description or schema after approval ("rug pull") | Tool definitions are pinned by hash; any change is refused until re-approved |
-| T29 | Recordings or bundles leak private content | Redaction, local storage only, a warning on export, never uploaded (built: step 7) |
-| T30 | Resume repeats a tool call that has side effects | An in-flight call is never automatically re-run; MCP repeats need approval |
-| T31 | `apply` overwrites your own edits made during the run | Hash check of the real files before applying; refuse on mismatch |
-| T32 | A task redirects model traffic to an attacker's endpoint | Endpoints come from operator policy only |
+| T27 *(step 3a, built)* | An MCP server program misbehaves internally (it runs with your permissions) | Operator-declared servers only, minimal environment, documented as a residual risk |
+| T28 *(step 3a, built)* | An MCP server changes a tool's description or schema after approval ("rug pull") | Tool definitions are pinned by hash; any change is refused until re-approved |
+| T29 *(steps 2 and 7, built)* | Recordings or bundles leak private content | Redaction, local storage only, a warning on export, never uploaded |
+| T30 *(step 4, built)* | Resume repeats a tool call that has side effects | An in-flight call is never automatically re-run; MCP repeats need approval |
+| T31 *(step 6, built)* | `apply` overwrites your own edits made during the run | Hash check of the real files before applying; refuse on mismatch |
+| T32 *(step 1, built)* | A task redirects model traffic to an attacker's endpoint | Endpoints come from operator policy only |
 | T33 *(M3, with the AI judge)* | Injected text manipulates an AI judge | The judge is labelled weaker evidence and is never the only verifier |
 | T34 *(step 5, built)* | A verifier's pattern hangs the harness, or a schema `$ref` reaches the network | Pattern and schema checks run in a separate process stopped after 10 seconds; remote references are never downloaded |
 
@@ -538,7 +543,8 @@ downloading Ollama. O5: deferred to M3. The original questions and recommendatio
 ## Engineering decisions (made in planning, recorded here)
 
 - The OpenAI-compatible adapter targets the chat completions format, preferably with no vendor SDK.
-- Model endpoints, MCP servers and project roots are set only in the operator policy.
+- Model endpoints and MCP servers are set only in the operator policy; project roots in the policy or on
+  the operator's command line (`--project-root`, step 8). Never in a task or agent file.
 - MCP: stdio only, risk defaults to `sensitive`, and tool definitions are pinned.
 - MCP client built on the standard library (no SDK dependency); tool names use `mcp__` and `__`, since
   model APIs reject dots.

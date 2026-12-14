@@ -17,14 +17,17 @@ The long-term goal is a universe of agents that create specialised helpers, coll
 improve over time. That is built step by step on top of this harness. See the [roadmap](docs/roadmap.md).
 
 > **Status: pre-alpha.** Milestone 1, a single-agent secure harness, is implemented and tested.
-> Milestone 2 is in progress: a second model provider (OpenAI-compatible, including local models),
+> Milestone 2 is built and tested: a second model provider (OpenAI-compatible, including local models),
 > record/replay, tools from local MCP servers, approval prompts for sensitive tools, resuming
 > interrupted runs, four more kinds of verifier, working on a copy of a real folder, and evidence
-> bundles that someone else can check work.
+> bundles that someone else can check. Its exit test, a real changelog job, passes end to end with a
+> scripted model in CI; no real model has passed it yet. The two local models tried failed honestly
+> (`llama3.2:3b` and `qwen3.5:2b` on the small `hello-file` task, and `qwen3.5:2b` on this job), and the
+> Claude live run is deferred until an API key exists.
 > Multi-agent teams, memory and A2A interoperability are **planned, not built**. Do not use ORBIS for
 > anything important yet.
 
-## What works today (Milestone 1)
+## What works today
 
 - **Declarative files:** agents (*Agent Genomes*) and tasks (*Task Contracts*) are small, versioned YAML
   files, validated strictly. Unknown fields are errors, so a typo can't silently switch off a safety
@@ -293,7 +296,7 @@ file is replaced in one step, and the apply is recorded in the run's trace. A ru
 
 **A real example:** [examples/changelog/](examples/changelog/) has an agent write `docs/CHANGELOG.md` for
 ORBIS itself from its git history, on a copy, through a read-only MCP tool. It is Milestone 2's exit test,
-and it runs for free with a scripted model.
+and it runs for free with a scripted model. Honestly stated, it passes end to end with a scripted model in CI; no real model has passed it yet. The two local models tried failed honestly (`llama3.2:3b` and `qwen3.5:2b` on the small `hello-file` task, and `qwen3.5:2b` on this job), and the Claude live run is deferred until an API key exists.
 
 ## Evidence bundles: hand a run to someone else
 
@@ -362,7 +365,7 @@ validate them too. Key ideas:
   | `file_equals` | The file has exactly the `expected` content |
   | `file_matches` | A Python regular expression (`pattern`, at most 500 characters) matches somewhere in the file |
   | `json_schema` | The file is JSON that matches `schema` (failures name the place and the rule, never the expected value) |
-  | `files_unchanged` | Every file in `paths` is byte-identical to how it was when the run started |
+  | `files_unchanged` | Every file in `paths` (or, without `paths`, every file outside `write_paths`) is byte-identical to how it was when the run started |
 
   `file_matches` and `json_schema` run in a separate process that is stopped after 10 seconds, because
   some patterns can take practically forever on the wrong text. A schema's references to other schemas

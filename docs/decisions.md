@@ -2,6 +2,16 @@
 
 Each entry records what was decided, by whom, when, and why. Newest first.
 
+## D-014: criterion 12 closed on the scripted run (owner, 2026-12-15)
+
+Milestone 2's acceptance criterion 12 ("the changelog example passes from its recording in CI") is closed on
+the scripted run. Stated plainly: the useful job passes end to end with a scripted model in CI; no real model has passed it yet. The two local models tried failed honestly (`llama3.2:3b` and `qwen3.5:2b` on the small `hello-file` task, and `qwen3.5:2b` on this job), and the Claude live run is deferred until an API key exists.
+
+What the scripted run proves: the harness, the read-only `git_log` MCP tool (called for real), the
+workspace rules, the four verifiers, the diff and the evidence bundle work together end to end. What it does
+not prove: that any model can do the job. The failed local run's recording is replayed in CI too, with the
+same failed result.
+
 ## D-013: the useful job's live runs (owner, 2026-12-14)
 
 1. **Local model:** the owner approved downloading `qwen3.5:2b` once, running the changelog job once with a

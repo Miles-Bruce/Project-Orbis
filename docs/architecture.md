@@ -341,7 +341,7 @@ project-orbis/
 │       ├── anthropic_adapter.py  # Claude via the official SDK (D-005)
 │       ├── openai_compat.py # OpenAI-compatible servers (Ollama, vLLM, ...), standard library only
 │       └── recording.py     # record a run's model traffic; replay it for free (M2)
-├── examples/hello-file/, examples/injection-guard/, examples/local/, examples/mcp/
+├── examples/hello-file/, injection-guard/, local/, mcp/, approval/, changelog/
 ├── tests/
 ├── docs/
 ├── pyproject.toml, README.md, CONTRIBUTING.md, LICENSE, NOTICE
