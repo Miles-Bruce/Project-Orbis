@@ -136,6 +136,10 @@ How it is kept safe and honest:
   variable's value is redacted from every trace.
 - **Small models make mistakes.** The verifiers still decide: a model that says "done" with a wrong file
   ends `failed`. Edit `model:` in [examples/local/agent.yaml](examples/local/agent.yaml) to try others.
+- **Ollama's default context window is small (4,096 tokens).** Longer jobs get their replies cut off, and
+  Ollama shortens long prompts without saying so. The changelog job failed on `qwen3.5:2b` this way
+  ([details](docs/milestone-2.md#the-useful-job-on-a-local-model-step-8-acceptance-criterion-15)). Raise
+  the context length in Ollama's settings (or `OLLAMA_CONTEXT_LENGTH`) for anything bigger than a toy task.
 
 ## Record a run, replay it for free
 

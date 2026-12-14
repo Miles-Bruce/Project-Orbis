@@ -7,6 +7,7 @@ unpacked source archive) they are skipped, but never in CI.
 
 from __future__ import annotations
 
+import json
 import os
 import shutil
 import subprocess
@@ -17,9 +18,10 @@ import yaml
 
 from orbis.bundle import verify_bundle
 from orbis.cli import main, with_project_roots
-from orbis.contracts import HarnessPolicy, load_task
+from orbis.contracts import HarnessPolicy, content_hash, load_genome, load_policy, load_task
 from orbis.errors import ContractError
 from orbis.harness import Harness
+from orbis.models import ReplayAdapter
 
 from .conftest import EXAMPLES, REPO_ROOT
 
@@ -113,3 +115,40 @@ def test_project_root_option() -> None:
     for bad in ["orbis", "=.", "orbis=", "bad name!=."]:
         with pytest.raises(ContractError, match="--project-root"):
             with_project_roots(policy, [bad])
+
+
+# ------------------------------------------------------------- the live local-model run (2026-12-14)
+
+QWEN = JOB / "recordings" / "changelog-qwen3.5-2b.jsonl"
+QWEN_TASK = JOB / "recordings" / "changelog-qwen3.5-2b.task.yaml"  # frozen: as recorded
+
+
+def test_the_frozen_task_is_the_one_the_live_run_used() -> None:
+    header = json.loads(QWEN.read_text(encoding="utf-8").splitlines()[0])
+    assert header["provider"] == "ollama" and header["model"] == "qwen3.5:2b"
+    assert content_hash(load_task(QWEN_TASK)) == header["document_hashes"]["task"]
+
+
+def test_the_live_local_run_replays_for_free_with_the_same_result(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """qwen3.5:2b failed the job: Ollama's 4,096-token context window cut three replies short and later
+    cut the prompt, and the model never wrote the changelog. The model is deleted; the replay needs no
+    model, network or git server (the git_log result is in the recording). Lenient, because the copy of
+    this repository (and so the prompt) changes with every commit."""
+    monkeypatch.chdir(REPO_ROOT)
+    policy = with_project_roots(load_policy(JOB / "policy-local.yaml"), [f"orbis={REPO_ROOT}"])
+    with Harness(state_dir=tmp_path / "state", policy=policy) as h:
+        result = h.run(
+            load_task(QWEN_TASK),
+            load_genome(JOB / "agent-local.yaml"),
+            adapter=ReplayAdapter.from_file(QWEN, mode="lenient"),
+        )
+        events = result.events()
+    assert result.status == "failed"
+    assert (result.steps, result.tool_calls, result.total_tokens) == (6, 4, 22629)
+    stops = [e.payload.get("stop_reason") for e in events if e.type == "model.response"]
+    assert stops == ["tool_use", "max_tokens", "max_tokens", "max_tokens", "tool_use", "end_turn"]
+    checks = next(e for e in events if e.type == "verification.result").payload
+    assert [c["check"] for c in checks["checks"] if c["passed"]] == ["files_unchanged"]
+    assert not (result.workspace / "docs" / "CHANGELOG.md").exists()

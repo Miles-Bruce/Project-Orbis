@@ -35,6 +35,18 @@ orbis run examples/changelog/task.yaml --agent examples/changelog/agent.yaml \
 
 `--record` keeps the model's replies so the run can be replayed later for free.
 
+## Live, on a free local model
+
+```bash
+ollama pull qwen3.5:2b
+orbis run examples/changelog/task.yaml --agent examples/changelog/agent-local.yaml \
+  --policy examples/changelog/policy-local.yaml --project-root orbis=. --record
+```
+
+Tried once on 2026-12-14: it **failed**. Ollama's default 4,096-token context window cut the model's replies
+short and later shortened its prompt, and it never wrote the changelog. The recording is in
+[recordings/](recordings/); a test replays it for free. Raise Ollama's context length before trying again.
+
 ## Afterwards
 
 ```bash

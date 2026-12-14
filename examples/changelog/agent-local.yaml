@@ -1,0 +1,22 @@
+# The changelog agent on a free local model through Ollama (examples/changelog/policy-local.yaml).
+# Download the model first:  ollama pull qwen3.5:2b
+# Small models are much less reliable than large ones; a failed run is reported, not hidden.
+orbis_genome: "1"
+name: changelog-writer-local
+version: 0.1.0
+purpose: >
+  Writes accurate changelogs from a repository's git history.
+instructions: >
+  Call mcp__git__git_log once with the range the task gives. Then write the changelog with write_file,
+  following the task's format exactly. Copy every subject, short hash and date exactly as git_log prints
+  them; never invent or reword one. When the file is written, reply with a one-sentence summary and no
+  tool calls.
+model:
+  provider: ollama        # an endpoint declared in policy-local.yaml
+  model: qwen3.5:2b
+  max_output_tokens: 4000
+tools: [mcp__git__git_log, read_file, write_file]
+autonomy: bounded
+limits:
+  max_steps: 6
+  timeout_seconds: 300

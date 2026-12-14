@@ -1,6 +1,6 @@
 # Milestone 2: provider independence, real tools, and evidence
 
-> Status: **approved 2026-12-12** ([decisions.md](decisions.md), D-010); steps 0 to 7 are built; step 8 is built offline, and its live runs are waiting for the owner's approval.
+> Status: **approved 2026-12-12** ([decisions.md](decisions.md), D-010); steps 0 to 8 are built. The live Claude run is deferred (D-013).
 > Shape adopted from [positioning.md](positioning.md) §7 (D-009). A step counts as done only when its code
 > and tests exist; progress is tracked in the build-order table.
 
@@ -51,7 +51,7 @@ commits, and each step leaves the project working.
 | 5 ✅ | **More verifiers** | What the useful job needs: `json_schema`, `file_contains_all`, `file_matches`, `files_unchanged` |
 | 6 ✅ | **Project-folder mode** (`orbis diff`, `orbis apply`) | Needed so the useful job can work on a real folder safely |
 | 7 ✅ | **`orbis export` and `orbis verify-bundle`** | Packages everything above into one checkable bundle |
-| 8 🔶 | **The useful job** (example, recording, docs) and the live runs, **only with approval** | The exit test |
+| 8 ✅ | **The useful job** (example, recording, docs) and the live runs, **only with approval** | The exit test |
 
 ## Step details
 
@@ -385,7 +385,7 @@ hashes match the trace. It works offline and doesn't need the original database.
 - The live Claude run and the live Ollama run happen only with the owner's approval. Their bundles are
   kept as M2's evidence.
 
-> **Offline part done 2026-12-14; live runs not yet done.** As built:
+> **Done 2026-12-14** (the live Claude run is deferred, D-013). As built:
 > [examples/changelog/](../examples/changelog/).
 > - The fixed range is `611170d..ccccd2b`: 17 commits, including GitHub's starter commit, which joined the
 >   history through the merge. A test checks the task's list against `git log`, so a history rewrite
@@ -400,9 +400,11 @@ hashes match the trace. It works offline and doesn't need the original database.
 > - CI runs the job with a scripted model on every change: the `git_log` call is real, the model is not.
 >   CI now checks out the full history (`fetch-depth: 0`); the test fails rather than skips in CI if the
 >   commits are missing. CI also no longer keeps its token in the checkout (`persist-credentials: false`).
-> - **Not done yet:** a recording of a *live* model run for CI to replay (acceptance criterion 12 is met
->   only in its scripted form until then), the live Claude run (criterion 14, paid, needs a key and the
->   owner's approval), and the live local-model run (criterion 15, needs a model download and approval).
+> - The live local-model run (`qwen3.5:2b`) was done once and **failed**; see
+>   [the useful job on a local model](#the-useful-job-on-a-local-model-step-8-acceptance-criterion-15).
+>   Its recording and the task as recorded are in `examples/changelog/recordings/`, and CI replays it for
+>   free with the same result. The scripted run is the one that passes in CI.
+> - The live Claude run (criterion 14) is **deferred** (D-013): there is no API key yet.
 > - Fixed along the way: the trace showed the length of a long argument's stored preview (about 320
 >   characters) instead of its real length.
 
@@ -436,6 +438,30 @@ What these show:
 Both models were then deleted (`ollama rm`), freeing 4.38 GB of disk space. No model is downloaded again
 without the owner's approval. The run databases stay in the local `.orbis/` folder, which git ignores; the
 qwen recording is committed.
+
+### The useful job on a local model (step 8, acceptance criterion 15)
+
+One run, on 2026-12-14, with the owner's approval to download `qwen3.5:2b` once and delete it afterwards.
+Ollama 0.40.21, same laptop. Task [examples/changelog/task.yaml](../examples/changelog/task.yaml), agent
+[agent-local.yaml](../examples/changelog/agent-local.yaml), policy
+[policy-local.yaml](../examples/changelog/policy-local.yaml).
+
+| Model | Run ID | Result | Time | Tokens | Cost | What happened |
+|---|---|---|---|---|---|---|
+| `qwen3.5:2b` (2.7 GB) | `20261214-191456-c3697b` | **failed** (verification: 1 of 4 checks passed) | 158 s | 22,629 | $0.00 | Its first move was right: one `git_log` call with the task's range. The next three replies were cut off with no text and no tool call. Then it read three unrelated files and replied about "verification code" instead of writing the changelog. It never wrote `docs/CHANGELOG.md`. Nothing outside `docs/` changed. **Recorded** |
+
+**Why it failed:** Ollama's default context window is 4,096 tokens. ORBIS asked for up to 4,000 tokens per
+reply, but each cut-off reply stopped exactly where prompt plus reply reached 4,096 (3,606 + 490,
+3,626 + 470, 3,650 + 446). Later, after the model read about 63 KB of files, Ollama cut the prompt itself
+without saying so: it counted only 2,910 tokens, so the model saw just the end of the last file. A 2B model
+in a 4K window could not do this job, and ORBIS reported that rather than a false success. Raising Ollama's
+context length (its settings, or `OLLAMA_CONTEXT_LENGTH`) might change the result; that was not tried,
+because the approval was for one run.
+
+**What ORBIS could do better (not built):** warn when a server stops a reply before the requested limit
+(its context is probably full), and when a prompt's token count is far below its size (it was probably cut).
+
+The model was deleted afterwards (`ollama rm`); the recording replays for free in CI with the same result.
 
 ## Explicitly out of scope for M2
 
@@ -475,7 +501,7 @@ Milestone 2 is done when **all** of these are true. Each is shown by an automate
 12. **Useful job, replayed:** the changelog example passes from its recording in CI.
 13. **Quality gates and docs:** pytest, ruff and mypy pass. The README, threat model and as-built docs
     describe M2 accurately.
-14. *(manual, paid, needs approval)* The useful job passes live on Claude, within $0.50, and its bundle is
+14. *(manual, paid, needs approval; **deferred**, D-013)* The useful job passes live on Claude, within $0.50, and its bundle is
     reviewed.
 15. *(manual, needs approval to install Ollama)* The useful job is attempted live on a local model, and the
     result is reported honestly whether it passes or not.

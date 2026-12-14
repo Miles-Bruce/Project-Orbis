@@ -1,0 +1,17 @@
+# Harness policy for the changelog job on a local model through Ollama. Run from the repository's top
+# folder, with --project-root orbis=. (see README.md in this folder).
+orbis_policy: "1"
+allowed_providers: [anthropic, scripted, ollama]
+endpoints:
+  ollama:
+    kind: openai_compatible
+    base_url: http://localhost:11434/v1   # plain http is allowed only to this computer
+prices:
+  "ollama/*": {input_per_mtok: 0, output_per_mtok: 0}   # stated by the operator, never assumed
+mcp_servers:
+  git:
+    command: ["{python}", "examples/mcp/git_log_server.py", "--repo", "."]
+    tools:
+      git_log:
+        pin: "sha256:1f871def87c5cf27b626dc2de1f3d8c9128b87ee42b9de8e5996f6aa38389cb1"
+        risk: low

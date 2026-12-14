@@ -2,6 +2,16 @@
 
 Each entry records what was decided, by whom, when, and why. Newest first.
 
+## D-013: the useful job's live runs (owner, 2026-12-14)
+
+1. **Local model:** the owner approved downloading `qwen3.5:2b` once, running the changelog job once with a
+   recording, reporting the result honestly, and deleting the model. Done: the run **failed** (Ollama's
+   default 4,096-token context window; see [milestone-2.md](milestone-2.md#live-runs)). Criterion 15 asks for
+   an honest attempt, not a pass, so it is met.
+2. **Claude:** the live Claude run (criterion 14) is **deferred**, as in D-011: it happens when there is an
+   API key, with the owner's approval at the time. Until then the job's passing evidence is the scripted
+   run in CI, which proves the harness, the tool and the verifiers, not a model's skill.
+
 ## D-012: `jsonschema` added; replay serves recorded MCP results; SDK for remote MCP (owner, 2026-12-13)
 
 1. **`jsonschema` approved** as a runtime dependency, for full JSON Schema checks of every MCP tool's
