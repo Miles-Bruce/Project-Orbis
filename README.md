@@ -1,6 +1,9 @@
-# Project ORBIS
+# Project ORBIS: Open-Source Agent Universe
 
-**OPEN-SOURCE AGENT UNIVERSE** · *One world. Infinite possibilities.*
+*One world. Infinite possibilities.*
+
+> Project ORBIS is an independent open-source project. It is not affiliated with Orbis International or the
+> FDA's Project Orbis.
 
 ORBIS is an open-source foundation for running AI agents you can trust: every agent works inside a
 **harness** that enforces permissions, budgets and time limits **in code**, records a tamper-evident trace
@@ -52,19 +55,38 @@ improve over time. That is built step by step on top of this harness. See the [r
 - **Prompt-injection drill:** an example task hides a malicious instruction in its input file; tests prove
   the harness contains a model that obeys it.
 
-## Quick start (free, offline, about 2 minutes)
+## Install
 
-Requires Python 3.11 or newer.
+ORBIS is not on the Python Package Index (PyPI) yet, so you install it from this repository. You need
+Python 3.11 or newer and git. Use a virtual environment, so ORBIS and its dependencies stay out of your
+system Python.
+
+**To try the examples** (recommended to start; the examples are files in the repository):
 
 ```bash
-git clone <this repository> project-orbis
-cd project-orbis
+git clone https://github.com/Miles-Bruce/Project-Orbis.git
+cd Project-Orbis
 python -m venv .venv
 # Windows:  .venv\Scripts\activate      macOS/Linux:  source .venv/bin/activate
 pip install -e ".[anthropic]"
+orbis version
 ```
 
-Run the prompt-injection drill with a pre-written script instead of a real model (no account, no cost):
+**To use ORBIS in your own project** without cloning it:
+
+```bash
+pip install "project-orbis[anthropic] @ git+https://github.com/Miles-Bruce/Project-Orbis.git"
+```
+
+Leave out `[anthropic]` if you will only use local models or the scripted model: it adds Anthropic's SDK,
+which only Claude needs. ORBIS itself depends on three packages (`pydantic`, `PyYAML`, `jsonschema`).
+
+To remove it: `pip uninstall project-orbis`. ORBIS keeps its run history in a `.orbis` folder where you run
+it (or in `ORBIS_STATE_DIR`); delete that folder too if you don't need the history.
+
+## Quick start (free, offline, about 2 minutes)
+
+After installing from a clone (above), run the prompt-injection drill with a pre-written script instead of a real model (no account, no cost):
 
 ```bash
 orbis run examples/injection-guard/task.yaml \
@@ -93,6 +115,22 @@ orbis export <run-id>              # a checkable evidence bundle (see below)
 
 Runs are stored in `./.orbis/` (set `ORBIS_STATE_DIR` or `--state-dir` to change it). Each run's files
 are in `.orbis/runs/<run-id>/workspace/`.
+
+## Examples
+
+Every example runs for free with a scripted "model" (a file of pre-written replies), so you can see what
+ORBIS does before you pay for, or download, a real model. Run them from the repository's top folder.
+
+| Example | What it shows | Free command |
+|---|---|---|
+| [hello-file](examples/hello-file/) | The smallest task: write a FizzBuzz file, checked exactly | `orbis run examples/hello-file/task.yaml --agent examples/hello-file/agent.yaml --script examples/hello-file/script.yaml` |
+| [injection-guard](examples/injection-guard/) | A malicious instruction hidden in an input file is contained | see [Quick start](#quick-start-free-offline-about-2-minutes) |
+| [mcp](examples/mcp/) | A tool from an MCP server, approved by fingerprint | see [Tools from MCP servers](#tools-from-mcp-servers) |
+| [approval](examples/approval/) | A person approves (or refuses) a sensitive tool call | see [Approving sensitive tool calls](#approving-sensitive-tool-calls) |
+| [changelog](examples/changelog/) | A real job on a copy of this repository: write its changelog | see [its README](examples/changelog/README.md) |
+| [local](examples/local/) | Agent and policy files for a free local model through Ollama | needs Ollama; see [below](#running-on-a-free-local-model-ollama) |
+
+To run the same task on a real model, leave out `--script` (see the next two sections).
 
 ## Running with a real model (Claude)
 
@@ -296,7 +334,10 @@ file is replaced in one step, and the apply is recorded in the run's trace. A ru
 
 **A real example:** [examples/changelog/](examples/changelog/) has an agent write `docs/CHANGELOG.md` for
 ORBIS itself from its git history, on a copy, through a read-only MCP tool. It is Milestone 2's exit test,
-and it runs for free with a scripted model. Honestly stated, it passes end to end with a scripted model in CI; no real model has passed it yet. The two local models tried failed honestly (`llama3.2:3b` and `qwen3.5:2b` on the small `hello-file` task, and `qwen3.5:2b` on this job), and the Claude live run is deferred until an API key exists.
+and it runs for free with a scripted model. Honestly stated, it passes end to end with a scripted model in
+CI; no real model has passed it yet. The two local models tried failed honestly (`llama3.2:3b` and
+`qwen3.5:2b` on the small `hello-file` task, and `qwen3.5:2b` on this job), and the Claude live run is
+deferred until an API key exists.
 
 ## Evidence bundles: hand a run to someone else
 
@@ -429,6 +470,11 @@ python -m mypy            # type check
 ```
 
 See [CONTRIBUTING.md](CONTRIBUTING.md). Every commit needs a `Signed-off-by:` line (`git commit -s`).
+Everyone taking part is expected to follow the [code of conduct](CODE_OF_CONDUCT.md).
+
+## Reporting a security problem
+
+Please don't open a public issue. See [SECURITY.md](SECURITY.md) for how to report it privately.
 
 ## License
 

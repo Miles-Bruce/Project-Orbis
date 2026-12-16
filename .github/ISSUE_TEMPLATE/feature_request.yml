@@ -1,0 +1,33 @@
+name: Idea or feature request
+description: Suggest an improvement or a new capability.
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        ORBIS builds one reliable agent harness before adding more agents ("harness before multiplication").
+        Have a look at the [roadmap](https://github.com/Miles-Bruce/Project-Orbis/blob/main/docs/roadmap.md)
+        first: your idea may already be planned for a later milestone.
+  - type: textarea
+    id: problem
+    attributes:
+      label: The problem
+      description: What are you trying to do, and what stops you today?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Your suggestion
+      description: What would you like ORBIS to do? Rough ideas are fine.
+    validations:
+      required: true
+  - type: textarea
+    id: safety
+    attributes:
+      label: Safety and limits
+      description: Does this give agents a new power (a tool, network access, a way to change files)? If so, how should the operator's policy control it?
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives you have considered

@@ -1,0 +1,56 @@
+name: Bug report
+description: ORBIS did something wrong, crashed, or the docs don't match what it does.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting. **Security problems go through [SECURITY.md](https://github.com/Miles-Bruce/Project-Orbis/security/policy), not here.**
+        Never paste real API keys, private files or private prompts. ORBIS traces and recordings can contain
+        prompts and file contents, so read anything before you paste it.
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened
+      description: What you ran, what you expected, and what happened instead.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: How to reproduce it
+      description: The command, and the smallest task, agent and policy files that show the problem. A scripted model (`--script`) is ideal, because anyone can run it for free.
+      render: shell
+    validations:
+      required: true
+  - type: textarea
+    id: output
+    attributes:
+      label: Output
+      description: The error or summary ORBIS printed. `orbis trace <run-id>` output helps too, once you have checked it holds nothing private.
+      render: text
+  - type: input
+    id: version
+    attributes:
+      label: ORBIS version or commit
+      description: Output of `orbis version`, or the commit you installed from.
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Operating system and Python version
+      placeholder: e.g. Windows 11, Python 3.13
+    validations:
+      required: true
+  - type: dropdown
+    id: model
+    attributes:
+      label: Model provider
+      options:
+        - Scripted (no model)
+        - Claude (Anthropic)
+        - OpenAI-compatible server (Ollama, LM Studio, vLLM, OpenAI, ...)
+        - Not related to a model
+    validations:
+      required: true

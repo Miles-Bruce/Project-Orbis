@@ -42,9 +42,53 @@ def test_env_files_are_not_tracked() -> None:
 
 
 def test_required_project_files_exist() -> None:
-    for name in ("LICENSE", "NOTICE", "README.md", "CONTRIBUTING.md", ".gitignore", "pyproject.toml"):
+    for name in (
+        "LICENSE",
+        "NOTICE",
+        "README.md",
+        "CONTRIBUTING.md",
+        "SECURITY.md",
+        "CODE_OF_CONDUCT.md",
+        ".gitignore",
+        "pyproject.toml",
+        ".github/PULL_REQUEST_TEMPLATE.md",
+        ".github/ISSUE_TEMPLATE/config.yml",
+    ):
         assert (REPO_ROOT / name).is_file(), name
     assert "Apache License" in (REPO_ROOT / "LICENSE").read_text(encoding="utf-8")
+
+
+OFFICIAL_NAME = "Project ORBIS: Open-Source Agent Universe"
+# Any spelling of the name's long part, so variants ("OPEN-SOURCE AGENT UNIVERSE", "open source agent
+# universe") are caught too.
+LONG_NAME = re.compile(r"open[\s-]*source[\s-]+agent[\s-]+universe", re.IGNORECASE)
+
+
+def test_official_name_is_written_in_one_place_only() -> None:
+    """D-015: the full name appears once, as the README's title; everything else says "ORBIS"."""
+    readme = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
+    assert readme.splitlines()[0] == f"# {OFFICIAL_NAME}"
+    elsewhere = []
+    for rel in _tracked_files():
+        path = REPO_ROOT / rel
+        if (
+            not path.is_file()
+            or path.suffix == ".pdf"
+            or rel.startswith("docs/alt-plan-from-project-thread/")  # an archived plan, kept as written
+            or rel == "tests/test_repo_hygiene.py"  # this file, which has to spell the name to check it
+        ):
+            continue
+        count = len(LONG_NAME.findall(path.read_text(encoding="utf-8", errors="ignore")))
+        if rel == "README.md":
+            count -= 1
+        if count:
+            elsewhere.append(rel)
+    assert elsewhere == [], f"the full name is written out here too; say ORBIS instead: {elsewhere}"
+
+
+def test_readme_says_who_orbis_is_not_affiliated_with() -> None:
+    readme = " ".join((REPO_ROOT / "README.md").read_text(encoding="utf-8").replace(">", " ").split())
+    assert "not affiliated with Orbis International or the FDA's Project Orbis" in readme
 
 
 LINK = re.compile(r"\]\(([^)\s]+)\)")

@@ -126,7 +126,13 @@ of a Contributor License Agreement (CLA).
 
 ## 8. Naming
 
+- Official name (D-015): written out in full only at the top of the [README](../README.md); everywhere else
+  says "ORBIS". A test checks this.
 - Python import name: `orbis`. CLI command: `orbis`.
 - Distribution name (what `pip install` uses): `project-orbis`.
-- **Not verified:** whether `orbis` or `project-orbis` is free on the Python Package Index, and whether any
-  domain or trademark is available. Nothing will be published until you decide to and we check.
+- **Checked on 2026-12-16:** `project-orbis` has no project on the Python Package Index (PyPI), and nor do
+  `orbis-agents`, `orbis-harness` or `orbis-ai`. Plain `orbis` is taken by an unrelated package. A name
+  is only certain once it is registered, and nothing has been registered. That unrelated `orbis` package
+  may also install a module named `orbis`; if it does, the two can't be installed side by side.
+- **Not checked:** domains and trademarks. Not affiliated with Orbis International or the FDA's Project
+  Orbis (README).

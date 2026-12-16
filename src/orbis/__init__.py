@@ -1,6 +1,6 @@
-"""ORBIS: open-source agent universe.
+"""ORBIS: a secure, observable harness for AI agents.
 
-A secure, observable harness for running AI agents under enforced permissions, budgets, and
+A harness for running AI agents under enforced permissions, budgets, and
 independent verification.
 
 Quick start::

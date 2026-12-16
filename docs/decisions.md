@@ -2,6 +2,19 @@
 
 Each entry records what was decided, by whom, when, and why. Newest first.
 
+## D-015: the official name, and preparing to go public (owner, 2026-12-16)
+
+1. **Name:** the official name stays the one at the top of the [README](../README.md). It is written out in
+   full only there; everywhere else says "ORBIS" (a test checks this). The README states that the project
+   is not affiliated with Orbis International or the FDA's Project Orbis. Trademarks and domains have not
+   been checked.
+2. **Package name:** `project-orbis`, which was free on PyPI when checked on 2026-12-16
+   ([tech-stack.md](tech-stack.md#8-naming)). Nothing is registered yet.
+3. **Public-release preparation:** install steps and an examples table in the README, a
+   [security policy](../SECURITY.md), a [code of conduct](../CODE_OF_CONDUCT.md) (Contributor Covenant 3.0),
+   and issue and pull request templates. The owner reviews all of it before the repository is made public;
+   only the owner changes its visibility.
+
 ## D-014: criterion 12 closed on the scripted run (owner, 2026-12-15)
 
 Milestone 2's acceptance criterion 12 ("the changelog example passes from its recording in CI") is closed on

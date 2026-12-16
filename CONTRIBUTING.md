@@ -3,6 +3,9 @@
 Thank you for helping. ORBIS is early (pre-alpha), so the most useful contributions right now are bug
 reports, tests for failure cases, documentation fixes, and small, focused improvements to the harness.
 
+Ideas and bugs go in [issues](https://github.com/Miles-Bruce/Project-Orbis/issues); the issue forms ask
+for what we need. Security problems go through [SECURITY.md](SECURITY.md) instead.
+
 ## Ground rules
 
 1. **Harness before multiplication.** We are building one reliable agent runtime before many agents.
@@ -43,8 +46,8 @@ pip install -e ".[dev]"
 ```
 
 Exact versions of the runtime dependencies are pinned in `pylock.toml`. After changing `dependencies` in
-`pyproject.toml`, regenerate it with `python -m pip lock . -o pylock.toml` (needs pip 25.1 or newer) and
-ask the owner before adding any new package.
+`pyproject.toml`, regenerate it with `python -m pip lock . -o pylock.toml` (needs pip 25.1 or newer).
+Every new dependency is something users must trust, so please propose it in an issue before adding it.
 
 Before opening a pull request, run the same checks CI runs:
 
@@ -64,11 +67,9 @@ python -m pytest
 
 ## Reporting security problems
 
-Please **do not** open a public issue with details of a vulnerability. Until a private reporting channel
-is set up on the hosting platform, open an issue that only asks the maintainers for a private contact,
-without technical details.
+Please **do not** open a public issue, discussion or pull request about a vulnerability. Report it
+privately as described in [SECURITY.md](SECURITY.md).
 
 ## Code of conduct
 
-A code of conduct will be adopted when community participation begins. Until then: be respectful,
-assume good intent, and keep discussion about the work.
+Everyone taking part in ORBIS is expected to follow the [code of conduct](CODE_OF_CONDUCT.md).

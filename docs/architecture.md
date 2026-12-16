@@ -309,7 +309,7 @@ instead: `import orbis` is unambiguous and matches the brand, while `import univ
 likely to clash with other packages. Milestone 1 uses flat modules; sub-packages appear when a layer grows.
 
 ```
-project-orbis/
+Project-Orbis/
 ├── src/orbis/
 │   ├── __init__.py          # public library API
 │   ├── contracts.py         # TaskContract, AgentGenome, HarnessPolicy, loading, JSON Schema
@@ -344,7 +344,9 @@ project-orbis/
 ├── examples/hello-file/, injection-guard/, local/, mcp/, approval/, changelog/
 ├── tests/
 ├── docs/
-├── pyproject.toml, README.md, CONTRIBUTING.md, LICENSE, NOTICE
+├── .github/              # CI workflow, issue and pull request templates
+├── pyproject.toml, pylock.toml, README.md, CONTRIBUTING.md, SECURITY.md, CODE_OF_CONDUCT.md
+├── LICENSE, NOTICE
 ```
 
 Folders for memory, society, evolution and interfaces are **not created** until the milestone that needs
