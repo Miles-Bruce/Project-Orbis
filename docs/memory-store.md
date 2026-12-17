@@ -121,7 +121,7 @@ added later if benchmarks show SQLite becoming the bottleneck.
 
 ## 6. Scopes, privacy, and the dedup side channel
 
-ORBIS has three memory scopes (from the master context): **private**, **project**, **collective**.
+ORBIS has three memory scopes (from the [vision](vision.md)): **private**, **project**, **collective**.
 
 **Deduplication happens only within one scope.** This is a deliberate security choice. If chunks were
 shared across users, an attacker could store a guessed document and watch whether it was "already there"

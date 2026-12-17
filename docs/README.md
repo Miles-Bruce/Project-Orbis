@@ -4,14 +4,11 @@
 implemented ([acceptance status](milestone-1.md#acceptance-status-2026-12-11)). Milestone 2 is built
 ([status](milestone-2.md); the live Claude run is deferred, D-013). A feature counts as implemented only when the code and tests that prove it exist.
 
-The folder [alt-plan-from-project-thread/](alt-plan-from-project-thread/) holds an alternative plan written
-in another session. It is kept for reference only and is not the plan of record.
-
 Read in this order:
 
 | # | Document | What it answers |
 |---|----------|-----------------|
-| 0 | [Project_ORBIS_Master_Context_for_Claude_Code.pdf](Project_ORBIS_Master_Context_for_Claude_Code.pdf) | The owner's vision and principles (source of truth for intent) |
+| 0 | [vision.md](vision.md) | Where ORBIS is heading and the principles it is built on (intent, not features) |
 | 1 | [architecture.md](architecture.md) | How ORBIS is shaped: the big picture, the harness layers, the agent lifecycle, how data flows |
 | 2 | [memory-store.md](memory-store.md) | Design of the "tiny pieces" lossless chunk store and its semantic layer |
 | 3 | [tech-stack.md](tech-stack.md) | Language and dependency choices, with trade-offs and a recommendation |

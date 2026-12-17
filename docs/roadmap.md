@@ -18,8 +18,8 @@ flowchart LR
     M6 --> M7
 ```
 
-How this maps to the master context's phases: Phase 1 = M1 and M2. Phase 2 = M4. Phase 3 = M5 and M6.
-Phase 4 = M7+. The memory store (M3) is pulled earlier than the master context implies because it is a
+How this maps to the [vision](vision.md)'s phases: Phase 1 = M1 and M2. Phase 2 = M4. Phase 3 = M5 and M6.
+Phase 4 = M7+. The memory store (M3) is pulled earlier than the vision implies because it is a
 signature feature and does not depend on multi-agent work. Who this is for and why:
 [positioning.md](positioning.md).
 
@@ -28,7 +28,8 @@ signature feature and does not depend on multi-agent work. Who this is for and w
 ## M0: Planning and repository foundation (done)
 
 - Planning package in `docs/` (this set of documents).
-- Git repository initialised; master context PDF stored in `docs/`.
+- Git repository initialised; the original vision brief (a PDF) stored in `docs/` (replaced by
+  [vision.md](vision.md) in D-016).
 - **Exit:** owner approves the plan.
 
 ## M1: Single-agent secure harness (implemented; live Claude run deferred, D-011)

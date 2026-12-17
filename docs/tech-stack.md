@@ -18,7 +18,7 @@ what it is, why we picked it, what we gave up, and when it enters the project.
 | Already on your machine | Python 3.13.2 ✔ | Node 22 ✔ |
 
 **Recommendation: Python for the core runtime, library, and CLI.** It has the deepest agent and data
-ecosystem, it is the language the master context proposes, it is very readable, and the chunk store and
+ecosystem, it is the language the original vision brief proposed, it is very readable, and the chunk store and
 benchmarks benefit from it. If we build a web dashboard later (Milestone 5 or after), that part can use
 TypeScript; it would talk to the Python core over an API, so the two never tangle.
 
@@ -33,7 +33,7 @@ benchmarks show this matters, we can add a small compiled helper later without c
 | Dependency | Purpose | Why this one | Alternative considered |
 |---|---|---|---|
 | **pydantic** (v2) | Validate Task Contracts, Agent Genomes, tool arguments; export JSON Schema | The standard for typed validation in Python; generated JSON Schemas let *other languages* validate ORBIS files too (portability) | Hand-written validation: more code, more bugs |
-| **PyYAML** | Read `.yaml` genome and task files | YAML is the most human-friendly format for these files, and the master context uses it. We use `safe_load` only, which cannot construct arbitrary objects | TOML (stdlib reader, but awkward for nested lists); JSON (no comments) |
+| **PyYAML** | Read `.yaml` genome and task files | YAML is the most human-friendly format for these files, and the original vision brief used it. We use `safe_load` only, which cannot construct arbitrary objects | TOML (stdlib reader, but awkward for nested lists); JSON (no comments) |
 | **anthropic** (optional extra) | Talk to Claude | Official SDK (D-005); installed only with `pip install project-orbis[anthropic]` | Raw HTTP: more code to maintain |
 | **Standard library** | `sqlite3` (state), `argparse` (CLI), `hashlib`, `json`, `pathlib`, `logging` | Zero install cost, stable for decades | |
 
@@ -115,7 +115,7 @@ sharing and analysis.
 | Common in AI infrastructure | Very (Kubernetes, TensorFlow, many agent frameworks; MCP and A2A ecosystems) | Very |
 
 **Recommendation: Apache-2.0.** For a project that hopes for many outside contributors and company
-adoption, the patent grant protects users and contributors. The master context already names Apache-2.0
+adoption, the patent grant protects users and contributors. The original vision brief already named Apache-2.0
 as the selected license, so this confirms that choice rather than changing it.
 
 **Contributions:** we propose the lightweight **Developer Certificate of Origin (DCO)**: contributors add a

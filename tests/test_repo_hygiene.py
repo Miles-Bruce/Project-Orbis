@@ -74,7 +74,6 @@ def test_official_name_is_written_in_one_place_only() -> None:
         if (
             not path.is_file()
             or path.suffix == ".pdf"
-            or rel.startswith("docs/alt-plan-from-project-thread/")  # an archived plan, kept as written
             or rel == "tests/test_repo_hygiene.py"  # this file, which has to spell the name to check it
         ):
             continue
@@ -98,7 +97,7 @@ def test_relative_links_in_markdown_resolve() -> None:
     """Every relative link in a tracked Markdown file points at a file or folder that exists."""
     broken = []
     for name in _tracked_files():
-        if not name.endswith(".md") or name.startswith("docs/alt-plan-from-project-thread/"):
+        if not name.endswith(".md"):
             continue
         path = REPO_ROOT / name
         for target in LINK.findall(path.read_text(encoding="utf-8")):

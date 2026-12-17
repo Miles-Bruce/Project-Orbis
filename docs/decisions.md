@@ -2,6 +2,20 @@
 
 Each entry records what was decided, by whom, when, and why. Newest first.
 
+## D-016: planning material removed before going public (owner, 2026-12-18)
+
+1. The original vision brief (a PDF written as instructions for an AI coding assistant) is replaced by
+   [vision.md](vision.md), a short public summary of the same vision and principles without the
+   assistant instructions.
+2. The alternative plan folder (`docs/alt-plan-from-project-thread/`, D-007) is removed.
+3. Both are removed from the current files only. The git history is **not** rewritten, so earlier
+   commits still contain them.
+4. Conduct reports go through GitHub's private reporting for now, like security reports
+   ([CODE_OF_CONDUCT.md](../CODE_OF_CONDUCT.md)). The owner has switched private vulnerability reporting
+   on.
+5. The local backup of the history from before the 2026-12-14 rewrite (`refs/original`, never pushed) is
+   deleted.
+
 ## D-015: the official name, and preparing to go public (owner, 2026-12-16)
 
 1. **Name:** the official name stays the one at the top of the [README](../README.md). It is written out in
@@ -107,10 +121,10 @@ on by default so a run is not lost to a classifier false positive. Effects:
 
 | ID | Decision | Notes |
 |---|---|---|
-| D-001 | **Base plan:** the planning package in `docs/` is approved, plus three ideas from the alternative package in [alt-plan-from-project-thread/](alt-plan-from-project-thread/) | See D-002 to D-004 |
+| D-001 | **Base plan:** the planning package in `docs/` is approved, plus three ideas from an alternative package written in another session (removed in D-016; still in the git history) | See D-002 to D-004 |
 | D-002 | **Planted "bad instruction" test:** the Milestone 1 examples include an input file containing a prompt-injection attempt, and tests prove the harness contains it | Adopted from the alternative plan |
 | D-003 | **Tamper-evident trace:** each trace event includes the hash of the previous event (a hash chain), and `orbis trace --verify` checks it | Tamper-*evident*, not tamper-*proof*: someone with write access to the database can recompute the chain. The final hash is printed at the end of each run so it can be noted elsewhere |
 | D-004 | **Read-and-write file tools:** Milestone 1 ships `read_file` and `write_file`, both confined to the run workspace | Adopted from the alternative plan; previously `read_file` was M2 |
 | D-005 | **First real model provider:** Claude through Anthropic's official Python SDK. The free OpenAI-compatible adapter (Ollama and others) follows in Milestone 2 | Live runs cost roughly $0.02 to $0.05 each and only happen with the owner's approval. Tests never call a paid API |
 | D-006 | **License:** Apache-2.0. **Contributions:** Developer Certificate of Origin, with a `Signed-off-by:` line on every commit | |
-| D-007 | **Alternative plan folder:** kept in `docs/alt-plan-from-project-thread/` as reference, to be deleted later once nothing in it is still needed | Deleting it requires the owner's go-ahead |
+| D-007 | **Alternative plan folder:** kept in `docs/alt-plan-from-project-thread/` as reference, to be deleted later once nothing in it is still needed | Deleting it requires the owner's go-ahead. Removed in D-016 |

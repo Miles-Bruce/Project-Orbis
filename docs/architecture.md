@@ -58,7 +58,7 @@ library, so they can never disagree about behaviour.
 
 ## 3. The five systems mapped onto the build order
 
-The master context names five long-term systems. Here is where each starts, so nobody builds them all at
+The [vision](vision.md) names five long-term systems. Here is where each starts, so nobody builds them all at
 once:
 
 | System | What it does | First appears | Seed in Milestone 1 |
@@ -304,7 +304,7 @@ that reason is recorded in the trace.
 
 ## 11. Code layout (as built in Milestone 1)
 
-The master context suggests a top-level folder called `universe/`. The Python package is named `orbis`
+The original vision brief suggested a top-level folder called `universe/`. The Python package is named `orbis`
 instead: `import orbis` is unambiguous and matches the brand, while `import universe` is generic and
 likely to clash with other packages. Milestone 1 uses flat modules; sub-packages appear when a layer grows.
 
