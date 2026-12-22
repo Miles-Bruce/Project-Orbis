@@ -2,7 +2,8 @@
 
 > Status: **approved** 2026-12-22 with the recommended answers (D-020), and two additions from the owner the
 > same day (D-021: a small-notes corpus with 1 and 2 KiB pieces in the sweep; refusing common API-key shapes).
-> Being built (steps 0 to 4 done, and a shrink round after step 3). The `backports.zstd` package is approved for it (D-019). Last reviewed: 2026-12-22.
+> **Built** (steps 0 to 6, a shrink round after step 3 and an index round after step 4; see the
+> [acceptance status](#acceptance-status-2026-12-23)). Automatic dictionary training is postponed (D-023). The `backports.zstd` package is approved for it (D-019). Last reviewed: 2026-12-22.
 
 ## Goal
 
@@ -338,7 +339,7 @@ or uses the network, CI green on Linux and Windows. **No package other than `bac
     (ratio 1.34, savings 29.7%). A zstd dictionary adds about 27 points at 8 KiB. Notes under 1 KB still take
     more room stored than raw at every setting (-54% at 8 KiB, about -36% at best with a dictionary).
   - **Ingest is limited by the disk, not the chunker:** each stored version is one durable transaction,
-    about 15 ms on this laptop, so many small items store at under 1 MB/s while the chunker alone runs at
+    about 15 ms on this laptop (an informal timing, not in the results file), so many small items store at under 1 MB/s while the chunker alone runs at
     about 14 MB/s.
   - 17 of the 33 measured expectations held and 16 did not; the report lists each one. The 3 search
     expectations wait for step 4.
@@ -377,8 +378,8 @@ or uses the network, CI green on Linux and Windows. **No package other than `bac
   - Word rules, fixed before the questions were run: lower-case letters and digits, a fixed list of common
     English words left out, a final "s" dropped. No other stemming, no synonyms.
   - **A plain-Python index, not SQLite's FTS5.** FTS5 is present here, but deleting from it without keeping
-    a second copy of the text needs SQLite 3.43 or newer, which not every supported Python has. A quick
-    measurement put FTS5 at about half the size of this index. The index is one row per word and item,
+    a second copy of the text needs SQLite 3.43 or newer, which not every supported Python has. A quick,
+    informal measurement (not in a results file) put FTS5 at about half the size of this index. The index is one row per word and item,
     holding a packed list of units and counts. It belongs to one scope, counts against the scope limit, and
     a forgotten item's words leave the file (a test checks it).
   - **Results** ([2026-12-22-win11-laptop-search.md](../evaluations/memory/results/2026-12-22-win11-laptop-search.md),
@@ -459,6 +460,66 @@ or uses the network, CI green on Linux and Windows. **No package other than `bac
     one lock around every call.
   - **What the scripted example doesn't prove:** a scripted model writes its files whatever memory returned,
     so the example's verifiers pass even if the store was refused. The tests check what memory returned.
+
+- **Part 3, automatic dictionary training: measured, postponed, not built (D-023).** A trained zstd
+  dictionary makes small pieces much smaller, but makes some forgets slower and the file bigger for a while.
+  From the [third results](../evaluations/memory/results/2026-12-22-win11-laptop-index.md), at the shipped
+  piece size and zstd level:
+
+  | | Without a dictionary | With one |
+  |---|---:|---:|
+  | All text corpora, stored | 27.13 MB | 21.76 MB |
+  | Notes, bytes per version (2,075 raw) | 1,292 | 835 |
+  | Notes 200 B to 1 KB (469 raw) | 481 | 404 |
+  | Notes 200 to 300 B (242 raw) | 412 | 379 |
+  | Forget a note | 125 ms | 1,212 ms if the dictionary learned from it (8.03 MB recompressed) |
+  | File size after that forget | | +54.7% until a new dictionary is trained |
+
+  Notes of 200 to 300 B stay bigger than raw even with a dictionary. The store keeps
+  `MemoryStore.train_dictionary` for the benchmark; nothing trains one by itself, and there is no setting for
+  it. If it is picked up later, the recommendation is an optional setting, off by default.
+- **After step 5 (owner review): forget says what it can't reach.** `orbis memory forget` cleans `memory.db`
+  only. Runs that stored or read the item keep copies in `.orbis/runs/` and in `.orbis/orbis.db` (the saved
+  conversation; and the trace, which keeps the first 300 characters of what `memory_store` was asked to
+  save, though never the recalled text). The question and the final message say so and list the runs whose
+  trace shows they used the item ([usage.py](../src/orbis/memory/usage.py)). It also reports the content
+  removed for small notes, which used to print as "0 piece(s) deleted".
+- **Step 6, the docs pass:** README, architecture, `memory-store.md`, roadmap and threat model brought in line
+  with what is built, and the table below.
+
+## Acceptance status (2026-12-23)
+
+Every line was checked against the code, the tests or a committed results file. Tests are in `tests/`; CI runs
+them on Linux (Python 3.11 to 3.14) and Windows (3.11 and 3.14).
+
+**Exit test**
+
+| # | Met? | Proof |
+|---|------|-------|
+| 1. Exact rebuild 100%, results committed with the losses | Yes | 744,199 of 744,199, 785,102 of 785,102 and 860,358 of 860,358 versions in the [first](../evaluations/memory/results/2026-12-22-win11-laptop.md), [second](../evaluations/memory/results/2026-12-22-win11-laptop-format2.md) and [third](../evaluations/memory/results/2026-12-22-win11-laptop-index.md) results. Each report lists every baseline, and the expectations that did not hold (16, 14 and 14 of 33) |
+| 2. Scope isolation in CI | Yes | `test_memory_tools.py`: `test_a_scope_outside_the_grant_looks_exactly_like_an_empty_one`, `test_the_private_scope_is_the_agents_own`; `test_memory_store.py`: `test_scopes_are_separate_including_dedup` |
+| 3. The memory example in CI, replay and resume | Yes, with a scripted model | `test_memory_tools.py`: `test_the_memory_example_stores_in_one_run_and_recalls_in_the_next`, `test_replay_serves_recorded_results_without_the_store`, `test_a_run_killed_after_storing_does_not_store_twice_when_resumed`. **Not shown:** that a real model uses memory well; none has been tried |
+| 4. Damage is caught | Yes | `test_memory_store.py`: `test_a_flipped_byte_in_a_stored_piece_fails_the_read`, `test_a_decompression_bomb_is_refused`, `test_forget_removes_the_bytes_from_the_database_file`, `test_forgotten_bytes_are_gone_from_items_kept_in_their_record` |
+
+**Acceptance criteria**
+
+| # | Met? | Proof |
+|---|------|-------|
+| 1. Exact rebuild, checked on every read | Yes | `test_items_rebuild_exactly`, `test_byte_ranges_read_exactly` and the flipped-byte test. A byte-range read checks every piece it touches, not the whole item |
+| 2. Decompression capped | Yes | `test_memory_codec.py`: `test_a_decompression_bomb_is_stopped_at_the_recorded_size` |
+| 3. No deduplication across scopes | Yes | `test_scopes_are_separate_including_dedup`, `test_an_item_pointing_at_another_scopes_piece_is_caught`, `test_a_dictionary_belongs_to_one_scope` |
+| 4. Only the four tools, only granted scopes, nothing revealed | Yes | `test_the_grant_is_what_the_agent_asks_the_task_allows_and_the_policy_grants` and the exit test 2 tests |
+| 5. Recalled text labelled untrusted, with provenance | Yes | `test_search_and_read_return_labelled_untrusted_text_with_where_it_came_from` |
+| 6. Storing is sensitive by default; secrets refused; quotas hold | Yes | `test_each_store_needs_a_persons_yes_by_default`, `test_secrets_are_refused_and_nothing_is_stored`, `test_common_key_shapes_are_refused_without_repeating_the_key`, `test_the_scope_limit_holds_and_a_refused_store_leaves_nothing`. The approval prompt was tested by machine only up to the key press |
+| 7. Only the owner forgets; pieces removed, file compacted | Yes, in `memory.db` | `test_agents_have_no_way_to_forget`, `test_forget_keeps_pieces_another_item_still_uses`. Copies in run files and run history stay; forget says so |
+| 8. Replay never touches the store; resume never stores twice | Yes | The exit test 3 tests, and `test_a_replay_that_asks_memory_something_else_diverges` |
+| 9. Every memory action is in the trace | **Partly** | Every *agent* action is, refusals included. **Owner commands** (`add`, `copy`, `forget`) run outside any run and are in no trace: `add` and `copy` leave provenance on the item, and `forget` leaves nothing |
+| 10. One command, no downloads, results name machine, Python and commit | Yes | `python -m orbis.memory.bench --machine <label>`; the header of each results file; `test_the_smoke_report_is_complete` |
+| 11. Every number comes from a committed results file | **Mostly** | The three results files and two search results; savings is defined at the top of each benchmark report, and small notes have their own table. Exceptions, now marked where they appear: two informal timings above, and the step 4 index's sizes, which come from the committed [index design comparison](../evaluations/memory/index-designs/README.md) |
+| 12. README and threat model describe it, limits included | Yes | [README](../README.md#the-memory-store), [threat-model.md](threat-model.md) T40 to T44 |
+
+**Not met, in one place:** criterion 9 for owner commands; the size goal for notes of 200 to 300 B (+70% over
+raw, so tiny notes cost more than they weigh); and no real model has used the memory tools yet.
 
 ## Exit test
 

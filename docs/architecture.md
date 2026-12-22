@@ -1,7 +1,7 @@
 # ORBIS architecture overview
 
 > Status: **approved** 2026-12-11 ([decisions.md](decisions.md)).
-> Last reviewed: 2026-12-11.
+> Last reviewed: 2026-12-23.
 
 ## 1. The idea in plain language
 
@@ -103,7 +103,7 @@ flowchart TB
 |---|---|---|
 | 1. Execution environment | Each run gets its own folder. File tools cannot escape it (path traversal and symlink checks). M2: a task may start from a copy of a real folder named in the policy; writes are limited to the task's `write_paths`; `orbis apply` copies changes back after review. | Container sandbox (M5+), network policy |
 | 2. Tool interface | Tool registry; each tool declares a typed input schema, a risk level, and a timeout. Arguments are validated before the tool runs. | MCP tools wrapped as ORBIS tools (M2) |
-| 3. Context management | System prompt assembled from Genome (identity, purpose) + Task Contract (objective, requirements, acceptance criteria in words). | Memory recall (M3), token budgeting and summaries |
+| 3. Context management | System prompt assembled from Genome (identity, purpose) + Task Contract (objective, requirements, acceptance criteria in words). M3: recalled memory enters as labelled, untrusted data. | Token budgeting and summaries |
 | 4. Lifecycle | One agent, one run loop, a state machine (below), bounded retries after failed verification. | Delegation trees (M4), checkpoints and resume (M2) |
 | 5. Observability | Every step writes a structured event to SQLite. `orbis trace` renders a readable timeline; JSONL export. M2: `orbis export` writes an evidence bundle that `orbis verify-bundle` checks offline. | Live trace view (M5), OpenTelemetry export |
 | 6. Verification | Verifiers declared in the Task Contract run in harness code, not inside the agent. M2 adds `file_contains_all`, `file_matches`, `json_schema` and `files_unchanged`; pattern and schema checks run in a separate, time-limited process. | Test-command verifiers in a sandbox, reviewer agents (M4) |
@@ -121,7 +121,7 @@ classDiagram
         purpose
         model: provider, model, params
         tools: list of tool names
-        memory_scope: none | private | project
+        memory_scope: none, or a list of private / project:name
         autonomy: supervised | bounded
         limits: default limits
         evaluation: required checks
@@ -239,9 +239,12 @@ sequenceDiagram
     U->>CLI: orbis trace RUN_ID
 ```
 
-## 8. Memory and the chunk store (Milestone 3, preview)
+## 8. Memory and the chunk store (Milestone 3)
 
-The "tiny pieces" store has its own design document: [memory-store.md](memory-store.md). In one picture:
+The "tiny pieces" store has its own design document: [memory-store.md](memory-store.md). Agents reach it only
+through four governed tools (`memory_list`, `memory_search`, `memory_read`, `memory_store`), in scopes that
+the genome asks for, the task allows and the policy grants. Recalled text enters the context as untrusted
+data. In one picture:
 
 ```mermaid
 flowchart LR
@@ -253,8 +256,8 @@ flowchart LR
     ref --> manifest["Manifest: ordered list of chunk IDs<br/>+ length + whole-file hash"]
     comp --> manifest
     manifest --> rebuild["Rebuild: concatenate chunks,<br/>check whole-file hash = exact original"]
-    src --> sem["Semantic layer:<br/>summaries + embeddings<br/>(points back to byte ranges)"]
-    sem --> recall["Agents recall meaning<br/>without loading everything"]
+    src --> sem["Text units + keyword search<br/>(exact byte ranges)"]
+    sem --> recall["Agents find passages<br/>without loading everything"]
 ```
 
 ## 9. Working with other agents and tools (open standards)
@@ -338,18 +341,24 @@ Project-Orbis/
 │   ├── verify_worker.py     # pattern and schema checks in a separate, time-limited process (M2)
 │   ├── errors.py
 │   ├── cli.py               # the `orbis` command (also `python -m orbis`)
-│   ├── memory/              # the memory store (M3, being built)
+│   ├── memory/              # the memory store (M3)
 │   │   ├── chunker.py       # content-defined chunking (FastCDC)
 │   │   ├── codec.py         # zstd with capped decompression (compression.zstd or backports.zstd)
 │   │   ├── guard.py         # refuses named secrets and API-key shapes before storing
-│   │   └── store.py         # the lossless store: pieces, manifests, scopes, forget, verify
+│   │   ├── store.py         # the lossless store: pieces, manifests, scopes, forget, verify
+│   │   ├── units.py         # text units: headings, paragraphs, code blocks, Python definitions
+│   │   ├── index.py         # keyword search (BM25), read at search time or from a stored index
+│   │   ├── agent_tools.py   # the agents' memory tools, their grants, and replay from a recording
+│   │   ├── usage.py         # which runs stored or read an item, from the trace
+│   │   └── bench/           # the benchmark: python -m orbis.memory.bench
 │   └── models/
 │       ├── base.py          # ModelAdapter interface + normalized types
 │       ├── scripted.py      # offline, deterministic adapter
 │       ├── anthropic_adapter.py  # Claude via the official SDK (D-005)
 │       ├── openai_compat.py # OpenAI-compatible servers (Ollama, vLLM, ...), standard library only
 │       └── recording.py     # record a run's model traffic; replay it for free (M2)
-├── examples/hello-file/, injection-guard/, local/, mcp/, approval/, changelog/, mcp-server/
+├── examples/hello-file/, injection-guard/, local/, mcp/, approval/, changelog/, mcp-server/, memory/
+├── evaluations/memory/   # benchmark expectations, questions and results
 ├── tests/
 ├── docs/
 ├── .github/              # CI workflow, issue and pull request templates

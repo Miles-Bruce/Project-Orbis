@@ -2,6 +2,16 @@
 
 Each entry records what was decided, by whom, when, and why. Newest first.
 
+## D-023: memory step 5 accepted; automatic dictionary training postponed (owner, 2026-12-23)
+
+1. **Step 5, the agents' memory tools, is accepted**, including that tasks sent through `orbis mcp serve` get
+   no memory.
+2. **Automatic dictionary training (part 3 of the shrink round) is postponed.** It was measured, not built:
+   notes shrink from 1,292 to 835 bytes per version, but forgetting something a dictionary learned from
+   takes 1,212 ms instead of 125 ms and leaves the file 54.7% bigger until a new one is trained
+   ([third results](../evaluations/memory/results/2026-12-22-win11-laptop-index.md), and the table in
+   [milestone-3.md](milestone-3.md)).
+
 ## D-022: three fixes before step 3; v0.3.1 prepared from a release branch (owner, 2026-12-22)
 
 The owner found three gaps, each fixed with tests that failed first:

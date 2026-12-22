@@ -2,7 +2,8 @@
 
 **Status: plan approved by the owner on 2026-12-11** (see [decisions.md](decisions.md)). Milestone 1 is
 implemented ([acceptance status](milestone-1.md#acceptance-status-2026-12-11)). Milestone 2 is built
-([status](milestone-2.md); the live Claude run is deferred, D-013). A feature counts as implemented only when the code and tests that prove it exist.
+([status](milestone-2.md); the live Claude run is deferred, D-013). Milestone 3 is built
+([acceptance status](milestone-3.md#acceptance-status-2026-12-23)). A feature counts as implemented only when the code and tests that prove it exist.
 
 Read in this order:
 
@@ -17,9 +18,12 @@ Read in this order:
 | 6 | [milestone-1.md](milestone-1.md) | Exactly what Milestone 1 delivers, and how we prove it works |
 | 7 | [milestone-2.md](milestone-2.md) | The Milestone 2 plan: second provider, MCP tools, approvals, resume, evidence bundle, useful-job exit test (built; live Claude run deferred) |
 | 7b | [milestone-2-5.md](milestone-2-5.md) | ORBIS as an MCP server: other tools hand ORBIS a task through one tool (built) |
-| 7c | [milestone-3.md](milestone-3.md) | The Milestone 3 plan: the memory store and its honest benchmark plan (approved, being built) |
+| 7c | [milestone-3.md](milestone-3.md) | The Milestone 3 plan: the memory store and its honest benchmark plan (built) |
 | 8 | [decisions.md](decisions.md) | What the owner decided, and when |
 | 9 | [positioning.md](positioning.md) | Who ORBIS is for, how it is used, how it compares, adoption risks (reviewed; §7 partly adopted) |
+
+Working notes: [progress.md](progress.md) (where the build stands and how to continue) and
+[pending-approvals.md](pending-approvals.md) (what waits for the owner's yes).
 
 ## Conventions used in these docs
 

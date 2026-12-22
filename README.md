@@ -29,9 +29,10 @@ improve over time. That is built step by step on top of this harness. See the [r
 > Claude live run is deferred until an API key exists.
 > Milestone 2.5 is built and tested: ORBIS as an MCP server, so other AI tools can hand it a task
 > ([details](#use-orbis-from-other-ai-tools-mcp-server)).
-> Milestone 3, the memory store, is being built: the store, its owner commands, keyword search and the
-> agents' memory tools work; the docs pass is next. Multi-agent teams and A2A interoperability are **planned, not built**. Do not use ORBIS for
-> anything important yet.
+> Milestone 3 is built and tested: a memory that lasts between runs, exact and split into scopes, with
+> keyword search and memory tools for agents ([details](#the-memory-store)). It has been tested with a
+> scripted model only. Multi-agent teams and A2A interoperability are **planned, not built**. Do not use
+> ORBIS for anything important yet.
 
 ## What works today
 
@@ -57,6 +58,8 @@ improve over time. That is built step by step on top of this harness. See the [r
   free, deterministic runs.
 - **Prompt-injection drill:** an example task hides a malicious instruction in its input file; tests prove
   the harness contains a model that obeys it.
+- **Memory between runs:** agents store and recall notes in scopes the operator grants; every read is
+  re-checked by SHA-256, and saving needs a person's yes by default (Milestone 3, see below).
 - **Usable from other AI tools:** `orbis mcp serve` offers one MCP tool, `run_task_contract`, under the
   operator's rules (Milestone 2.5, see below).
 
@@ -85,7 +88,7 @@ pip install "project-orbis[anthropic] @ git+https://github.com/Miles-Bruce/Proje
 
 Leave out `[anthropic]` if you will only use local models or the scripted model: it adds Anthropic's SDK,
 which only Claude needs. ORBIS itself depends on three packages (`pydantic`, `PyYAML`, `jsonschema`), plus
-`backports.zstd` on Python 3.11 to 3.13 for the memory store being built (3.14 has zstd built in).
+`backports.zstd` on Python 3.11 to 3.13 for the memory store (3.14 has zstd built in).
 
 To remove it: `pip uninstall project-orbis`. ORBIS keeps its run history in a `.orbis` folder where you run
 it (or in `ORBIS_STATE_DIR`); delete that folder too if you don't need the history.
@@ -413,11 +416,13 @@ Two things to know:
   consistent bundle. To rule that out, compare the final hash that `verify-bundle` prints with the one
   ORBIS printed when the run ended, kept somewhere else (a commit message, a ticket).
 
-## The memory store (being built)
+## The memory store
 
 Milestone 3 gives agents a memory that lasts between runs ([plan](docs/milestone-3.md)). The store, its
 owner commands, keyword search and the agents' memory tools are built and tested; measured sizes and speeds,
-losses included, are in [evaluations/memory/results/](evaluations/memory/results/). For the owner:
+losses included, are in [evaluations/memory/results/](evaluations/memory/results/). Two of those losses: the
+store is bigger than a plain `tar` + zstd archive of the same files, and notes of 200 to 300 bytes take more
+room stored than raw. For the owner:
 
 ```bash
 orbis memory add project:docs notes/plan.md plan.md   # store a file (a new version if it changed)
@@ -514,7 +519,7 @@ Full analysis: [docs/threat-model.md](docs/threat-model.md).
 
 ## Known limitations
 
-- One agent, one task at a time. No delegation, memory or A2A yet. Only local MCP servers (stdio) are
+- One agent, one task at a time. No delegation or A2A yet. Only local MCP servers (stdio) are
   supported.
 - Tools run in the ORBIS process. That is fine for the two file tools, and it is why no tool can run
   shell commands or code yet.
@@ -531,7 +536,11 @@ Full analysis: [docs/threat-model.md](docs/threat-model.md).
 - ORBIS's own MCP server is local only (stdio, started by the calling tool): no remote access, one run at a
   time, and no way to approve sensitive tools through it. A cancel takes effect between steps, so a model
   call already under way finishes (and is paid for) first.
-- The memory store is being built: agents can't use it yet, and its savings haven't been measured.
+- The memory tools have been tested with a scripted model only; no real model has used them yet. Search is by
+  keyword, so it misses passages worded differently. A label saying recalled text is untrusted doesn't make a
+  model immune to it, so read what you approve for storing.
+- Memory is lossless, not magic: random or already-compressed data doesn't shrink, very small notes take more
+  room than their text, and `orbis memory add`, `copy` and `forget` are not recorded in any trace.
 - Evidence bundles are not signed. `verify-bundle` checks the diff and the recording in a bundle only
   against the manifest's hashes; it does not replay the recording.
 

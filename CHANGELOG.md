@@ -7,7 +7,7 @@ file formats, commands or the library API.
 
 ## [Unreleased]
 
-Milestone 3, the memory store ([plan](docs/milestone-3.md), approved), is being built.
+Milestone 3, the memory store ([plan and acceptance status](docs/milestone-3.md#acceptance-status-2026-12-23)).
 
 ### Added
 

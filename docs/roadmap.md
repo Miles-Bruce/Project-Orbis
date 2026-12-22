@@ -1,7 +1,7 @@
 # ORBIS roadmap
 
 > Status: **approved** 2026-12-11. Milestones are ordered by dependency, not by date. The order may change when
-> evidence from earlier milestones suggests a better sequence. Last reviewed: 2026-12-11.
+> evidence from earlier milestones suggests a better sequence. Last reviewed: 2026-12-23.
 
 ## Dependency map
 
@@ -72,7 +72,7 @@ test**, a fixed **build order**, and an **`orbis export` evidence bundle**.
 - Moved here from M6 by the owner (D-017, resolving O1). M6 keeps A2A, HTTP and `recall_memory`.
 - Plan and as-built notes: [milestone-2-5.md](milestone-2-5.md), approved with three changes (D-018).
 
-## M3: Tiny-pieces memory store
+## M3: Tiny-pieces memory store (built and tested)
 
 Design: [memory-store.md](memory-store.md). **Plan (approved, D-020):** [milestone-3.md](milestone-3.md).
 It narrows the list below: keyword search instead of summaries and embeddings (those come later), no
@@ -88,6 +88,10 @@ collective scope, local or generated benchmark corpora, and the AI-judge verifie
 - ~~AI-judge verifier~~ (moved from M2 by D-010, then to M4 by D-020).
 - **Exit:** 100% exact rebuild across all benchmark corpora; savings reported against baselines, including
   the cases where we lose; scope isolation tests pass.
+- **As built (2026-12-23):** the store, owner commands, benchmark, keyword search and agent memory tools, with
+  every exit test met using a scripted model. Not built: summaries and embeddings (later), automatic
+  dictionary training (postponed, D-023). What isn't met is listed in the
+  [acceptance status](milestone-3.md#acceptance-status-2026-12-23).
 
 ## M4: Bounded multi-agent teams (Agent Society v1)
 

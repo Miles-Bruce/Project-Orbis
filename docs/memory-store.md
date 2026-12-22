@@ -1,8 +1,9 @@
 # The "tiny pieces" memory store
 
-> Status: **proposed design**, scheduled for Milestone 3. Nothing here is implemented yet.
-> The Milestone 3 plan, [milestone-3.md](milestone-3.md) (approved, D-020), narrows it: no summaries, embeddings or
-> collective scope in M3, and local or generated benchmark corpora. Last reviewed: 2026-12-22.
+> Status: **the storage layer, text units, keyword search and agent tools are built** (Milestone 3). What was
+> built, how it differs from this design, and the measured results are in [milestone-3.md](milestone-3.md).
+> **Not built:** summaries, embeddings and the collective scope (later milestones), and automatic dictionary
+> training (measured and postponed, D-023). Those parts are marked below. Last reviewed: 2026-12-23.
 
 ## 1. What it is, in plain language
 
@@ -11,16 +12,17 @@ that appears more than once**, shrinking each piece, and writing down a recipe f
 then piece 4, then piece 92 ...". To read a book you follow its recipe, and you get back **exactly** the
 original, byte for byte.
 
-On top of that, ORBIS keeps short summaries and "meaning fingerprints" (embeddings) of the pieces, so an
-agent can ask *"what do we know about authentication?"* and get back the relevant parts **without loading
-the whole library**.
+On top of that, an agent can search for words and get back the passages that match best **without loading
+the whole library**. Later, short summaries and "meaning fingerprints" (embeddings) could answer a question
+worded differently from the text; they are designed here but not built.
 
 Two layers, two different promises:
 
 | Layer | Promise | Lossy? |
 |---|---|---|
 | **Storage layer** (chunks + recipes) | Rebuilds the original *exactly*, and proves it with a hash check | **No, lossless** |
-| **Semantic layer** (summaries + embeddings) | Helps agents find and understand content cheaply | **Yes**, and always labelled as such. It points back to the exact bytes. |
+| **Search** (text units + keyword ranking) | Finds passages by their words | No: each result is an exact byte range |
+| **Semantic layer** (summaries + embeddings; *not built*) | Helps agents find and understand content cheaply | **Yes**, and always labelled as such. It points back to the exact bytes. |
 
 ## 2. Honest limits (read this before the marketing)
 
@@ -43,25 +45,27 @@ These are mathematical facts, not engineering shortcomings:
    cheap semantic recall. Our benchmarks will compare against that strong baseline and report when we lose.
 
 **ORBIS will only ever publish savings numbers produced by the benchmark suite in §8, with the corpus,
-settings, and baseline named next to the number.**
+settings, and baseline named next to the number.** Measured so far: the store is bigger than a plain `tar` +
+zstd archive on every corpus, and notes of 200 to 300 bytes take more room stored than raw
+([results](../evaluations/memory/results/)).
 
 ## 3. Ingest pipeline
 
 ```mermaid
 flowchart TB
-    in["Input bytes<br/>(file, message, tool output)"] --> scope{"Which scope?<br/>private / project / collective"}
-    scope --> cdc["Content-defined chunking<br/>(FastCDC-style rolling hash)<br/>min 2 KiB, avg 8 KiB, max 64 KiB (tunable)"]
+    in["Input bytes<br/>(file, message, tool output)"] --> scope{"Which scope?<br/>private / project"}
+    scope --> cdc["Content-defined chunking<br/>(FastCDC-style rolling hash)<br/>min 512 B, avg 2 KiB, max 16 KiB (chosen by the benchmark)"]
     cdc --> h["SHA-256 of each chunk<br/>= chunk ID"]
     h --> seen{"Chunk ID already in<br/>this scope's store?"}
     seen -- yes --> inc["Increment reference count"]
-    seen -- no --> z["Try zstd compression<br/>(optionally with a trained dictionary)"]
+    seen -- no --> z["Try zstd compression (level 19)"]
     z --> smaller{"Smaller than raw?"}
     smaller -- yes --> putz["Store compressed"]
     smaller -- no --> putr["Store raw<br/>(never expand data)"]
     inc --> man
     putz --> man
     putr --> man["Write manifest (the recipe):<br/>ordered chunk IDs, offsets,<br/>total length, whole-input SHA-256,<br/>provenance"]
-    man --> sem["Queue for semantic layer<br/>(optional, may cost money)"]
+    man --> sem["Text: make it searchable<br/>(units + keyword index)"]
 ```
 
 ### Why "content-defined" chunking instead of fixed-size pieces?
@@ -82,8 +86,10 @@ suite; the manifest records which hash algorithm was used so the format can evol
 zstd is fast and compresses well, and it is in the Python standard library from Python 3.14
 (`compression.zstd`, PEP 784). On Python 3.11 to 3.13 we use the `backports.zstd` package. Small pieces
 compress poorly on their own because each starts with no "memory" of similar text. zstd can be **trained
-on samples** to produce a shared dictionary, which recovers much of that loss. Dictionaries are stored,
-versioned, and referenced by ID from each chunk, so old chunks always remain readable.
+on samples** to produce a shared dictionary, which recovers much of that loss. The store can hold
+dictionaries and records which pieces each one learned from, so that forgetting any of them retires it. It
+doesn't train one by itself: the gain was measured, along with a slower forget and a file that grows for a
+while, and automatic training is postponed (D-023, [numbers](milestone-3.md)).
 
 ## 4. Rebuild (exact restore)
 
@@ -104,25 +110,32 @@ sequenceDiagram
     end
 ```
 
-Rebuild is streamed, so restoring a large file does not need it all in memory.
+As built, an item is rebuilt in memory (items are capped at 10 MB by default). An agent or caller that needs
+part of an item reads a byte range, which checks every piece it touches.
 
 ## 5. Storage format (first version)
 
 SQLite first: one file, no server, transactional, and fast for small blobs. Pack files on disk can be
 added later if benchmarks show SQLite becoming the bottleneck.
 
-| Table | Key columns |
+As built (format 2, [store.py](../src/orbis/memory/store.py)):
+
+| Table | What it holds |
 |---|---|
-| `chunks` | `scope`, `chunk_id` (SHA-256), `codec` (raw / zstd), `dict_id`, `raw_len`, `stored_len`, `data`, `refcount` |
-| `manifests` | `manifest_id`, `scope`, `name`, `total_len`, `sha256`, `hash_algo`, `chunker_params`, `created_at`, `source`, `owner` |
-| `manifest_chunks` | `manifest_id`, `seq`, `chunk_id`, `offset` |
-| `dictionaries` | `dict_id`, `scope`, `data`, `trained_at` |
-| `semantic_units` | `unit_id`, `manifest_id`, `byte_start`, `byte_end`, `kind`, `summary`, `summary_model`, `source_sha256`, `status` |
-| `embeddings` | `unit_id`, `model`, `dim`, `vector` |
+| `items` | The manifest: scope, name, version, size, whole-item SHA-256, chunker settings, time, provenance. An item that is one piece of up to 4 KiB is kept right here |
+| `item_chunks` | A larger item's ordered piece list, with offsets |
+| `chunks` | One row per piece: SHA-256, codec (raw or zstd), dictionary, raw and stored length, reference count, and where it is in its pack |
+| `packs` | The stored bytes: the new pieces of one store, together |
+| `scopes`, `settings`, `meta` | Scope names and their counted bytes; chunker settings, stored once; the format |
+| `dictionaries`, `dictionary_sources` | Trained dictionaries and what each learned from (benchmark only today) |
+| `index_*` | Keyword search: small scopes only list their text items and are searched by reading; from 512 KiB of latest text a scope gets a compact stored index ([index.py](../src/orbis/memory/index.py)) |
+
+Summaries and embeddings would add their own tables; there are none yet.
 
 ## 6. Scopes, privacy, and the dedup side channel
 
-ORBIS has three memory scopes (from the [vision](vision.md)): **private**, **project**, **collective**.
+ORBIS plans three memory scopes (from the [vision](vision.md)): **private**, **project**, **collective**. The
+first two are built; collective waits for review and publishing rules (M7).
 
 **Deduplication happens only within one scope.** This is a deliberate security choice. If chunks were
 shared across users, an attacker could store a guessed document and watch whether it was "already there"
@@ -132,15 +145,24 @@ some savings.
 
 Rules:
 
-- Private data never enters the project or collective scope implicitly. Copying requires an explicit,
-  traced action.
-- Collective scope accepts only content that has been explicitly published, reviewed, and given
+- Private data never enters the project or collective scope implicitly. Copying is an explicit owner action
+  (`orbis memory copy`), and the copy records where it came from.
+- *(Not built)* Collective scope accepts only content that has been explicitly published, reviewed, and given
   provenance (who, when, from what source, validation status).
-- **Forget** removes a manifest, decrements reference counts, deletes chunks that reach zero, deletes the
-  linked semantic units and embeddings, and compacts the database file (`VACUUM` with SQLite's
-  `secure_delete` setting) so deleted bytes do not linger.
+- **Forget** removes a manifest, decrements reference counts, deletes chunks that reach zero and the item's
+  search rows, and compacts the database file (`VACUUM` with SQLite's `secure_delete` setting) so deleted
+  bytes do not linger in it. Copies outside `memory.db` stay: run recordings, workspaces and history,
+  exported bundles, backups (threat T44).
 
-## 7. Semantic layer
+## 7. Finding things: units and keyword search (built), and the semantic layer (not built)
+
+**Built:** text is split into units at headings, paragraphs, code blocks and top-level Python definitions,
+each an exact byte range, and searched by keyword ranking (BM25). Of 30 questions written before the search
+code, the answer was in the top 5 for 14 of 15 asked in the docs' own words and for 7 of 15 asked in
+different words ([results](../evaluations/memory/results/2026-12-22-win11-laptop-index-search.md)).
+
+**The rest of this section is design for a later milestone.** It needs a model download or a paid API, which
+the owner decides.
 
 The storage layer cuts where the rolling hash says. The semantic layer cuts where *meaning* changes:
 paragraphs, headings, functions. The two are separate and linked by **byte ranges** into the manifest, so
@@ -169,7 +191,11 @@ flowchart LR
 
 ## 8. Benchmark plan (how savings will be measured)
 
-The suite will live in `evaluations/memory/` and be runnable with one command.
+**As built:** the suite is `python -m orbis.memory.bench`; its corpora, baselines and rules are in
+[milestone-3.md](milestone-3.md#the-honest-benchmark-plan), and its results in
+[evaluations/memory/results/](../evaluations/memory/results/). It uses only local or generated data, so the
+first and last rows below were replaced (ORBIS's own history; ZIP and PNG files it makes itself). The
+original plan:
 
 **Corpora** (all reproducible, downloadable or generated with a fixed seed):
 
@@ -200,8 +226,10 @@ baseline).
 - **No code execution on ingest:** the store treats input as opaque bytes. Parsers used by the semantic
   layer (for example, to split Markdown) run on untrusted input and must be robust to malformed data.
 
-## 10. Open questions (to settle during M3)
+## 10. Open questions
 
-- Default chunk sizes for text versus binary (decided by benchmark, not guesswork).
-- Whether to train one dictionary per scope or per content type.
-- Which embedding model to offer as the free local default.
+- ~~Default chunk sizes~~: settled by the benchmark's fixed rule, 512 B minimum, 2 KiB average, 16 KiB maximum
+  for all content, with zstd level 19.
+- ~~One dictionary per scope or per content type~~: per scope, so no scope's text reaches another. Training
+  one automatically is postponed (D-023).
+- Which embedding model to offer as the free local default (a later milestone).
