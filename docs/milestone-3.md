@@ -367,7 +367,7 @@ or uses the network, CI green on Linux and Windows. **No package other than `bac
   - **The search index (step 4) now outweighs the shrink round for small notes:** measured afterwards
     on the same notes with the index on, notes under 1 KB take 721 bytes per version and 200 to 300 B notes
     601, against 469 and 242 raw. One index row per word and item costs a lot for items of a few hundred
-    bytes. The next full benchmark run includes the index.
+    bytes. The index round (below) replaced that index; the third results include it.
 - **Step 4, text units and keyword search:** [src/orbis/memory/units.py](../src/orbis/memory/units.py),
   `MemoryStore.search` and `orbis memory search "<words>" --scope <scope>`. Choices made while building:
   - A unit is a heading with the paragraph under it, a paragraph, a fenced code block, or a top-level
@@ -386,6 +386,45 @@ or uses the network, CI green on Linux and Windows. **No package other than `bac
     different-words questions 7 of 15 (47%; expected at most 40%, so this expectation did not hold:
     keyword search did better than expected), with 5 not found at all; BM25 beat the word-count baseline
     on both kinds. The index roughly doubles the file for these docs (+102%).
+- **Index round after step 4 (owner-approved, one round):**
+  [src/orbis/memory/index.py](../src/orbis/memory/index.py). Three designs were measured on the same notes
+  and docs before choosing ([index-designs/README.md](../evaluations/memory/index-designs/README.md)): the
+  step 4 index, a compact stored index, and no stored index (read the text at search time). The store now
+  uses the last two:
+  - **A scope with less than 512 KiB of latest text has no stored index.** A search reads and splits its
+    latest text items. Above 512 KiB the scope gets a compact stored index: one row per word covering many
+    items (blocks of at most 768 bytes of small packed numbers), one row of packed units per item, no word
+    list per item. It is dropped again below 256 KiB, so a scope near the line doesn't switch back and forth.
+  - Both ways split and rank with the same code, so they give the same results; the tests and the search
+    evaluation check this, and the evaluation stops if any result differs.
+  - Unchanged: scopes stay separate, the scope limit counts the index, a forgotten item's words leave the
+    file, and `orbis memory verify` rebuilds what the index should hold from the text and compares (below
+    the line: that only the list of text items is kept).
+  - A file made by step 4 is upgraded the first time it is opened, in one transaction: the old index tables
+    are dropped and the new index is built from the stored text. If an item can't be read during the
+    upgrade, it stops with a message saying nothing was changed.
+  - **Third results** ([2026-12-22-win11-laptop-index.md](../evaluations/memory/results/2026-12-22-win11-laptop-index.md)
+    and [its search run](../evaluations/memory/results/2026-12-22-win11-laptop-index-search.md), from commit
+    ca4d028). Exact rebuild held: 860,358 of 860,358 versions. The 30 search questions rank exactly as in
+    step 4. Bytes per stored version, whole file:
+
+    | Data | Raw | Step 4 index | Search off | As shipped | Stored index forced |
+    |---|---:|---:|---:|---:|---:|
+    | notes 200 B to 1 KB | 469 | 721 | 481 | 484 (+3.2% over raw) | 525 (+11.9%) |
+    | notes 200 to 300 B | 242 | 601 | 412 | 412 (+70%) | 461 (+90%) |
+    | docs at v0.3.0 (whole file) | 229,018 | +102% | 221,184 | +0% | +46% |
+
+  - **Goal, written before the run:** with search on, notes under 1 KB no more than 10% above raw, and an
+    index of at most 50% on the docs. **Met as shipped** for notes of 200 B to 1 KB (+3.2%) and for the docs
+    (+0%; +46% even with a stored index). **Missed** with a stored index forced on small notes (+11.9%), and
+    **missed** for 200 to 300 B notes in every setting (+70%), because the store itself already takes 412
+    bytes for them with search off. The index adds nothing there; the base store is the cost. The search
+    tables, even when empty, add about 16 KB (four SQLite pages) to every file, which is 22 bytes per
+    version for those 756 tiny notes.
+  - **What it costs in time:** searching by reading takes longer as the scope grows. Notes of 200 B to 1 KB
+    (400 KB of latest text) took 163 ms per search by reading, against 1.5 ms with a stored index. Storing
+    got slower where a stored index is kept up to date: notes 0.21 to 0.05 MB/s, this repository's history
+    0.77 to 0.32 MB/s, docs-sized scopes barely (`edits` 1.27 to 1.13).
 
 ## Exit test
 

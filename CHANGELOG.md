@@ -44,6 +44,14 @@ Milestone 3, the memory store ([plan](docs/milestone-3.md), approved), is being 
   [evaluations/memory/results/2026-12-22-win11-laptop-format2.md](evaluations/memory/results/2026-12-22-win11-laptop-format2.md)
   (notes under 1 KB: 475 bytes per version against 469 raw, so the goal of "no bigger than raw" was missed
   narrowly; the search index added later makes small notes bigger again).
+- The search index (index round): a scope with less than 512 KiB of latest text has no stored index and is
+  searched by reading its text; above that it gets a compact stored index (dropped again below 256 KiB).
+  Results are the same both ways. Files made with the step 4 index are upgraded in one transaction when
+  opened, or refused with a message if an item can't be read. Third results:
+  [evaluations/memory/results/2026-12-22-win11-laptop-index.md](evaluations/memory/results/2026-12-22-win11-laptop-index.md)
+  (notes of 200 B to 1 KB: 484 bytes per version against 469 raw, was 721 with the step 4 index; docs: no
+  index cost by default, +46% with a stored index, was +102%). Storing into scopes with a stored index is
+  slower (notes 0.21 to 0.05 MB/s).
 - The memory store's defaults are now 2 KiB average pieces (512 B to 16 KiB) and zstd level 19, chosen by the
   benchmark's fixed rule. First results, losses included:
   [evaluations/memory/results/2026-12-22-win11-laptop.md](evaluations/memory/results/2026-12-22-win11-laptop.md).
