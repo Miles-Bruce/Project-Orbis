@@ -14,6 +14,9 @@ Milestone 3, the memory store ([plan](docs/milestone-3.md), approved), is being 
 - `orbis.memory.chunker`: content-defined chunking (FastCDC-style), the first piece of the memory store.
 - `orbis.memory.codec`: zstd compression with capped decompression, through the new dependency
   `backports.zstd` on Python 3.11 to 3.13 (Python 3.14 has it built in).
+- `orbis memory add | get | list | forget | verify | stats`: the lossless memory store for the owner
+  (`.orbis/memory.db`). Content-defined pieces, deduplicated per scope, zstd-compressed, re-checked by SHA-256
+  on every read; content with API-key shapes or named secrets is refused. Agents can't use it yet.
 - Policy `memory:` section (size limits, which agent may use which memory scope, `store_risk`) and
   `memory_scope` in agent files. Not yet used by runs.
 

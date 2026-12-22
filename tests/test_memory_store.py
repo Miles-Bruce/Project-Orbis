@@ -1,0 +1,381 @@
+"""M3 step 2: the memory store (orbis.memory.store) and the secret check (orbis.memory.guard)."""
+
+from __future__ import annotations
+
+import hashlib
+import sqlite3
+from pathlib import Path
+
+import pytest
+
+from orbis.contracts import MemorySettings
+from orbis.errors import (
+    MemoryCorruption,
+    MemoryNotFound,
+    MemoryQuotaExceeded,
+    MemoryStoreError,
+    SecretRefused,
+)
+from orbis.memory import codec
+from orbis.memory.chunker import ChunkerParams
+from orbis.memory.guard import find_secrets
+from orbis.memory.store import MemoryStore
+
+SOURCE = {"by": "owner", "via": "test"}
+SMALL = ChunkerParams(min_size=256, avg_size=1024, max_size=4096)
+
+
+def pseudo_random(size: int, label: bytes = b"store") -> bytes:
+    blocks = (hashlib.sha256(label + i.to_bytes(8, "big")).digest() for i in range((size + 31) // 32))
+    return b"".join(blocks)[:size]
+
+
+def text(size: int, label: str = "t") -> bytes:
+    line = f"{label}: the agent read the policy, wrote the report and the verifier checked it.\n".encode()
+    return (line * (size // len(line) + 1))[:size]
+
+
+@pytest.fixture
+def store(tmp_path: Path) -> MemoryStore:
+    with MemoryStore(tmp_path / "memory.db", chunker=SMALL) as s:
+        yield s  # type: ignore[misc]
+
+
+def raw_db(store: MemoryStore) -> sqlite3.Connection:
+    return sqlite3.connect(store.path, isolation_level=None)
+
+
+# ------------------------------------------------------------------------------- exact rebuild
+
+
+@pytest.mark.parametrize("size", [0, 1, 255, 256, 4096, 50_000, 300_001])
+def test_items_rebuild_exactly(store: MemoryStore, size: int) -> None:
+    for i, data in enumerate((pseudo_random(size), text(size))):
+        result = store.add("project:docs", f"item-{i}", data, source=SOURCE)
+        assert not result.already_stored
+        assert result.item.size == size and result.item.sha256 == hashlib.sha256(data).hexdigest()
+        assert store.read("project:docs", f"item-{i}") == data
+
+
+def test_compressible_pieces_are_compressed_and_random_ones_kept_raw(store: MemoryStore) -> None:
+    store.add("project:docs", "text", text(100_000), source=SOURCE)
+    store.add("project:docs", "random", pseudo_random(100_000), source=SOURCE)
+    with raw_db(store) as db:
+        codecs = {row[0]: row[1] for row in db.execute("SELECT codec, COUNT(*) FROM chunks GROUP BY codec")}
+        assert set(codecs) == {0, 1}  # raw and zstd
+        assert db.execute("SELECT COUNT(*) FROM chunks WHERE LENGTH(data) > raw_len").fetchone()[0] == 0
+
+
+def test_data_survives_closing_and_reopening(tmp_path: Path) -> None:
+    data = text(20_000)
+    with MemoryStore(tmp_path / "m.db") as s:
+        s.add("private:writer", "notes/plan.md", data, source=SOURCE)
+    with MemoryStore(tmp_path / "m.db") as s:
+        assert s.read("private:writer", "notes/plan.md") == data
+
+
+def test_byte_ranges_read_exactly(store: MemoryStore) -> None:
+    data = pseudo_random(60_000)
+    store.add("project:docs", "big", data, source=SOURCE)
+    for start, length in [(0, 10), (0, 60_000), (1000, 5000), (59_990, 100), (60_000, 5), (12_345, 0)]:
+        assert store.read_range("project:docs", "big", start, length) == data[start : start + length]
+    with pytest.raises(MemoryStoreError, match="negative"):
+        store.read_range("project:docs", "big", -1, 5)
+
+
+# ------------------------------------------------------------------------------ versions, dedup
+
+
+def test_same_content_twice_is_one_version_and_changes_make_new_versions(store: MemoryStore) -> None:
+    first = store.add("project:docs", "note", b"version one\n" * 50, source=SOURCE)
+    again = store.add("project:docs", "note", b"version one\n" * 50, source={"by": "someone else"})
+    assert again.already_stored and again.item.version == first.item.version == 1
+    assert again.item.source == SOURCE  # the stored version is unchanged
+    second = store.add("project:docs", "note", b"version two\n" * 50, source=SOURCE)
+    assert second.item.version == 2
+    assert store.read("project:docs", "note") == b"version two\n" * 50
+    assert store.read("project:docs", "note", version=1) == b"version one\n" * 50
+    [listed] = store.list_items("project:docs")
+    assert (listed.name, listed.version, listed.versions) == ("note", 2, 2)
+
+
+def test_repeated_content_is_stored_once_within_a_scope(store: MemoryStore) -> None:
+    data = pseudo_random(40_000)
+    first = store.add("project:docs", "a", data, source=SOURCE)
+    second = store.add("project:docs", "b", data, source=SOURCE)
+    assert first.new_pieces > 0 and second.new_pieces == 0 and second.new_stored_bytes == 0
+    edited = data[:20_000] + b"a small insertion" + data[20_000:]
+    third = store.add("project:docs", "c", edited, source=SOURCE)
+    assert 0 < third.new_pieces <= 3
+    assert store.read("project:docs", "c") == edited
+
+
+def test_a_piece_repeated_inside_one_item_is_counted_each_time(store: MemoryStore) -> None:
+    data = bytes(20_000)  # all zeros: the same maximum-size piece several times
+    store.add("project:docs", "zeros", data, source=SOURCE)
+    assert store.verify().ok
+    store.forget("project:docs", "zeros")
+    with raw_db(store) as db:
+        assert db.execute("SELECT COUNT(*) FROM chunks").fetchone()[0] == 0
+
+
+# ------------------------------------------------------------------------------ scope isolation
+
+
+def test_scopes_are_separate_including_dedup(store: MemoryStore) -> None:
+    data = pseudo_random(30_000)
+    a = store.add("project:alpha", "shared", data, source=SOURCE)
+    b = store.add("project:beta", "shared", data, source=SOURCE)
+    assert a.new_pieces == b.new_pieces > 0  # stored twice: no dedup across scopes (T41)
+    assert [i.name for i in store.list_items("project:alpha")] == ["shared"]
+    store.add("project:alpha", "only-alpha", b"alpha", source=SOURCE)
+    assert [i.name for i in store.list_items("project:beta")] == ["shared"]
+    stats = {s.scope: s for s in store.stats().scopes}
+    assert stats["project:alpha"].pieces > stats["project:beta"].pieces - 1
+
+
+def test_a_missing_item_looks_the_same_whether_or_not_its_scope_exists(store: MemoryStore) -> None:
+    store.add("project:alpha", "secret-plan", b"hello", source=SOURCE)
+    with pytest.raises(MemoryNotFound) as in_existing:
+        store.read("project:alpha", "nothing-here")
+    with pytest.raises(MemoryNotFound) as in_missing:
+        store.read("project:never-used", "nothing-here")
+    assert str(in_existing.value).replace("alpha", "X") == str(in_missing.value).replace("never-used", "X")
+    with pytest.raises(MemoryNotFound):
+        store.read("project:beta", "secret-plan")
+    assert store.list_items("project:never-used") == []
+
+
+@pytest.mark.parametrize("scope", ["private", "project", "collective:x", "project:Docs", "project:", "x:y"])
+def test_bad_scope_names_are_refused(store: MemoryStore, scope: str) -> None:
+    with pytest.raises(MemoryStoreError, match="invalid memory scope"):
+        store.add(scope, "a", b"x", source=SOURCE)
+
+
+@pytest.mark.parametrize("name", ["", "/abs", "a//b", "dir/", "../up", "with space", "a" * 201, ".hidden"])
+def test_bad_item_names_are_refused(store: MemoryStore, name: str) -> None:
+    with pytest.raises(MemoryStoreError, match="invalid item name"):
+        store.add("project:docs", name, b"x", source=SOURCE)
+
+
+# ------------------------------------------------------------------------------ damage is caught
+
+
+def test_a_flipped_byte_in_a_stored_piece_fails_the_read(store: MemoryStore) -> None:
+    store.add("project:docs", "random", pseudo_random(10_000), source=SOURCE)  # stored raw
+    store.add("project:docs", "text", text(10_000), source=SOURCE)  # stored compressed
+    with raw_db(store) as db:
+        for chunk_id, data in db.execute("SELECT id, data FROM chunks").fetchall():
+            damaged = bytearray(data)
+            damaged[len(damaged) // 2] ^= 0x01
+            db.execute("UPDATE chunks SET data = ? WHERE id = ?", (bytes(damaged), chunk_id))
+    for name in ("random", "text"):
+        with pytest.raises(MemoryCorruption):
+            store.read("project:docs", name)
+    report = store.verify()
+    assert not report.ok and report.items_checked == 2
+    assert len([p for p in report.problems if "piece" in p]) >= 2
+
+
+def test_a_decompression_bomb_is_refused(store: MemoryStore) -> None:
+    store.add("project:docs", "note", text(2000), source=SOURCE)
+    with raw_db(store) as db:
+        db.execute("UPDATE chunks SET data = ?, codec = 1", (codec.compress(bytes(50_000_000)),))
+    with pytest.raises(MemoryCorruption, match="more than its recorded"):
+        store.read("project:docs", "note")
+
+
+def test_wrong_lengths_unknown_codecs_and_bad_reference_counts_are_reported(store: MemoryStore) -> None:
+    store.add("project:docs", "a", pseudo_random(3000, b"a"), source=SOURCE)
+    store.add("project:docs", "b", text(3000, "b"), source=SOURCE)
+    store.add("project:docs", "c", pseudo_random(3000, b"c"), source=SOURCE)
+
+    def pieces_of(name: str) -> str:
+        return (
+            f"SELECT chunk_id FROM item_chunks WHERE item_id = (SELECT id FROM items WHERE name = '{name}')"
+        )
+
+    with raw_db(store) as db:
+        db.execute(f"UPDATE chunks SET raw_len = raw_len + 1 WHERE id IN ({pieces_of('a')})")
+        db.execute(f"UPDATE chunks SET codec = 7 WHERE id IN ({pieces_of('b')})")
+        db.execute(f"UPDATE chunks SET refcount = refcount + 5 WHERE id IN ({pieces_of('c')})")
+        db.execute("UPDATE items SET sha256 = zeroblob(32) WHERE name = 'c'")
+    report = store.verify()
+    problems = "\n".join(report.problems)
+    assert "not its recorded" in problems  # a
+    assert "unknown codec" in problems  # b
+    assert "reference count" in problems  # c's pieces
+    assert "'c' version 1: " in problems and "SHA-256" in problems  # c as a whole
+    assert report.items_checked == 3
+
+
+def test_an_item_pointing_at_another_scopes_piece_is_caught(store: MemoryStore) -> None:
+    store.add("project:alpha", "a", pseudo_random(1000, b"a"), source=SOURCE)
+    store.add("project:beta", "b", pseudo_random(1000, b"b"), source=SOURCE)
+    with raw_db(store) as db:
+        beta_chunk = db.execute(
+            "SELECT c.id FROM chunks c JOIN scopes s ON s.id = c.scope_id WHERE s.name = 'project:beta'"
+        ).fetchone()[0]
+        db.execute(
+            "UPDATE item_chunks SET chunk_id = ? WHERE item_id = (SELECT id FROM items WHERE name = 'a')",
+            (beta_chunk,),
+        )
+    with pytest.raises(MemoryCorruption):
+        store.read("project:alpha", "a")
+
+
+# ------------------------------------------------------------------------------ forget
+
+
+def test_forget_removes_the_bytes_from_the_database_file(store: MemoryStore) -> None:
+    unique = pseudo_random(20_000, b"forget-me")  # random, so stored raw: its bytes are findable in the file
+    keep = pseudo_random(20_000, b"keep-me")
+    store.add("project:docs", "forget-me", unique, source=SOURCE)
+    store.add("project:docs", "keep-me", keep, source=SOURCE)
+    file_bytes = store.path.read_bytes()
+    assert unique[5000:5064] in file_bytes and keep[5000:5064] in file_bytes
+    result = store.forget("project:docs", "forget-me")
+    assert result.versions == [1] and result.pieces_deleted > 0 and result.bytes_freed >= 20_000
+    file_bytes = store.path.read_bytes()
+    assert unique[5000:5064] not in file_bytes  # gone from the file, not just unlinked
+    assert keep[5000:5064] in file_bytes
+    assert store.read("project:docs", "keep-me") == keep
+    assert not list(store.path.parent.glob("memory.db-*"))  # no journal or write-ahead log left behind
+    with pytest.raises(MemoryNotFound):
+        store.read("project:docs", "forget-me")
+
+
+def test_forget_keeps_pieces_another_item_still_uses(store: MemoryStore) -> None:
+    data = pseudo_random(30_000)
+    store.add("project:docs", "a", data, source=SOURCE)
+    store.add("project:docs", "b", data + b"tail", source=SOURCE)
+    store.forget("project:docs", "a")
+    assert store.read("project:docs", "b") == data + b"tail"
+    assert store.verify().ok
+
+
+def test_forget_one_version_or_all(store: MemoryStore) -> None:
+    for i in range(3):
+        store.add("project:docs", "note", f"version {i}\n".encode() * 100, source=SOURCE)
+    assert store.forget("project:docs", "note", version=2).versions == [2]
+    assert [v for v in (1, 3) if store.info("project:docs", "note", v)] == [1, 3]
+    assert store.forget("project:docs", "note").versions == [1, 3]
+    assert store.scopes() == []  # an emptied scope leaves nothing behind, not even its name
+    with pytest.raises(MemoryNotFound):
+        store.forget("project:docs", "note")
+
+
+# ------------------------------------------------------------------------------ limits
+
+
+def test_an_item_over_the_size_limit_is_refused(tmp_path: Path) -> None:
+    settings = MemorySettings(max_item_bytes=1000, max_scope_bytes=10_000)
+    with MemoryStore(tmp_path / "m.db", settings) as s:
+        with pytest.raises(MemoryQuotaExceeded, match="limit per item"):
+            s.add("project:docs", "big", b"x" * 1001, source=SOURCE)
+        assert s.scopes() == []
+
+
+def test_the_scope_limit_holds_and_a_refused_store_leaves_nothing(tmp_path: Path) -> None:
+    settings = MemorySettings(max_item_bytes=30_000, max_scope_bytes=50_000)
+    with MemoryStore(tmp_path / "m.db", settings, chunker=SMALL) as s:
+        s.add("project:docs", "one", pseudo_random(30_000, b"1"), source=SOURCE)
+        before = s.stats()
+        with pytest.raises(MemoryQuotaExceeded, match="limit per scope"):
+            s.add("project:docs", "two", pseudo_random(30_000, b"2"), source=SOURCE)
+        after = s.stats()
+        assert after.scopes == before.scopes  # rolled back completely
+        s.add("project:other", "two", pseudo_random(30_000, b"2"), source=SOURCE)  # other scopes unaffected
+        assert s.verify().ok
+
+
+# ------------------------------------------------------------------------------ secrets (T44)
+
+# Made-up keys, assembled at runtime so the repository never contains a key-shaped string.
+FAKE_KEYS = {
+    "an Anthropic API key": "sk-" + "ant-" + "api03-" + "A1b2" * 10,
+    "an OpenAI API key": "sk-" + "proj-" + "Z9y8" * 10,
+    "a GitHub token": "gh" + "p_" + "aB3d" * 9,
+    "a GitHub fine-grained token": "github" + "_pat_" + "11AB" * 12,
+    "a GitLab token": "gl" + "pat-" + "xY7z" * 6,
+    "a Slack token": "xo" + "xb-" + "1234-5678-abcd",
+    "a Stripe secret key": "sk" + "_live_" + "Qw3r" * 6,
+    "a Hugging Face token": "h" + "f_" + "AbCd" * 9,
+    "an AWS access key ID": "AK" + "IA" + "ABCDEFGH12345678",
+    "a Google API key": "AI" + "za" + "Sy" + "B1c2" * 8 + "d3e",
+    "a JSON Web Token": "ey" + "JhbGciOiJIUzI1NiJ9." + "ey" + "JzdWIiOiIxMjM0NTY3ODkwIn0." + "abcDEF123456",
+    "a private key": "-----BEGIN " + "RSA PRIVATE" + " KEY-----",
+}
+
+
+@pytest.mark.parametrize("kind", sorted(FAKE_KEYS))
+def test_common_key_shapes_are_refused_without_repeating_the_key(store: MemoryStore, kind: str) -> None:
+    key = FAKE_KEYS[kind]
+    data = f"notes from the run\nconfig: token = {key}\nmore notes\n".encode()
+    assert kind in find_secrets(data)
+    with pytest.raises(SecretRefused) as refused:
+        store.add("project:docs", "leaky", data, source=SOURCE)
+    assert kind in str(refused.value) and key not in str(refused.value)
+    assert store.scopes() == []  # nothing was written
+
+
+def test_named_secret_values_are_refused(store: MemoryStore) -> None:
+    named = {"MY_SERVICE_TOKEN": "correct-horse-battery-staple"}
+    with pytest.raises(SecretRefused, match="the value of MY_SERVICE_TOKEN") as refused:
+        store.add(
+            "project:docs",
+            "leaky",
+            b"password is correct-horse-battery-staple",
+            source=SOURCE,
+            named_secrets=named,
+        )
+    assert "correct-horse" not in str(refused.value)
+    store.add(
+        "project:docs", "fine", b"short values are ignored: abc", source=SOURCE, named_secrets={"X": "abc"}
+    )
+
+
+@pytest.mark.parametrize(
+    "harmless",
+    [
+        b"use sk-learn for this",  # too short after the prefix
+        b"the ghp_ prefix marks GitHub tokens",
+        b"AKIA is how AWS key IDs start",
+        b"-----BEGIN PUBLIC KEY-----",
+        b"skeleton key, ask the task-runner",
+    ],
+)
+def test_ordinary_text_about_keys_is_not_refused(store: MemoryStore, harmless: bytes) -> None:
+    assert find_secrets(harmless) == []
+    store.add("project:docs", "fine", harmless, source=SOURCE)
+
+
+# ------------------------------------------------------------------------------ format and stats
+
+
+def test_a_newer_store_format_is_refused(tmp_path: Path) -> None:
+    path = tmp_path / "m.db"
+    MemoryStore(path).close()
+    with sqlite3.connect(path) as db:
+        db.execute("UPDATE meta SET value = '99' WHERE key = 'format'")
+    with pytest.raises(MemoryStoreError, match="format 99"):
+        MemoryStore(path)
+
+
+def test_stats_add_up(store: MemoryStore) -> None:
+    store.add("project:docs", "a", text(50_000), source=SOURCE)
+    store.add("project:docs", "a", text(50_000) + b"!", source=SOURCE)
+    store.add("private:writer", "b", pseudo_random(10_000), source=SOURCE)
+    stats = store.stats()
+    docs = next(s for s in stats.scopes if s.scope == "project:docs")
+    assert (docs.names, docs.versions, docs.logical_bytes) == (1, 2, 100_001)
+    assert docs.stored_bytes < docs.unique_bytes < docs.logical_bytes
+    assert stats.file_bytes == store.path.stat().st_size
+    assert stats.logical_bytes == 110_001 and stats.savings is not None
+
+
+def test_item_info_carries_provenance(store: MemoryStore) -> None:
+    source = {"by": "agent:writer", "run_id": "20261222-000000-abcdef", "via": "memory_store"}
+    store.add("private:writer", "notes/today.md", b"hello", source=source)
+    info = store.info("private:writer", "notes/today.md")
+    assert info.source == source and info.created_at.endswith("+00:00") and info.pieces == 1

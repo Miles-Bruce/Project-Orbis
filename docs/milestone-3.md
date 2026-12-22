@@ -272,6 +272,25 @@ or uses the network, CI green on Linux and Windows. **No package other than `bac
   test vectors, compare the fast loop with a plain reference version written from the definition, and
   check sizes, exact joining, and that an insertion or deletion changes at most 3 pieces where fixed-size
   pieces change almost all. Its speed is measured in step 3.
+- **Step 2, the store and owner commands:** [src/orbis/memory/store.py](../src/orbis/memory/store.py),
+  [guard.py](../src/orbis/memory/guard.py) and `orbis memory add | get | list | forget | verify | stats`.
+  Choices made while building:
+  - One SQLite file, `.orbis/memory.db`, with the rollback journal instead of WAL (a write-ahead log would
+    keep deleted data around after a forget) and `secure_delete` on. Scopes are stored by number, so a
+    piece costs its 32-byte hash plus a few small integers.
+  - Storing the same content as the latest version of a name changes nothing and returns that version;
+    different content makes the next version. Old versions stay readable until forgotten.
+  - A refused store (too big, over the scope limit, a secret) is rolled back completely.
+  - Reading a byte range checks every piece it touches, not the whole item (which would need every piece).
+  - An item that points at another scope's piece fails to read, as damage.
+  - Forgetting the last item of a scope removes the scope's name too.
+  - `copy` between scopes is left for step 5, with the agent tools.
+  - The secret check runs for the owner's `orbis memory add` as well, with the policy's named secrets taken
+    from the environment.
+  Tests: `tests/test_memory_store.py` and `tests/test_memory_cli.py`, including a flipped byte in a raw and
+  a compressed piece, a bomb, wrong lengths, unknown codecs, bad reference counts, the bytes gone from the
+  file after a forget, rolled-back quotas, every key shape refused without repeating the key, and ordinary
+  text about keys accepted.
 
 ## Exit test
 

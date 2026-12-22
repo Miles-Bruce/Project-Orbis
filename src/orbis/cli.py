@@ -17,6 +17,7 @@ from .bundle import BundleError, verify_bundle
 from .contracts import (
     AgentGenome,
     HarnessPolicy,
+    MemorySettings,
     TaskContract,
     json_schema,
     load_document,
@@ -28,6 +29,7 @@ from .errors import ContractError, OrbisError, ResumeRefused, RunNotFound
 from .harness import Harness, RunResult, default_state_dir
 from .mcp import inspect_server, tool_pin
 from .mcp_server import McpServerSession
+from .memory.store import MemoryStore
 from .models import ModelAdapter, ReplayAdapter, ScriptedAdapter
 from .project import ApplyRefused
 from .serve import TaskService, load_serve_config
@@ -437,6 +439,166 @@ def cmd_version(_args: argparse.Namespace) -> int:
     return 0
 
 
+# --------------------------------------------------------------------------------------- memory
+
+
+def _memory(args: argparse.Namespace) -> tuple[MemoryStore, HarnessPolicy]:
+    """The memory store in <state-dir>/memory.db, with the policy's memory limits (or the defaults)."""
+    policy = _load_policy(args)
+    state_dir = Path(args.state_dir or default_state_dir())
+    return MemoryStore(state_dir / "memory.db", policy.memory or MemorySettings()), policy
+
+
+def _size(n: int) -> str:
+    return f"{n:,} bytes"
+
+
+def cmd_memory_add(args: argparse.Namespace) -> int:
+    from_stdin = args.file in (None, "-")
+    data = sys.stdin.buffer.read() if from_stdin else Path(args.file).read_bytes()
+    source: dict[str, Any] = {"by": "owner", "via": "orbis memory add"}
+    if not from_stdin:
+        source["file"] = Path(args.file).name
+    store, policy = _memory(args)
+    named = {name: os.environ.get(name, "") for name in policy.secret_names()}
+    with store:
+        result = store.add(args.scope, args.name, data, source=source, named_secrets=named)
+    item = result.item
+    if result.already_stored:
+        _print(f"already stored: {item.scope} {item.name} version {item.version} has exactly this content")
+    else:
+        _print(
+            f"stored {item.scope} {item.name} version {item.version}: {_size(item.size)} in {item.pieces} "
+            f"piece(s), {result.new_pieces} new ({_size(result.new_stored_bytes)} added after dedup and "
+            "compression)"
+        )
+    return 0
+
+
+def cmd_memory_get(args: argparse.Namespace) -> int:
+    store, _policy = _memory(args)
+    with store:
+        data = store.read(args.scope, args.name, args.version)
+    if args.output is None:
+        sys.stdout.buffer.write(data)
+        sys.stdout.buffer.flush()
+        return 0
+    if args.output.exists() and not args.force:
+        print(f"error: {args.output} already exists; add --force to overwrite it", file=sys.stderr)
+        return 2
+    args.output.write_bytes(data)
+    print(f"wrote {_size(len(data))} to {args.output} (checked against its SHA-256)", file=sys.stderr)
+    return 0
+
+
+def cmd_memory_list(args: argparse.Namespace) -> int:
+    store, _policy = _memory(args)
+    with store:
+        if args.scope is None:
+            rows: list[dict[str, Any]] = [
+                {"scope": s.scope, "items": s.names, "versions": s.versions, "bytes": s.logical_bytes}
+                for s in store.stats().scopes
+            ]
+        else:
+            rows = [
+                {
+                    "name": i.name,
+                    "version": i.version,
+                    "versions": i.versions,
+                    "bytes": i.size,
+                    "stored_at": i.created_at,
+                    "by": i.source.get("by", "?"),
+                    "sha256": i.sha256,
+                }
+                for i in store.list_items(args.scope)
+            ]
+    if args.json:
+        _print(json.dumps(rows, indent=2))
+    elif not rows:
+        _print("memory is empty" if args.scope is None else f"nothing stored in {args.scope}")
+    elif args.scope is None:
+        for r in rows:
+            _print(
+                f"{r['scope']:<40} {r['items']:>6} item(s) {r['versions']:>6} version(s) "
+                f"{r['bytes']:>14,} bytes"
+            )
+    else:
+        for r in rows:
+            _print(
+                f"{r['name']:<50} v{r['version']:<4} ({r['versions']} version(s)) {r['bytes']:>12,} bytes  "
+                f"{r['stored_at']}  by {safe(str(r['by']))}"
+            )
+    return 0
+
+
+def cmd_memory_forget(args: argparse.Namespace) -> int:
+    store, _policy = _memory(args)
+    with store:
+        store.info(args.scope, args.name, args.version)  # fails clearly if there is nothing to forget
+        if args.version is None:
+            versions = next(i.versions for i in store.list_items(args.scope) if i.name == args.name)
+            which = f"all {versions} version(s)"
+        else:
+            which = f"version {args.version}"
+        if not args.yes:
+            if not (sys.stdin.isatty() and sys.stderr.isatty()):
+                print("cannot forget: no one to confirm; run in a terminal, or add --yes", file=sys.stderr)
+                return 2
+            sys.stderr.write(f"Forget {which} of {args.scope} {args.name}? This can't be undone. Type y: ")
+            sys.stderr.flush()
+            if sys.stdin.readline().strip().lower() not in ("y", "yes"):
+                _print("cancelled; nothing was deleted")
+                return 1
+        result = store.forget(args.scope, args.name, args.version)
+    _print(
+        f"forgot {args.scope} {args.name} version(s) {', '.join(map(str, result.versions))}: "
+        f"{result.pieces_deleted} piece(s) deleted ({_size(result.bytes_freed)}), and the file compacted. "
+        "Copies outside memory.db (backups, snapshots) are not affected."
+    )
+    return 0
+
+
+def cmd_memory_verify(args: argparse.Namespace) -> int:
+    store, _policy = _memory(args)
+    with store:
+        report = store.verify()
+    for problem in report.problems:
+        _print(f"PROBLEM {problem}")
+    verdict = "ok" if report.ok else f"{len(report.problems)} problem(s)"
+    _print(f"checked {report.pieces_checked} piece(s) and {report.items_checked} item version(s): {verdict}")
+    return 0 if report.ok else 1
+
+
+def cmd_memory_stats(args: argparse.Namespace) -> int:
+    store, _policy = _memory(args)
+    with store:
+        stats = store.stats()
+    if args.json:
+        data = {
+            "file_bytes": stats.file_bytes,
+            "logical_bytes": stats.logical_bytes,
+            "savings": stats.savings,
+            "scopes": [vars(s) for s in stats.scopes],
+        }
+        _print(json.dumps(data, indent=2))
+        return 0
+    for s in stats.scopes:
+        _print(
+            f"{s.scope}: {s.names} item(s), {s.versions} version(s), {s.logical_bytes:,} bytes stored by "
+            f"callers; {s.pieces} unique piece(s), {s.unique_bytes:,} bytes before and {s.stored_bytes:,} "
+            "after compression"
+        )
+    _print(f"database file: {stats.file_bytes:,} bytes (pieces, manifests, indexes and free space)")
+    if stats.savings is None:
+        _print("savings: nothing stored yet")
+    else:
+        _print(
+            f"savings: {stats.savings:.1%} = 1 - file size / bytes stored by callers (all overhead counted; "
+            "negative means the store is bigger)"
+        )
+    return 0
+
+
 # --------------------------------------------------------------------------------------- parser
 
 
@@ -569,6 +731,39 @@ def build_parser() -> argparse.ArgumentParser:
     q.add_argument("--policy", type=Path, help="harness policy with an mcp_server section")
     q.add_argument("--script", type=Path, help="use this scripted model for every run (offline, free)")
     q.set_defaults(func=cmd_mcp_serve)
+
+    p = sub.add_parser("memory", help="the memory store: add, get, list, forget, verify, stats (owner)")
+    p.add_argument(
+        "--policy", type=Path, help="harness policy for memory limits (default: <state-dir>/policy.yaml)"
+    )
+    mem = p.add_subparsers(dest="memory_command", required=True)
+    q = mem.add_parser("add", help="store a file (or stdin) as the next version of an item")
+    q.add_argument("scope", help="private:<agent> or project:<name>")
+    q.add_argument("name", help="item name, e.g. notes/plan.md")
+    q.add_argument("file", nargs="?", help="file to store (default, or '-': standard input)")
+    q.set_defaults(func=cmd_memory_add)
+    q = mem.add_parser("get", help="write an item's exact bytes to stdout or a file")
+    q.add_argument("scope")
+    q.add_argument("name")
+    q.add_argument("--version", type=int, help="a specific version (default: the latest)")
+    q.add_argument("-o", "--output", type=Path, help="write to this file instead of stdout")
+    q.add_argument("--force", action="store_true", help="overwrite --output if it exists")
+    q.set_defaults(func=cmd_memory_get)
+    q = mem.add_parser("list", help="list scopes, or the items in one scope")
+    q.add_argument("scope", nargs="?")
+    q.add_argument("--json", action="store_true")
+    q.set_defaults(func=cmd_memory_list)
+    q = mem.add_parser("forget", help="delete an item (one version or all) and compact the file")
+    q.add_argument("scope")
+    q.add_argument("name")
+    q.add_argument("--version", type=int, help="only this version (default: every version)")
+    q.add_argument("--yes", action="store_true", help="don't ask for confirmation")
+    q.set_defaults(func=cmd_memory_forget)
+    q = mem.add_parser("verify", help="re-check every piece and item against its SHA-256")
+    q.set_defaults(func=cmd_memory_verify)
+    q = mem.add_parser("stats", help="sizes and savings per scope, with all overhead counted")
+    q.add_argument("--json", action="store_true")
+    q.set_defaults(func=cmd_memory_stats)
 
     p = sub.add_parser("version", help="print the ORBIS version")
     p.set_defaults(func=cmd_version)

@@ -29,7 +29,8 @@ improve over time. That is built step by step on top of this harness. See the [r
 > Claude live run is deferred until an API key exists.
 > Milestone 2.5 is built and tested: ORBIS as an MCP server, so other AI tools can hand it a task
 > ([details](#use-orbis-from-other-ai-tools-mcp-server)).
-> Multi-agent teams, memory and A2A interoperability are **planned, not built**. Do not use ORBIS for
+> Milestone 3, the memory store, is being built: the store and its owner commands work; agents can't
+> use memory yet. Multi-agent teams and A2A interoperability are **planned, not built**. Do not use ORBIS for
 > anything important yet.
 
 ## What works today
@@ -409,6 +410,27 @@ Two things to know:
   consistent bundle. To rule that out, compare the final hash that `verify-bundle` prints with the one
   ORBIS printed when the run ended, kept somewhere else (a commit message, a ticket).
 
+## The memory store (being built)
+
+Milestone 3 gives agents a memory that lasts between runs ([plan](docs/milestone-3.md)). **So far the store
+and its owner commands are built; agents can't use memory yet**, and there are no measured savings to quote
+until the benchmark runs. What works:
+
+```bash
+orbis memory add project:docs notes/plan.md plan.md   # store a file (a new version if it changed)
+orbis memory get project:docs notes/plan.md           # the exact bytes back, checked by SHA-256
+orbis memory list project:docs                        # items, versions, who stored them
+orbis memory stats                                    # sizes and savings, all overhead counted
+orbis memory verify                                   # re-check everything
+orbis memory forget project:docs notes/plan.md        # delete it and compact the file (asks first)
+```
+
+Items are cut into pieces, each piece is kept once per scope and compressed with zstd, and every read
+re-checks every piece and the whole item, so damaged data is an error, never a wrong answer. Content that
+contains an API-key shape (or a secret your policy names) is refused. Memory lives in its own file,
+`.orbis/memory.db`. Forgetting removes the data from that file; copies in backups or snapshots are out of
+its reach.
+
 ## Use it as a library
 
 ```python
@@ -491,6 +513,7 @@ Full analysis: [docs/threat-model.md](docs/threat-model.md).
 - ORBIS's own MCP server is local only (stdio, started by the calling tool): no remote access, one run at a
   time, and no way to approve sensitive tools through it. A cancel takes effect between steps, so a model
   call already under way finishes (and is paid for) first.
+- The memory store is being built: agents can't use it yet, and its savings haven't been measured.
 - Evidence bundles are not signed. `verify-bundle` checks the diff and the recording in a bundle only
   against the manifest's hashes; it does not replay the recording.
 

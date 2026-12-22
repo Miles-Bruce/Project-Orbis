@@ -338,7 +338,10 @@ Project-Orbis/
 │   ├── errors.py
 │   ├── cli.py               # the `orbis` command (also `python -m orbis`)
 │   ├── memory/              # the memory store (M3, being built)
-│   │   └── chunker.py       # content-defined chunking (FastCDC)
+│   │   ├── chunker.py       # content-defined chunking (FastCDC)
+│   │   ├── codec.py         # zstd with capped decompression (compression.zstd or backports.zstd)
+│   │   ├── guard.py         # refuses named secrets and API-key shapes before storing
+│   │   └── store.py         # the lossless store: pieces, manifests, scopes, forget, verify
 │   └── models/
 │       ├── base.py          # ModelAdapter interface + normalized types
 │       ├── scripted.py      # offline, deterministic adapter
