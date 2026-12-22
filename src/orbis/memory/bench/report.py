@@ -636,7 +636,8 @@ def _shrink_section(results: dict[str, Any]) -> list[str]:
         lines[-1] += f" Not measured: {fc.get('error', 'no result')}."
         return lines
     keep, retire = fc["keeps_dictionary"], fc["retires_dictionary"]
-    grew = savings(retire["file_bytes_before"], retire["file_bytes_after"])
+    before, after = retire["file_bytes_before"], retire["file_bytes_after"]
+    grew = after / before - 1 if before else None
     lines[-1] += (
         f" All notes ({fc['versions']:,} versions) stored with `{with_dict}`, the dictionary "
         f"({fc['dictionary_bytes']:,} bytes) trained on the first 10%. Forgetting a note stored after "
@@ -645,7 +646,8 @@ def _shrink_section(results: dict[str, Any]) -> list[str]:
         f"{retire['recompressed_pieces']:,} pieces and notes ({mb(retire['recompressed_bytes'])} MB before "
         "compression) were recompressed without it, and the file grew from "
         f"{retire['file_bytes_before']:,} to {retire['file_bytes_after']:,} bytes "
-        f"({pct(-grew if grew is not None else None)}) until a new dictionary is trained. Both times include "
+        f"({'+' if grew and grew > 0 else ''}{pct(grew)}) until a new dictionary is trained. "
+        "Both times include "
         f"the `VACUUM` every forget runs; median of {fc['repeats']} run(s)"
         + ("." if fc.get("durable") else ", without the disk sync (timings mean little).")
     )
