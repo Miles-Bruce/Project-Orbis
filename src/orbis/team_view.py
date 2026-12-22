@@ -25,9 +25,12 @@ class Node:
     linked_hash: str | None = None  # what the caller's trace says the child's final hash is
     checks: list[dict[str, Any]] = field(default_factory=list)
     children: list[Node] = field(default_factory=list)
+    loop: bool = False  # it is listed below itself, which no real run can be
 
 
-def load_tree(store: Store, run_id: str) -> Node:
+def load_tree(store: Store, run_id: str, above: tuple[str, ...] = ()) -> Node:
+    if run_id in above:  # only possible in a database that was tampered with
+        return Node(run_id, None, loop=True)
     try:
         run = store.get_run(run_id)
     except RunNotFound:
@@ -40,7 +43,7 @@ def load_tree(store: Store, run_id: str) -> Node:
             node.checks = [c for c in e.payload.get("checks") or [] if isinstance(c, dict)]
         elif e.type == "delegation.started":
             p = e.payload
-            child = load_tree(store, str(p.get("child_run")))
+            child = load_tree(store, str(p.get("child_run")), (*above, run_id))
             child.kind, child.reason = str(p.get("kind")), str(p.get("reason"))
             child.agent = str(p.get("agent_ref"))
             end = ended.get(p.get("child_run"), {})
@@ -125,7 +128,11 @@ def tree_problems(store: Store, node: Node) -> list[str]:
         if not report.ok:
             problems.append(f"run {node.run_id}: {report.reason} (at event {report.first_bad_seq})")
     for child in node.children:
-        if child.linked_hash is not None and (child.run is None or child.run.last_hash != child.linked_hash):
+        if child.loop:
+            problems.append(f"run {child.run_id} is listed as its own child")
+        elif child.linked_hash is not None and (
+            child.run is None or child.run.last_hash != child.linked_hash
+        ):
             problems.append(f"run {child.run_id} is not the one its caller's trace recorded")
         problems += tree_problems(store, child)
     return problems
