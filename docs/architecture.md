@@ -64,9 +64,9 @@ once:
 | System | What it does | First appears | Seed in Milestone 1 |
 |---|---|---|---|
 | **Governance** | Permissions, budgets, approvals, stop switch | **M1** | Policy checks, limits, ceilings, cancel |
-| **Agent Genesis** | Defining, versioning, creating agents | **M1** (definition only) | Agent Genome file + validation. *Creating* agents at runtime waits for M4 |
+| **Agent Genesis** | Defining, versioning, creating agents | **M1** (definition only) | Agent Genome file + validation. M4 adds a registry of agents the operator lists; agents that write new agents wait for M7 |
 | **Collective Memory** | Scoped memory and the chunk store | M3 | None (the run store is not "memory") |
-| **Agent Society** | Delegation, messaging, collaboration | M4 | Task Contract already has `parent_task_id` so delegation can slot in later |
+| **Agent Society** | Delegation, messaging, collaboration | M4 (built: delegation and review) | `parent_task_id` in the Task Contract |
 | **Capability Evolution** | Benchmark-driven improvement | M7+ | The trace format is designed to be analysable later |
 
 ## 4. The seven harness layers
@@ -104,9 +104,9 @@ flowchart TB
 | 1. Execution environment | Each run gets its own folder. File tools cannot escape it (path traversal and symlink checks). M2: a task may start from a copy of a real folder named in the policy; writes are limited to the task's `write_paths`; `orbis apply` copies changes back after review. | Container sandbox (M5+), network policy |
 | 2. Tool interface | Tool registry; each tool declares a typed input schema, a risk level, and a timeout. Arguments are validated before the tool runs. | MCP tools wrapped as ORBIS tools (M2) |
 | 3. Context management | System prompt assembled from Genome (identity, purpose) + Task Contract (objective, requirements, acceptance criteria in words). M3: recalled memory enters as labelled, untrusted data. | Token budgeting and summaries |
-| 4. Lifecycle | One agent, one run loop, a state machine (below), bounded retries after failed verification. | Delegation trees (M4), checkpoints and resume (M2) |
+| 4. Lifecycle | One agent, one run loop, a state machine (below), bounded retries after failed verification. | M2: checkpoints and resume. M4: child runs, one at a time (section 10) |
 | 5. Observability | Every step writes a structured event to SQLite. `orbis trace` renders a readable timeline; JSONL export. M2: `orbis export` writes an evidence bundle that `orbis verify-bundle` checks offline. | Live trace view (M5), OpenTelemetry export |
-| 6. Verification | Verifiers declared in the Task Contract run in harness code, not inside the agent. M2 adds `file_contains_all`, `file_matches`, `json_schema` and `files_unchanged`; pattern and schema checks run in a separate, time-limited process. | Test-command verifiers in a sandbox, reviewer agents (M4) |
+| 6. Verification | Verifiers declared in the Task Contract run in harness code, not inside the agent. M2 adds `file_contains_all`, `file_matches`, `json_schema` and `files_unchanged`; pattern and schema checks run in a separate, time-limited process. | Test-command verifiers in a sandbox. M4 (built): `agent_review`, a check by another agent, never the only one |
 | 7. Governance | Least-privilege tool set, global ceilings, budgets, timeouts, cancel, fail-closed rules. | Interactive approvals (M2), autonomy modes beyond `supervised` |
 
 ## 5. Core data objects
@@ -288,22 +288,26 @@ Sources: [MCP specification 2026-07-28](https://modelcontextprotocol.io/specific
 [A2A one-year update (Linux Foundation)](https://www.linuxfoundation.org/press/a2a-protocol-surpasses-150-organizations-lands-in-major-cloud-platforms-and-sees-enterprise-production-use-in-first-year),
 [A2A project on GitHub](https://github.com/a2aproject).
 
-## 10. Future: bounded multi-agent teams (Milestone 4, sketch)
+## 10. Bounded multi-agent teams (Milestone 4)
 
 ```mermaid
 flowchart TB
     root["Root task<br/>(budget: 100%)"] --> coord["Coordinator agent"]
-    coord -- "delegate: child contract<br/>(budget slice, depth+1)" --> a["Specialist A"]
-    coord -- "delegate" --> b["Specialist B"]
-    a & b --> review["Independent reviewer<br/>(different agent)"]
-    review --> verify["Harness verifiers"]
-    gov{{"Governance checks on every spawn:<br/>max agents, max depth, budget slice,<br/>duplicate / circular delegation, reason recorded"}}
-    gov -. guards .- coord
+    coord -- "delegate: a form" --> gov{{"Rules: who may use whom, max runs, max depth,<br/>no circles, no repeats, tools only shrink"}}
+    gov -- "child contract<br/>(budget slice, depth+1)" --> a["Helper, one at a time"]
+    a -- "named files, if its checks pass" --> coord
+    coord -- "claims done" --> verify["Machine checks"]
+    verify -- "all passed" --> review["Independent reviewer<br/>(only if the task asks)"]
 ```
 
 Child tasks can only receive a *slice* of the parent's remaining budget, so a delegation tree can never
-spend more than the root task allowed. Every spawn must state the capability gap that justifies it, and
-that reason is recorded in the trace.
+spend more than the root task allowed. Every delegation must give a reason, which is recorded in the trace.
+
+A child is an ordinary run: its own Task Contract, workspace, checkpoints and hash-chained trace, in the same
+thread as its caller. The caller's trace holds the child's final hash (`delegation.finished`), so an intact
+root trace vouches for the team. Whatever a child used is added to the caller's own counters, whichever way
+the child ended; after a crash, an unfinished child is charged its whole slice. Plan, rules and measurements:
+[milestone-4.md](milestone-4.md).
 
 ## 11. Code layout (as built in Milestone 1)
 
@@ -324,6 +328,11 @@ Project-Orbis/
 │   ├── tools_builtin.py     # read_file, write_file
 │   ├── workspace.py         # layer 1: per-run folder, path jail, quotas
 │   ├── verify.py            # layer 6: verifiers
+│   ├── team.py              # the agent registry and who may use whom (M4)
+│   ├── delegation.py        # the delegate tool: form, slices, files, charging, after a crash (M4)
+│   ├── review.py            # the agent_review check: another agent's verdict (M4)
+│   ├── team_view.py         # orbis trace --tree (M4)
+│   ├── team_bench.py        # one agent or a team: python -m orbis.team_bench (M4)
 │   ├── store.py             # layer 5: SQLite runs + hash-chained events
 │   ├── trace.py             # layer 5: readable trace, JSONL export
 │   ├── redaction.py         # secret redaction before storage
@@ -357,7 +366,7 @@ Project-Orbis/
 │       ├── anthropic_adapter.py  # Claude via the official SDK (D-005)
 │       ├── openai_compat.py # OpenAI-compatible servers (Ollama, vLLM, ...), standard library only
 │       └── recording.py     # record a run's model traffic; replay it for free (M2)
-├── examples/hello-file/, injection-guard/, local/, mcp/, approval/, changelog/, mcp-server/, memory/
+├── examples/hello-file/, injection-guard/, local/, mcp/, approval/, changelog/, mcp-server/, memory/, team/
 ├── evaluations/memory/   # benchmark expectations, questions and results
 ├── tests/
 ├── docs/
@@ -366,4 +375,4 @@ Project-Orbis/
 ├── LICENSE, NOTICE
 ```
 
-Folders for society, evolution and interfaces are **not created** until the milestone that needs them.
+Folders for evolution and interfaces are **not created** until the milestone that needs them.

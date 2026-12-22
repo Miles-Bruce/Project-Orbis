@@ -31,6 +31,8 @@ Milestone 4, agent teams ([plan](docs/milestone-4.md)), on the branch `m4-agent-
   every trace and the links between them.
 - [examples/team/](examples/team/README.md): a coordinator, a builder and a reviewer, offline and free.
 - `orbis.AgentRegistry` in the library: `Harness(policy=..., agents=AgentRegistry.load(policy, folder))`.
+- `python -m orbis.team_bench`: the same job by one agent and by a team, compared. Free with fixed scripts; with
+  real models only after it has printed the most it can cost and you add `--yes`.
 
 ## [0.4.0] - 2026-12-23
 
