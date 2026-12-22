@@ -340,3 +340,21 @@ def test_the_server_keeps_stdout_for_protocol_messages_only(tmp_path: Path) -> N
     assert out[1]["error"]["code"] == -32700
     assert "orbis mcp serve" in done.stderr and "agents writer" in done.stderr
     assert done.returncode == 0
+
+
+def test_the_shipped_example_serves_as_its_readme_says(tmp_path: Path) -> None:
+    """examples/mcp-server/: its policy, the hello-file scripted model, the hello-file task."""
+    policy = EXAMPLES / "mcp-server" / "policy.yaml"
+    command = ["{python}", "-m", "orbis", "--state-dir", str(tmp_path / "state"), "mcp", "serve"]
+    command += ["--policy", str(policy), "--script", str(SCRIPT)]
+    spec = McpServer.model_validate({"command": command, "cwd": str(tmp_path), "startup_timeout_seconds": 60})
+    conn = McpConnection("orbis", spec)
+    conn.start()
+    try:
+        result = conn.call_tool("run_task_contract", {"agent": "writer", "task": HELLO}, 120)
+    finally:
+        conn.close()
+    assert result["isError"] is False and ": succeeded" in result["content"][0]["text"]
+    settings = load_policy(policy).mcp_server
+    assert settings is not None and (settings.max_runs, settings.max_total_cost_usd) == (20, 1.0)
+    assert settings.project_roots == []

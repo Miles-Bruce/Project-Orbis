@@ -27,6 +27,8 @@ improve over time. That is built step by step on top of this harness. See the [r
 > scripted model in CI; no real model has passed it yet. The two local models tried failed honestly
 > (`llama3.2:3b` and `qwen3.5:2b` on the small `hello-file` task, and `qwen3.5:2b` on this job), and the
 > Claude live run is deferred until an API key exists.
+> Milestone 2.5 is built and tested: ORBIS as an MCP server, so other AI tools can hand it a task
+> ([details](#use-orbis-from-other-ai-tools-mcp-server)).
 > Multi-agent teams, memory and A2A interoperability are **planned, not built**. Do not use ORBIS for
 > anything important yet.
 
@@ -54,6 +56,8 @@ improve over time. That is built step by step on top of this harness. See the [r
   free, deterministic runs.
 - **Prompt-injection drill:** an example task hides a malicious instruction in its input file; tests prove
   the harness contains a model that obeys it.
+- **Usable from other AI tools:** `orbis mcp serve` offers one MCP tool, `run_task_contract`, under the
+  operator's rules (Milestone 2.5, see below).
 
 ## Install
 
@@ -129,6 +133,7 @@ ORBIS does before you pay for, or download, a real model. Run them from the repo
 | [approval](examples/approval/) | A person approves (or refuses) a sensitive tool call | see [Approving sensitive tool calls](#approving-sensitive-tool-calls) |
 | [changelog](examples/changelog/) | A real job on a copy of this repository: write its changelog | see [its README](examples/changelog/README.md) |
 | [local](examples/local/) | Agent and policy files for a free local model through Ollama | needs Ollama; see [below](#running-on-a-free-local-model-ollama) |
+| [mcp-server](examples/mcp-server/) | Other AI tools hand ORBIS a task through its own MCP server | see [its README](examples/mcp-server/README.md) |
 
 To run the same task on a real model, leave out `--script` (see the next two sections).
 
@@ -235,6 +240,41 @@ How it is kept safe:
 
 Remote MCP servers that need a sign-in are not supported yet. When they are, ORBIS will use the official
 MCP Python SDK for them.
+
+## Use ORBIS from other AI tools (MCP server)
+
+`orbis mcp serve` makes ORBIS itself an MCP server, so Claude Code, an IDE assistant or another agent can
+hand it a task without switching frameworks. It offers one tool, `run_task_contract`: the caller picks one of
+your agents and sends a Task Contract, and ORBIS runs it under your policy and answers with the status, the
+verifier results, the cost, the run id and the deliverables.
+
+Turn it on with an `mcp_server` section in your policy ([example](examples/mcp-server/policy.yaml)):
+
+```yaml
+mcp_server:
+  agents: {writer: agents/writer.yaml}   # the only agents a caller can choose
+  max_runs: 20                           # per session (default 20)
+  max_total_cost_usd: 1.00               # per session, all runs together (default $1.00)
+  project_roots: []                      # project folders a caller may use (default: none)
+```
+
+How it is kept safe and honest:
+
+- **The caller is untrusted:** it is usually a model that may have read something malicious. It can only
+  pick a listed agent and send a task, which is checked like a task file. It can't choose a model, an
+  endpoint, a price or tools.
+- **No project folder unless you list it** under `mcp_server.project_roots`, because whatever a run reads
+  can come back to the caller in its deliverables. Real folders are never changed: there is no apply.
+- **Sensitive tools are refused:** nobody can approve them through the server.
+- **A budget for the whole session,** checked against each run's worst case before it starts, and one
+  run at a time.
+- **"succeeded" means the caller's own checks passed,** because the caller wrote the verifiers. Every
+  answer and the run's trace say so.
+- **Progress and cancelling:** ORBIS sends progress updates when asked. A cancel, a caller's timeout or a
+  closed connection cancels the run before its next step, and the trace records it.
+
+Step-by-step, including adding it to Claude Code for free with a scripted model:
+[examples/mcp-server/](examples/mcp-server/).
 
 ## Approving sensitive tool calls
 
@@ -447,6 +487,9 @@ Full analysis: [docs/threat-model.md](docs/threat-model.md).
   includes the names of the copied files and anything the agent reads.
 - `orbis apply` replaces files one at a time. If it fails part-way (a full disk, a locked file), the files
   already changed stay changed; the trace records exactly which ones.
+- ORBIS's own MCP server is local only (stdio, started by the calling tool): no remote access, one run at a
+  time, and no way to approve sensitive tools through it. A cancel takes effect between steps, so a model
+  call already under way finishes (and is paid for) first.
 - Evidence bundles are not signed. `verify-bundle` checks the diff and the recording in a bundle only
   against the manifest's hashes; it does not replay the recording.
 

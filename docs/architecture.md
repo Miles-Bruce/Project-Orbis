@@ -327,6 +327,8 @@ Project-Orbis/
 │   ├── pricing.py           # price table, cost estimates
 │   ├── procs.py             # crash detection (process liveness)
 │   ├── mcp.py               # MCP client: approved, pinned tools from local servers (M2)
+│   ├── mcp_server.py        # ORBIS as an MCP server: the protocol side of `orbis mcp serve` (M2.5)
+│   ├── serve.py             # run_task_contract, the server's one tool (M2.5)
 │   ├── approvals.py         # a person approves each sensitive tool call (M2)
 │   ├── checkpoint.py        # checkpoint contents and workspace hashes for resume (M2)
 │   ├── project.py           # copy of a real folder, diff, apply (M2)
@@ -334,14 +336,14 @@ Project-Orbis/
 │   ├── schemas.py           # JSON Schema checks that never download anything (M2)
 │   ├── verify_worker.py     # pattern and schema checks in a separate, time-limited process (M2)
 │   ├── errors.py
-│   ├── cli.py               # the `orbis` command
+│   ├── cli.py               # the `orbis` command (also `python -m orbis`)
 │   └── models/
 │       ├── base.py          # ModelAdapter interface + normalized types
 │       ├── scripted.py      # offline, deterministic adapter
 │       ├── anthropic_adapter.py  # Claude via the official SDK (D-005)
 │       ├── openai_compat.py # OpenAI-compatible servers (Ollama, vLLM, ...), standard library only
 │       └── recording.py     # record a run's model traffic; replay it for free (M2)
-├── examples/hello-file/, injection-guard/, local/, mcp/, approval/, changelog/
+├── examples/hello-file/, injection-guard/, local/, mcp/, approval/, changelog/, mcp-server/
 ├── tests/
 ├── docs/
 ├── .github/              # CI workflow, issue and pull request templates

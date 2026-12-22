@@ -1,0 +1,12 @@
+# An ORBIS harness policy for `orbis mcp serve` (ORBIS as an MCP server, Milestone 2.5).
+# The operator (you) decides everything here; a calling tool can only pick an agent listed under
+# mcp_server.agents and send a Task Contract, which this policy bounds.
+orbis_policy: "1"
+mcp_server:
+  agents:
+    # name -> agent genome file, relative to this policy file's folder
+    writer: ../hello-file/agent.yaml
+  max_runs: 20                 # per server session (the default)
+  max_total_cost_usd: 1.00     # per server session, across all runs (the default)
+  max_result_chars: 50000      # deliverables sent back to the caller
+  project_roots: []            # project folders a caller may use: none (the default)

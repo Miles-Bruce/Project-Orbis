@@ -1,6 +1,7 @@
 # Milestone 2.5: ORBIS as an MCP server
 
-> Status: **approved 2026-12-22 with three changes (D-018), being built.** The owner chose on 2026-12-22 to
+> Status: **built and tested** (2026-12-22): steps 0 to 3 and exit tests 1 and 2 pass in CI. Exit test 3,
+> trying it in Claude Code, is the owner's optional step. Approved 2026-12-22 with three changes (D-018). The owner chose on 2026-12-22 to
 > build this before Milestone 3 (D-017). Last reviewed: 2026-12-22.
 
 ## Goal
@@ -114,6 +115,19 @@ claude mcp add orbis -- orbis mcp serve --policy /path/to/policy.yaml
 | 1 | The protocol core: `orbis mcp serve` speaks MCP 2026-07-28 over stdio (`server/discover`, per-request version in `_meta`), with the 2025-11-25 `initialize` handshake for older clients; `ping`; `tools/list`; size limits; clean errors; nothing but protocol messages on stdout | Tested with ORBIS's own MCP client, in both protocol versions |
 | 2 | `run_task_contract`: checking the input, picking the agent, running in the background, cancelling, the session budget, the busy answer, the result | Tests for each refusal and limit, and a scripted run end to end |
 | 3 | Docs and an example: `examples/mcp-server/` (policy, agent, a script, setup for Claude Code); README section; threat model | The exit test below |
+
+**As built:** step 0 `HarnessPolicy.mcp_server` (7baf34d); step 1 `src/orbis/mcp_server.py` (c9f7299); step 2
+`src/orbis/serve.py` and `orbis mcp serve` (cd9b72a); step 3 [examples/mcp-server/](../examples/mcp-server/), the README and the threat
+model. Tests: `tests/test_mcp_server.py` (protocol) and `tests/test_serve.py` (the tool, in-process and
+as a real process with ORBIS's own client in both protocol versions). Details decided while building:
+
+- The example agent comes from [hello-file](../examples/hello-file/agent.yaml); the example reuses its
+  scripted model, so the free demo writes the FizzBuzz file whatever the task.
+- A project folder the operator didn't list for callers is refused before any run, with a clear reason.
+  The policy each served run records is narrowed the same way (only the listed project roots), so
+  `orbis resume` of a served run needs that narrowed policy; `orbis diff` and `orbis apply` work as usual.
+- A task the policy rejects counts as a run (it is recorded) but costs nothing.
+- `python -m orbis` now works too, which the tests use to start the server.
 
 The same standards as before: standard library only (**no new package**), tests for the failure paths,
 docs in the same change, no test spends money or uses the network, CI green on Linux and Windows.
