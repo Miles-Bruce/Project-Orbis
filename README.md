@@ -83,7 +83,8 @@ pip install "project-orbis[anthropic] @ git+https://github.com/Miles-Bruce/Proje
 ```
 
 Leave out `[anthropic]` if you will only use local models or the scripted model: it adds Anthropic's SDK,
-which only Claude needs. ORBIS itself depends on three packages (`pydantic`, `PyYAML`, `jsonschema`).
+which only Claude needs. ORBIS itself depends on three packages (`pydantic`, `PyYAML`, `jsonschema`), plus
+`backports.zstd` on Python 3.11 to 3.13 for the memory store being built (3.14 has zstd built in).
 
 To remove it: `pip uninstall project-orbis`. ORBIS keeps its run history in a `.orbis` folder where you run
 it (or in `ORBIS_STATE_DIR`); delete that folder too if you don't need the history.

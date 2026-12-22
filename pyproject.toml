@@ -29,6 +29,9 @@ dependencies = [
     # Full JSON Schema checks of MCP tool arguments (approved by the owner, D-012). 4.18+ never fetches
     # remote $refs. Exact versions are pinned in pylock.toml.
     "jsonschema>=4.18,<5",
+    # zstd compression for the memory store (approved by the owner, D-019). Python 3.14 has it in the
+    # standard library (compression.zstd, PEP 784), so this is only installed on 3.11 to 3.13.
+    "backports.zstd>=1.9,<2; python_version < '3.14'",
 ]
 
 [project.urls]
@@ -84,4 +87,10 @@ plugins = ["pydantic.mypy"]
 [[tool.mypy.overrides]]
 # jsonschema ships no type information; its stub package is not a dependency (D-012).
 module = ["jsonschema", "jsonschema.*"]
+ignore_missing_imports = true
+
+[[tool.mypy.overrides]]
+# mypy checks as Python 3.11, so it looks for the backport even on Python 3.14, where it isn't installed
+# (3.14 uses compression.zstd). Where it is installed, its own type information is used.
+module = ["backports", "backports.zstd"]
 ignore_missing_imports = true

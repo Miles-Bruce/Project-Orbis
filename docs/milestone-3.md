@@ -253,6 +253,17 @@ or uses the network, CI green on Linux and Windows. **No package other than `bac
 
 **As built so far:**
 
+- **Step 0, groundwork:** `backports.zstd` 1.9.0 in `pyproject.toml` with the marker
+  `python_version < '3.14'`, pinned with its hash in `pylock.toml` (the marker is added to the lock by
+  hand, because `pip lock` records only the platform it runs on; a test keeps it there). The zstd wrapper
+  [src/orbis/memory/codec.py](../src/orbis/memory/codec.py) uses `compression.zstd` on 3.14 and the backport
+  before; decompression stops one byte past each piece's recorded size and refuses anything but exactly
+  one frame of exactly that size. A fixed compressed sample in the tests must read back on every CI Python.
+  The policy's `memory:` section (`MemorySettings`, `MemoryGrant`: write scopes must also be readable, T41)
+  and the genome's `memory_scope` (`none`, or a list of `private` and `project:<name>`; `none` keeps old
+  hashes). Threat rows T40 to T44. The search questions and expectations were committed (68ec37a) before
+  any search or benchmark code.
+
 - **Step 1, the chunker** (built first, at the owner's request; step 0 comes next):
   [src/orbis/memory/chunker.py](../src/orbis/memory/chunker.py). FastCDC with a 64-bit gear hash, cut-point
   skipping and normalized chunking (level 2); a cut happens when the *top* bits of the hash are zero, so each

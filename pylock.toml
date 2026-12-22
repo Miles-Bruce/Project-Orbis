@@ -24,6 +24,18 @@ url = "https://files.pythonhosted.org/packages/64/b4/17d4b0b2a2dc85a6df63d1157e0
 sha256 = "c647aa4a12dfbad9333ca4e71fe62ddc36f4e63b2d260a37a8b83d2f043ac309"
 
 [[packages]]
+name = "backports-zstd"
+version = "1.9.0"
+marker = "python_version < '3.14'"
+
+[[packages.wheels]]
+name = "backports_zstd-1.9.0-cp313-cp313-win_amd64.whl"
+url = "https://files.pythonhosted.org/packages/39/8f/d357e0e0dd7d63fef124441620d5a3c8fe88c552535ea4f64ed6393ca4f6/backports_zstd-1.9.0-cp313-cp313-win_amd64.whl"
+
+[packages.wheels.hashes]
+sha256 = "da8ca536da8c9e6b87d339914708fd815489aa44c6696022e5675d98dadbf65c"
+
+[[packages]]
 name = "jsonschema"
 version = "4.26.0"
 

@@ -64,9 +64,22 @@ def test_wrong_version_rejected() -> None:
         make_task(orbis_task="2")
 
 
-def test_genome_memory_scope_only_none_in_m1() -> None:
+@pytest.mark.parametrize(
+    "scope", ["project", "private:writer", ["project"], ["Project:x"], ["private", "private"], [], "all"]
+)
+def test_genome_memory_scope_must_be_none_or_valid_scopes(scope: object) -> None:
     with pytest.raises(ContractError, match="memory_scope"):
-        make_genome(memory_scope="project")
+        make_genome(memory_scope=scope)
+
+
+def test_genome_memory_scope_lists_scopes_and_none_keeps_the_old_hash() -> None:
+    assert make_genome(memory_scope=["private", "project:orbis-docs"]).memory_scope == [
+        "private",
+        "project:orbis-docs",
+    ]
+    # Leaving it out, or writing 'none', gives the same document (and hash) as before M3.
+    assert content_hash(make_genome()) == content_hash(make_genome(memory_scope="none"))
+    assert make_genome().model_dump(mode="json")["memory_scope"] == "none"
 
 
 def test_genome_bad_version_rejected() -> None:
@@ -197,3 +210,57 @@ def test_mcp_server_may_list_a_configured_project_root(tmp_path: Path) -> None:
         }
     )
     assert policy.mcp_server is not None and policy.mcp_server.project_roots == ["docs"]
+
+
+# ------------------------------------------------------------------------- memory section (M3 step 0)
+
+
+def test_memory_section_is_optional_and_leaves_existing_policy_hashes_alone() -> None:
+    policy = HarnessPolicy()
+    assert policy.memory is None
+    assert "memory" not in policy.model_dump(mode="json")
+
+
+def test_memory_defaults_are_the_owners_choice() -> None:
+    settings = HarnessPolicy.model_validate({"memory": {}}).memory
+    assert settings is not None
+    assert settings.store_risk == "sensitive"  # D-020: saving needs approval by default
+    assert settings.agents == {}  # no agent gets memory unless the operator grants it
+    assert (settings.max_scope_bytes, settings.max_item_bytes, settings.max_read_chars) == (
+        200_000_000,
+        10_000_000,
+        20_000,
+    )
+
+
+def test_memory_grants_are_checked() -> None:
+    policy = HarnessPolicy.model_validate(
+        {"memory": {"agents": {"writer": {"read": ["private", "project:docs"], "write": ["private"]}}}}
+    )
+    assert policy.memory is not None and policy.memory.agents["writer"].write == ["private"]
+
+
+@pytest.mark.parametrize(
+    ("memory", "message"),
+    [
+        ({"agents": {"writer": {"write": ["private"]}}}, "must also be in read"),
+        ({"agents": {"writer": {"read": ["private", "private"]}}}, "more than once"),
+        ({"agents": {"writer": {"read": ["private:writer"]}}}, "read"),
+        ({"agents": {"writer": {"read": ["collective"]}}}, "read"),
+        ({"agents": {"Writer": {"read": ["private"]}}}, "agents"),
+        ({"agents": {"writer": {"read": ["private"], "delete": ["private"]}}}, "delete"),
+        ({"store_risk": "none"}, "store_risk"),
+        ({"max_item_bytes": 2000, "max_scope_bytes": 1000}, "larger than"),
+        ({"max_scope_bytes": 0}, "max_scope_bytes"),
+        ({"max_read_chars": 2_000_000}, "max_read_chars"),
+        ({"quota": 5}, "quota"),
+    ],
+)
+def test_bad_memory_settings_are_refused(memory: dict[str, object], message: str) -> None:
+    with pytest.raises(ValueError, match=message):
+        HarnessPolicy.model_validate({"memory": memory})
+
+
+def test_memory_section_is_in_the_policy_schema() -> None:
+    schema = json_schema("policy")
+    assert "memory" in schema["properties"]

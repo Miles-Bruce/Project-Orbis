@@ -45,3 +45,23 @@ class StoreError(OrbisError):
 
 class RunNotFound(StoreError):
     """No run matches the given identifier."""
+
+
+class MemoryStoreError(OrbisError):
+    """The memory store refused or could not complete an operation."""
+
+
+class MemoryNotFound(MemoryStoreError):
+    """No item with that name (and version) in that scope. Says nothing about other scopes."""
+
+
+class MemoryCorruption(MemoryStoreError):
+    """Stored data failed a hash or size check. Wrong data is never returned."""
+
+
+class MemoryQuotaExceeded(MemoryStoreError):
+    """Storing would go over a size limit (per item or per scope)."""
+
+
+class SecretRefused(MemoryStoreError):
+    """The content contains a secret the policy names, or something shaped like an API key."""

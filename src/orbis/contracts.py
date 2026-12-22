@@ -67,6 +67,10 @@ ToolName = Annotated[
     AfterValidator(_check_tool_name),
 ]
 McpToolKey = Annotated[str, Field(pattern=r"^[A-Za-z0-9_-]{1,64}$")]
+# Memory scopes (M3). In genomes and policy grants: "private" (the agent's own scope) or "project:<name>".
+# In the store itself, private scopes carry the agent's name: "private:<agent>" or "project:<name>".
+ScopeGrant = Annotated[str, Field(pattern=r"^(?:private|project:[a-z0-9][a-z0-9-]{0,63})$")]
+MemoryScope = Annotated[str, Field(pattern=r"^(?:private|project):[a-z0-9][a-z0-9-]{0,63}$")]
 EnvName = Annotated[str, Field(pattern=r"^[A-Za-z_][A-Za-z0-9_]{0,63}$")]
 
 
@@ -354,8 +358,10 @@ class AgentGenome(_Strict):
     instructions: str = Field("", max_length=20_000)
     model: ModelSpec
     tools: list[ToolName] = Field(default_factory=list)
-    memory_scope: Literal["none"] = Field(
-        "none", description="Only 'none' is supported until the memory milestone."
+    memory_scope: Literal["none"] | list[ScopeGrant] = Field(
+        "none",
+        description="Memory scopes this agent asks for: 'none', or a list of 'private' and "
+        "'project:<name>'. The operator's policy must also grant them (memory.agents).",
     )
     autonomy: Autonomy = "supervised"
     limits: Limits = Limits()
@@ -365,6 +371,13 @@ class AgentGenome(_Strict):
     @classmethod
     def _coerce_version_field(cls, value: Any) -> Any:
         return _coerce_version(value)
+
+    @field_validator("memory_scope")
+    @classmethod
+    def _scopes_listed_once(cls, value: str | list[str]) -> str | list[str]:
+        if isinstance(value, list) and (not value or len(set(value)) != len(value)):
+            raise ValueError("memory_scope must be 'none' or a list of different scopes")
+        return value
 
     @property
     def ref(self) -> str:
@@ -493,6 +506,56 @@ class McpServeSettings(_Strict):
         return value
 
 
+class MemoryGrant(_Strict):
+    """Which memory scopes one agent may read and write (M3)."""
+
+    read: list[ScopeGrant] = Field(
+        default_factory=list, description="Scopes the agent may list, search and read."
+    )
+    write: list[ScopeGrant] = Field(
+        default_factory=list,
+        description="Scopes the agent may store in. Each must also be readable: storing tells an agent "
+        "whether the content was already there, which is a way of reading (T41).",
+    )
+
+    @model_validator(mode="after")
+    def _write_needs_read(self) -> MemoryGrant:
+        for name in ("read", "write"):
+            values = getattr(self, name)
+            if len(set(values)) != len(values):
+                raise ValueError(f"memory {name} scopes are listed more than once")
+        unreadable = sorted(set(self.write) - set(self.read))
+        if unreadable:
+            raise ValueError(f"memory write scopes {unreadable} must also be in read")
+        return self
+
+
+class MemorySettings(_Strict):
+    """The memory store (M3): size limits, who may use which scope, and how risky storing is."""
+
+    max_scope_bytes: int = Field(
+        200_000_000, ge=1, le=10**12, description="Most stored bytes (after dedup and compression) per scope."
+    )
+    max_item_bytes: int = Field(10_000_000, ge=1, le=1 << 30, description="Largest single item, in bytes.")
+    max_read_chars: int = Field(
+        20_000, ge=1, le=1_000_000, description="Most characters one memory_read returns to an agent."
+    )
+    store_risk: Literal["sensitive", "low"] = Field(
+        "sensitive",
+        description="'sensitive' (default): a person approves each memory_store, and bounded runs can't "
+        "store. 'low': agents store without asking (memory poisoning, T40).",
+    )
+    agents: dict[Slug, MemoryGrant] = Field(
+        default_factory=dict, description="Agent name -> the memory scopes it may use. Default: none."
+    )
+
+    @model_validator(mode="after")
+    def _item_fits_scope(self) -> MemorySettings:
+        if self.max_item_bytes > self.max_scope_bytes:
+            raise ValueError("memory.max_item_bytes is larger than memory.max_scope_bytes")
+        return self
+
+
 def _default_prices() -> dict[str, Price]:
     return {k: Price(input_per_mtok=i, output_per_mtok=o) for k, (i, o) in DEFAULT_PRICES.items()}
 
@@ -544,6 +607,11 @@ class HarnessPolicy(_Strict):
         None,
         exclude_if=_is_none,
         description="Settings for `orbis mcp serve`, ORBIS's own MCP server. Without them it won't start.",
+    )
+    memory: MemorySettings | None = Field(
+        None,
+        exclude_if=_is_none,
+        description="The memory store's limits and grants (M3). Without it, no agent may use memory.",
     )
     secret_env_vars: list[str] = Field(
         default_factory=lambda: [

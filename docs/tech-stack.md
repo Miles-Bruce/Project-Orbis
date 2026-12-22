@@ -34,6 +34,7 @@ benchmarks show this matters, we can add a small compiled helper later without c
 |---|---|---|---|
 | **pydantic** (v2) | Validate Task Contracts, Agent Genomes, tool arguments; export JSON Schema | The standard for typed validation in Python; generated JSON Schemas let *other languages* validate ORBIS files too (portability) | Hand-written validation: more code, more bugs |
 | **PyYAML** | Read `.yaml` genome and task files | YAML is the most human-friendly format for these files, and the original vision brief used it. We use `safe_load` only, which cannot construct arbitrary objects | TOML (stdlib reader, but awkward for nested lists); JSON (no comments) |
+| **backports.zstd** (added in M3, D-019; Python 3.11 to 3.13 only) | zstd compression for the memory store | The same API as Python 3.14's standard-library `compression.zstd` (PEP 784), so the code is identical on every version and the package disappears once 3.13 is dropped | `zstandard` (a different API); zlib (stdlib, but compresses worse and has no trained dictionaries) |
 | **anthropic** (optional extra) | Talk to Claude | Official SDK (D-005); installed only with `pip install project-orbis[anthropic]` | Raw HTTP: more code to maintain |
 | **Standard library** | `sqlite3` (state), `argparse` (CLI), `hashlib`, `json`, `pathlib`, `logging` | Zero install cost, stable for decades | |
 

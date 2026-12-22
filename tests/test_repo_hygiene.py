@@ -118,8 +118,11 @@ def test_lock_file_pins_every_runtime_dependency() -> None:
     packages = {p["name"]: p for p in lock["packages"]}
     project = tomllib.loads((REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]
     for requirement in project["dependencies"]:
-        name = re.split(r"[<>=!~ \[;]", requirement, maxsplit=1)[0].lower()
+        name = re.sub(r"[-_.]+", "-", re.split(r"[<>=!~ \[;]", requirement, maxsplit=1)[0]).lower()
         assert name in packages, f"{name} is not in pylock.toml; run: python -m pip lock . -o pylock.toml"
+    # pip lock records only the platform it ran on, so the "Python 3.11 to 3.13 only" marker (D-019) is
+    # added to the lock by hand; this keeps a regenerated lock from silently dropping it.
+    assert packages["backports-zstd"].get("marker") == "python_version < '3.14'"
     for name, package in packages.items():
         if name == "project-orbis":
             continue
