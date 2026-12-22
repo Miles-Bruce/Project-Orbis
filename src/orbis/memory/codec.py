@@ -13,6 +13,7 @@ bomb never gets to allocate its full size.
 from __future__ import annotations
 
 import sys
+from typing import Any
 
 from ..errors import MemoryCorruption
 
@@ -25,20 +26,25 @@ ZSTD_VERSION: str = _zstd.zstd_version
 DEFAULT_LEVEL = 3
 
 
-def _dict(dictionary: bytes | None) -> _zstd.ZstdDict | None:
+# Results are given explicit types: on Python 3.14 mypy (which checks as 3.11) can't see the backport, so
+# without them its return values would be untyped.
+
+
+def _dict(dictionary: bytes | None) -> Any:
     return _zstd.ZstdDict(dictionary) if dictionary else None
 
 
 def compress(data: bytes, level: int = DEFAULT_LEVEL, dictionary: bytes | None = None) -> bytes:
     """One zstd frame holding ``data``. The frame records the original size."""
-    return _zstd.compress(data, level=level, zstd_dict=_dict(dictionary))
+    frame: bytes = _zstd.compress(data, level=level, zstd_dict=_dict(dictionary))
+    return frame
 
 
 def decompress(data: bytes, raw_len: int, dictionary: bytes | None = None) -> bytes:
     """The original bytes, which must be exactly ``raw_len`` long; anything else is ``MemoryCorruption``."""
     decompressor = _zstd.ZstdDecompressor(zstd_dict=_dict(dictionary))
     try:
-        out = decompressor.decompress(data, max_length=raw_len + 1)
+        out: bytes = decompressor.decompress(data, max_length=raw_len + 1)
     except _zstd.ZstdError as exc:
         raise MemoryCorruption(f"a stored piece is not valid zstd data ({exc})") from None
     if len(out) > raw_len:
@@ -54,9 +60,11 @@ def decompress(data: bytes, raw_len: int, dictionary: bytes | None = None) -> by
 
 def train_dictionary(samples: list[bytes], size: int) -> bytes:
     """A zstd dictionary of at most ``size`` bytes, trained on ``samples`` (used by the benchmark sweep)."""
-    return _zstd.train_dict(samples, size).dict_content
+    content: bytes = _zstd.train_dict(samples, size).dict_content
+    return content
 
 
 def dictionary_id(dictionary: bytes) -> int:
     """The ID zstd writes into frames compressed with this dictionary."""
-    return _zstd.ZstdDict(dictionary).dict_id
+    dict_id: int = _zstd.ZstdDict(dictionary).dict_id
+    return dict_id
