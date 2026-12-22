@@ -7,13 +7,14 @@ import re
 from collections.abc import Iterable, Mapping
 from typing import Any
 
+from .secret_shapes import TEXT_PATTERNS
+
 MIN_SECRET_LENGTH = 8
 
-# Well-known credential shapes, redacted even if they are not in a configured environment variable.
-DEFAULT_PATTERNS: tuple[re.Pattern[str], ...] = (
-    re.compile(r"sk-ant-[A-Za-z0-9_\-]{8,}"),
-    re.compile(r"\bsk-[A-Za-z0-9_\-]{20,}"),
-)
+# Well-known credential shapes, redacted even if they are not in a configured environment variable. The
+# list is shared with on-screen errors (secret_shapes).
+DEFAULT_PATTERNS: tuple[re.Pattern[str], ...] = tuple(pattern for _, pattern in TEXT_PATTERNS)
+_DESCRIPTIONS = {id(pattern): description for description, pattern in TEXT_PATTERNS}
 
 
 class Redactor:
@@ -38,6 +39,12 @@ class Redactor:
         for pattern in self._patterns:
             value = pattern.sub("[REDACTED]", value)
         return value
+
+    def found(self, value: str) -> list[str]:
+        """What ``value`` contains that would be redacted, described without the secret itself."""
+        found = [f"the value of {name}" for name, secret in self._secrets if secret in value]
+        found += [_DESCRIPTIONS.get(id(p), "a secret pattern") for p in self._patterns if p.search(value)]
+        return found
 
     def value(self, obj: Any) -> Any:
         """Redact every string inside nested dicts/lists/tuples."""

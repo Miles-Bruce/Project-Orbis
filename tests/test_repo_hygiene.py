@@ -26,13 +26,18 @@ def _tracked_files() -> list[str]:
 
 
 def test_no_secrets_in_tracked_files() -> None:
+    """No tracked file holds anything key-shaped: the repository's own list plus ORBIS's shared shape list
+    (tests build their made-up keys at runtime, in tests/fake_keys.py)."""
+    from orbis.secret_shapes import TEXT_PATTERNS
+
+    patterns = SECRET_PATTERNS + [p for _, p in TEXT_PATTERNS]
     hits = []
     for rel in _tracked_files():
         path = REPO_ROOT / rel
         if not path.is_file() or path.suffix in {".pdf", ".png", ".jpg"}:
             continue
         text = path.read_text(encoding="utf-8", errors="ignore")
-        hits += [f"{rel}: {p.pattern}" for p in SECRET_PATTERNS if p.search(text)]
+        hits += [f"{rel}: {p.pattern[:40]}" for p in patterns if p.search(text)]
     assert hits == []
 
 

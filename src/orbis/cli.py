@@ -30,6 +30,7 @@ from .mcp import inspect_server, tool_pin
 from .mcp_server import McpServerSession
 from .models import ModelAdapter, ReplayAdapter, ScriptedAdapter
 from .project import ApplyRefused
+from .redaction import Redactor
 from .serve import TaskService, load_serve_config
 from .store import Event, RunRecord, Store
 from .trace import render, safe, summarize, to_jsonl
@@ -37,6 +38,11 @@ from .trace import render, safe, summarize, to_jsonl
 
 def _print(text: str = "") -> None:
     print(text, flush=True)
+
+
+def _safe(exc: object) -> str:
+    """An error message fit for the screen: key shapes and the default secrets' values hidden."""
+    return Redactor.from_env(HarnessPolicy().secret_names()).text(str(exc))
 
 
 def _harness(args: argparse.Namespace) -> Harness:
@@ -105,7 +111,7 @@ def cmd_resume(args: argparse.Namespace) -> int:
         try:
             result = harness.resume(args.run, adapter=adapter, on_event=show, approver=approver)
         except ResumeRefused as exc:
-            print(f"cannot resume {args.run}: {exc}", file=sys.stderr)
+            print(f"cannot resume {args.run}: {_safe(exc)}", file=sys.stderr)
             return 2
         _report(result, args.json)
         return result.exit_code
@@ -116,7 +122,7 @@ def cmd_diff(args: argparse.Namespace) -> int:
         try:
             sys.stdout.write(harness.diff(args.run, stat_only=args.stat))
         except ApplyRefused as exc:
-            print(f"cannot show changes for {args.run}: {exc}", file=sys.stderr)
+            print(f"cannot show changes for {args.run}: {_safe(exc)}", file=sys.stderr)
             return 2
     return 0
 
@@ -126,7 +132,7 @@ def cmd_apply(args: argparse.Namespace) -> int:
         try:
             plan = harness.plan_apply(args.run)
         except ApplyRefused as exc:
-            print(f"cannot apply {args.run}: {exc}", file=sys.stderr)
+            print(f"cannot apply {args.run}: {_safe(exc)}", file=sys.stderr)
             return 2
         if not plan.changes:
             _print(f"run {plan.run_id} changed nothing; your folder is untouched")
@@ -154,7 +160,7 @@ def cmd_export(args: argparse.Namespace) -> int:
         try:
             path = harness.export(run_id, out, include_files=args.include_files, as_zip=args.zip)
         except BundleError as exc:
-            print(f"cannot export {run_id}: {exc}", file=sys.stderr)
+            print(f"cannot export {run_id}: {_safe(exc)}", file=sys.stderr)
             return 2
     print(
         "note: the bundle holds the run's prompts, model replies and file contents. Configured secrets and "
@@ -170,7 +176,7 @@ def cmd_verify_bundle(args: argparse.Namespace) -> int:
     try:
         report = verify_bundle(args.path)
     except BundleError as exc:
-        print(f"cannot read the bundle: {exc}", file=sys.stderr)
+        print(f"cannot read the bundle: {_safe(exc)}", file=sys.stderr)
         return 2
     if args.json:
         _print(
@@ -301,7 +307,7 @@ def cmd_validate(args: argparse.Namespace) -> int:
             doc = load_document(path)
         except ContractError as exc:
             failures += 1
-            _print(f"FAIL {exc}")
+            _print(f"FAIL {_safe(exc)}")
             continue
         kind = {TaskContract: "task contract", AgentGenome: "agent genome", HarnessPolicy: "harness policy"}[
             type(doc)
@@ -585,10 +591,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         code: int = args.func(args)
         return code
     except (ContractError, RunNotFound) as exc:
-        print(f"error: {exc}", file=sys.stderr)
+        print(f"error: {_safe(exc)}", file=sys.stderr)
         return 2
     except OrbisError as exc:
-        print(f"error: {exc}", file=sys.stderr)
+        print(f"error: {_safe(exc)}", file=sys.stderr)
         return 1
     except KeyboardInterrupt:
         print("interrupted", file=sys.stderr)

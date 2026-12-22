@@ -403,7 +403,9 @@ that the files are the run's final files.
 Two things to know:
 
 - **A bundle can contain private material:** prompts, file contents and model replies. Secrets that ORBIS
-  knows about are already redacted, but read a bundle before you share it. ORBIS never uploads it.
+  knows about, and common key shapes (GitHub, AWS, Slack and others), are already redacted, and
+  `--include-files` refuses a file that holds one. Still, read a bundle before you share it. ORBIS never
+  uploads it.
 - **A bundle proves it is consistent, not that it is the original.** Someone could build a whole new,
   consistent bundle. To rule that out, compare the final hash that `verify-bundle` prints with the one
   ORBIS printed when the run ended, kept somewhere else (a commit message, a ticket).

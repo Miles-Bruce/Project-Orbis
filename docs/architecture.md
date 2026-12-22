@@ -324,6 +324,7 @@ Project-Orbis/
 │   ├── store.py             # layer 5: SQLite runs + hash-chained events
 │   ├── trace.py             # layer 5: readable trace, JSONL export
 │   ├── redaction.py         # secret redaction before storage
+│   ├── secret_shapes.py     # the one list of credential shapes (redaction and errors)
 │   ├── pricing.py           # price table, cost estimates
 │   ├── procs.py             # crash detection (process liveness)
 │   ├── mcp.py               # MCP client: approved, pinned tools from local servers (M2)
