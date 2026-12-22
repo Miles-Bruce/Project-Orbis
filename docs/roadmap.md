@@ -113,6 +113,8 @@ real models is still to do.
 
 ## M5: One-command demo with live trace (the "wow" milestone)
 
+**Plan (proposed, waiting for the owner):** [milestone-5.md](milestone-5.md).
+
 - `orbis demo` runs a small team (for example coordinator, builder, reviewer) on a self-contained task.
 - **Live terminal view:** who is doing what, tool calls, verification results, tokens and cost per agent,
   and memory store savings, updating in real time.
