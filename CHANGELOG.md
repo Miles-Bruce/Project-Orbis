@@ -11,7 +11,7 @@ Nothing yet.
 
 ## [0.3.1] - 2026-12-22
 
-A security fix for v0.3.0.
+A security fix for v0.3.0. Release notes: [docs/releases/v0.3.1.md](docs/releases/v0.3.1.md).
 
 ### Security
 

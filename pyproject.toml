@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "project-orbis"
-version = "0.3.0"
+version = "0.3.1"
 # The project's full official name is written only at the top of README.md (a test checks this).
 description = "A secure, observable harness for AI agents, with enforced limits and independent verification."
 readme = "README.md"
