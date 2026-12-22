@@ -1,0 +1,35 @@
+{
+  "orbis_task": "1",
+  "task_id": "hello-fizzbuzz",
+  "objective": "Create fizzbuzz.txt containing FizzBuzz for the numbers 1 to 15.",
+  "deliverables": [
+    "fizzbuzz.txt"
+  ],
+  "requirements": [
+    "One entry per line, numbers 1 to 15 in order.",
+    "Multiples of 3 become \"Fizz\", multiples of 5 become \"Buzz\", multiples of both become \"FizzBuzz\".",
+    "End the file with a newline (a line break after the last line)."
+  ],
+  "acceptance_criteria": [
+    "fizzbuzz.txt contains exactly 15 lines following the rules above, and ends with a newline."
+  ],
+  "allowed_tools": [
+    "write_file"
+  ],
+  "autonomy": "supervised",
+  "limits": {
+    "max_steps": 6,
+    "max_tool_calls": 4,
+    "max_tokens": 40000,
+    "max_cost_usd": 0.1,
+    "timeout_seconds": 180,
+    "max_attempts": 2
+  },
+  "verification": [
+    {
+      "type": "file_equals",
+      "path": "fizzbuzz.txt",
+      "expected": "1\n2\nFizz\n4\nBuzz\nFizz\n7\n8\nFizz\nBuzz\n11\nFizz\n13\n14\nFizzBuzz\n"
+    }
+  ]
+}
