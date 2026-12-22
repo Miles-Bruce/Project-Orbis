@@ -25,10 +25,14 @@ from orbis.memory.chunker import ChunkerParams
 from orbis.memory.guard import find_secrets
 from orbis.memory.store import (
     ITEM_ROW_BYTES,
+    ITEM_TERMS_ROW_BYTES,
     PACK_ROW_BYTES,
     PIECE_REF_BYTES,
     PIECE_ROW_BYTES,
+    POSTING_ROW_BYTES,
     SOURCE_ROW_BYTES,
+    TERM_ROW_BYTES,
+    UNIT_ROW_BYTES,
     MemoryStore,
 )
 
@@ -754,7 +758,8 @@ def test_forgotten_bytes_are_gone_from_items_kept_in_their_record(tmp_path: Path
 
 
 def independent_count(store: MemoryStore, scope: str) -> int:
-    """Count a scope's bytes from the raw tables, by the documented costs, without the store's code."""
+    """Count a scope's bytes from the raw tables, by the documented costs, without the store's code
+    (pieces, packs, items, dictionaries and their sources, and the search index)."""
     with raw_db(store) as db:
         scope_id = db.execute("SELECT id FROM scopes WHERE name = ?", (scope,)).fetchone()[0]
         pieces, stored = db.execute(
@@ -780,8 +785,24 @@ def independent_count(store: MemoryStore, scope: str) -> int:
             "WHERE d.scope_id = ?",
             (scope_id,),
         ).fetchone()[0]
+        index = sum(
+            TERM_ROW_BYTES + 2 * len(t.encode())
+            for (t,) in db.execute("SELECT term FROM terms WHERE scope_id = ?", (scope_id,))
+        )
+        units = db.execute(
+            "SELECT COUNT(*) FROM units u JOIN items i ON i.id = u.item_id WHERE i.scope_id = ?", (scope_id,)
+        ).fetchone()[0]
+        for table, row_bytes in (("postings", POSTING_ROW_BYTES), ("item_terms", ITEM_TERMS_ROW_BYTES)):
+            rows, data = db.execute(
+                f"SELECT COUNT(*), COALESCE(SUM(LENGTH(x.data)), 0) FROM {table} x "
+                "JOIN items i ON i.id = x.item_id WHERE i.scope_id = ?",
+                (scope_id,),
+            ).fetchone()
+            index += row_bytes * rows + data
+        index += UNIT_ROW_BYTES * units
     return (
-        stored
+        index
+        + stored
         + PIECE_ROW_BYTES * pieces
         + PACK_ROW_BYTES * packs
         + items

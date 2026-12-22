@@ -20,6 +20,13 @@ File format 2 (the store shrink after the first benchmark):
 - **Dictionaries record what they were trained from** (``dictionary_sources``). Forgetting content a
   dictionary was trained from retires that dictionary: every piece using it is recompressed without it and
   the dictionary is deleted, because a dictionary holds fragments of its training text.
+- **Keyword search (M3 step 4).** The latest version of each text item is split into units
+  (``orbis.memory.units``) and indexed: ``terms`` (each word once per scope, with the number of units that
+  hold it), ``units`` (byte ranges of an item), ``postings`` (one row per word and item, listing the units
+  that hold the word and how often, packed as small numbers) and ``item_terms`` (the words of each item, so
+  forgetting it finds its rows without a second index). Search ranks units with BM25. The index belongs
+  to one scope like everything else, counts against the scope limit, and loses a forgotten item's words:
+  a word no other unit uses is deleted from the file.
 
 The promises, each checked by tests:
 
@@ -44,11 +51,13 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import os
 import re
 import sqlite3
 import time
-from collections.abc import Iterator, Mapping
+from collections import Counter
+from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -60,6 +69,7 @@ from ..errors import MemoryCorruption, MemoryNotFound, MemoryQuotaExceeded, Memo
 from . import codec
 from .chunker import ChunkerParams, Chunking, iter_pieces
 from .guard import check_no_secrets
+from .units import split_units, terms
 
 FORMAT_VERSION = "2"
 
@@ -82,6 +92,14 @@ ITEM_ROW_BYTES = 96  # small numbers, 32-byte hash, time, and the (scope, name, 
 PIECE_REF_BYTES = 16  # one row of an item's piece list
 SOURCE_ROW_BYTES = 16  # one row of a dictionary's source list
 
+TERM_ROW_BYTES = 24  # a search word's row; its text counts twice (also in the unique index)
+UNIT_ROW_BYTES = 16  # a text unit's row
+POSTING_ROW_BYTES = 16  # one (word, item) row, plus the length of its packed list of units
+ITEM_TERMS_ROW_BYTES = 16  # an item's word list row, plus the length of the packed list
+BM25_K1 = 1.2
+BM25_B = 0.75
+RANKINGS = ("bm25", "count")  # "count": the naive baseline the search benchmark compares against
+
 SOURCE_PIECE = 0  # dictionary_sources.kind: a row of ``chunks``
 SOURCE_ITEM = 1  # dictionary_sources.kind: an item kept inside its record
 
@@ -91,6 +109,67 @@ def _item_cost(name: str, source_json: str, refs: int, inline_bytes: int) -> int
     also in the (scope, name, version) index."""
     text = 2 * len(name.encode("utf-8")) + len(source_json.encode("utf-8"))
     return ITEM_ROW_BYTES + text + PIECE_REF_BYTES * refs + inline_bytes
+
+
+def _term_cost(term: str) -> int:
+    return TERM_ROW_BYTES + 2 * len(term.encode("utf-8"))
+
+
+def _pack_numbers(numbers: Iterator[int] | list[int]) -> bytes:
+    """Non-negative numbers as LEB128 varints (7 bits a byte)."""
+    out = bytearray()
+    for n in numbers:
+        while n >= 0x80:
+            out.append((n & 0x7F) | 0x80)
+            n >>= 7
+        out.append(n)
+    return bytes(out)
+
+
+def _unpack_numbers(data: bytes) -> list[int]:
+    out, n, shift = [], 0, 0
+    for byte in data:
+        n |= (byte & 0x7F) << shift
+        if byte & 0x80:
+            shift += 7
+        else:
+            out.append(n)
+            n, shift = 0, 0
+    if shift:
+        raise MemoryCorruption("a packed list in the search index is cut short")
+    return out
+
+
+def _pack_gaps(sorted_numbers: list[int]) -> bytes:
+    return _pack_numbers([n - p for p, n in zip([0, *sorted_numbers], sorted_numbers, strict=False)])
+
+
+def _unpack_gaps(data: bytes) -> list[int]:
+    out, total = [], 0
+    for gap in _unpack_numbers(data):
+        total += gap
+        out.append(total)
+    return out
+
+
+def _pack_postings(pairs: list[tuple[int, int]]) -> bytes:
+    """(unit seq, count) pairs, seqs ascending, as (seq gap, count) varints."""
+    flat, last = [], 0
+    for seq, tf in pairs:
+        flat += [seq - last, tf]
+        last = seq
+    return _pack_numbers(flat)
+
+
+def _unpack_postings(data: bytes) -> list[tuple[int, int]]:
+    flat = _unpack_numbers(data)
+    if len(flat) % 2:
+        raise MemoryCorruption("a packed list in the search index has an odd length")
+    out, seq = [], 0
+    for i in range(0, len(flat), 2):
+        seq += flat[i]
+        out.append((seq, flat[i + 1]))
+    return out
 
 
 def _prefix(digest: bytes) -> int:
@@ -167,6 +246,31 @@ CREATE TABLE IF NOT EXISTS item_chunks (
     offset INTEGER NOT NULL,
     PRIMARY KEY (item_id, seq)
 ) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS terms (
+    id INTEGER PRIMARY KEY,
+    scope_id INTEGER NOT NULL REFERENCES scopes(id),
+    term TEXT NOT NULL,
+    df INTEGER NOT NULL,  -- how many units hold the word
+    UNIQUE (scope_id, term)
+);
+CREATE TABLE IF NOT EXISTS units (
+    item_id INTEGER NOT NULL REFERENCES items(id),
+    seq INTEGER NOT NULL,
+    start_offset INTEGER NOT NULL,
+    end_offset INTEGER NOT NULL,
+    length INTEGER NOT NULL,  -- words indexed for the unit (with its headings)
+    PRIMARY KEY (item_id, seq)
+) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS postings (
+    term_id INTEGER NOT NULL REFERENCES terms(id),
+    item_id INTEGER NOT NULL REFERENCES items(id),
+    data BLOB NOT NULL,  -- (unit seq gap, count) pairs as varints
+    PRIMARY KEY (term_id, item_id)
+) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS item_terms (
+    item_id INTEGER PRIMARY KEY REFERENCES items(id),
+    data BLOB NOT NULL  -- the item's term ids, ascending, as varint gaps
+);
 """
 
 _ITEM_COLUMNS = "id, version, size, sha256, created_at, source, inline_codec, inline_dict, inline_data"
@@ -214,6 +318,18 @@ class ScopeStats:
     stored_bytes: int  # the pieces' size as stored (compressed or raw); excludes index and file overhead
     counted_bytes: int  # what counts against max_scope_bytes
     dictionary_bytes: int = 0  # trained compression dictionaries
+    units: int = 0  # text units in the search index
+    index_bytes: int = 0  # the search index's share of counted_bytes
+
+
+@dataclass(frozen=True)
+class SearchHit:
+    scope: str
+    name: str
+    version: int
+    start: int  # the unit's byte range in that version
+    end: int
+    score: float
 
 
 @dataclass(frozen=True)
@@ -279,7 +395,8 @@ class MemoryStore:
     ``chunker`` and ``level`` apply to what this connection stores (each manifest records them, so items
     stored with other settings still read). ``level=None`` stores pieces uncompressed (deduplication only,
     a benchmark variant). With ``use_dictionary``, new pieces are compressed with the scope's newest
-    trained dictionary, if it has one (see ``train_dictionary``).
+    trained dictionary, if it has one (see ``train_dictionary``). ``index_text=False`` leaves new items out
+    of the search index (only for measuring the index's cost; such items can't be found by ``search``).
     """
 
     def __init__(
@@ -290,6 +407,7 @@ class MemoryStore:
         chunker: Chunking = STORE_CHUNKER,
         level: int | None = STORE_LEVEL,
         use_dictionary: bool = False,
+        index_text: bool = True,
     ) -> None:
         if level is not None and (type(level) is not int or not 1 <= level <= codec.MAX_LEVEL):
             raise MemoryStoreError(f"zstd level must be 1 to {codec.MAX_LEVEL} (or None), got {level!r}")
@@ -298,6 +416,7 @@ class MemoryStore:
         self.chunker = chunker
         self.level = level
         self.use_dictionary = use_dictionary
+        self.index_text = index_text  # False only to measure what the search index costs
         self._settings_ids: dict[str, int] = {}
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self._conn = sqlite3.connect(self.path, timeout=10, isolation_level=None)
@@ -573,10 +692,19 @@ class MemoryStore:
                     dict_id,
                     dictionary,
                 )
+            if self.index_text:
+                item_id = conn.execute(
+                    "SELECT id FROM items WHERE scope_id = ? AND name = ? AND version = ?",
+                    (scope_id, name, version),
+                ).fetchone()[0]
+                if latest is not None:  # only the latest version of a name is searchable
+                    cost -= self._unindex(conn, scope_id, int(latest[0]))
+                cost += self._index(conn, scope_id, int(item_id), name, data)
             if used + cost > self.settings.max_scope_bytes:
                 raise MemoryQuotaExceeded(
                     f"storing this would put {scope} at {used + cost:,} counted bytes (pieces, names, "
-                    f"provenance and manifests); the limit per scope is {self.settings.max_scope_bytes:,}"
+                    "provenance, manifests and the search index); the limit per scope is "
+                    f"{self.settings.max_scope_bytes:,}"
                 )
             conn.execute(
                 "UPDATE scopes SET used_bytes = used_bytes + ?, versions = versions + 1 WHERE id = ?",
@@ -755,6 +883,7 @@ class MemoryStore:
                         (new_codec, payload, item_id),
                     )
             for item_id in item_ids:
+                self._unindex(conn, scope_id, item_id)
                 conn.execute("DELETE FROM item_chunks WHERE item_id = ?", (item_id,))
                 conn.execute("DELETE FROM items WHERE id = ?", (item_id,))
             conn.execute("DELETE FROM chunks WHERE scope_id = ? AND refcount <= 0", (scope_id,))
@@ -764,8 +893,19 @@ class MemoryStore:
                 marks = _placeholders(retired)
                 conn.execute(f"DELETE FROM dictionary_sources WHERE dict_id IN ({marks})", tuple(retired))
                 conn.execute(f"DELETE FROM dictionaries WHERE id IN ({marks})", tuple(retired))
+            newest = conn.execute(
+                "SELECT id, version FROM items WHERE scope_id = ? AND name = ? ORDER BY version DESC LIMIT 1",
+                (scope_id, name),
+            ).fetchone()
+            if self.index_text and newest is not None:
+                has_units = conn.execute(
+                    "SELECT 1 FROM item_terms WHERE item_id = ?", (newest[0],)
+                ).fetchone()
+                if not has_units:  # an older version is now the latest: make it searchable
+                    self._index(conn, scope_id, int(newest[0]), name, self.read(scope, name, int(newest[1])))
             left = conn.execute("SELECT COUNT(*) FROM items WHERE scope_id = ?", (scope_id,)).fetchone()[0]
             if not left:
+                conn.execute("DELETE FROM terms WHERE scope_id = ?", (scope_id,))
                 conn.execute(
                     "DELETE FROM dictionary_sources WHERE dict_id IN "
                     "(SELECT id FROM dictionaries WHERE scope_id = ?)",
@@ -789,6 +929,154 @@ class MemoryStore:
             sum(int(r[2]) for r in dead),
             len(retired),
         )
+
+    # ------------------------------------------------------------------------------- search index
+
+    def _index(self, conn: sqlite3.Connection, scope_id: int, item_id: int, name: str, data: bytes) -> int:
+        """Index an item's text units. Returns the counted bytes added."""
+        units: list[tuple[int, int, int, int, int]] = []
+        per_term: dict[str, list[tuple[int, int]]] = {}
+        for unit in split_units(name, data):
+            counts = Counter(terms(unit.index_text()))
+            if not counts:
+                continue
+            seq = len(units)
+            units.append((item_id, seq, unit.start, unit.end, sum(counts.values())))
+            for term, tf in counts.items():
+                per_term.setdefault(term, []).append((seq, tf))
+        if not units:
+            return 0
+        conn.executemany(
+            "INSERT INTO units (item_id, seq, start_offset, end_offset, length) VALUES (?, ?, ?, ?, ?)", units
+        )
+        cost = UNIT_ROW_BYTES * len(units)
+        term_ids: list[int] = []
+        postings = []
+        for term, pairs in per_term.items():
+            row = conn.execute(
+                "SELECT id FROM terms WHERE scope_id = ? AND term = ?", (scope_id, term)
+            ).fetchone()
+            if row is None:
+                cursor = conn.execute(
+                    "INSERT INTO terms (scope_id, term, df) VALUES (?, ?, ?)", (scope_id, term, len(pairs))
+                )
+                assert cursor.lastrowid is not None
+                term_id = int(cursor.lastrowid)
+                cost += _term_cost(term)
+            else:
+                term_id = int(row[0])
+                conn.execute("UPDATE terms SET df = df + ? WHERE id = ?", (len(pairs), term_id))
+            blob = _pack_postings(pairs)
+            postings.append((term_id, item_id, blob))
+            term_ids.append(term_id)
+            cost += POSTING_ROW_BYTES + len(blob)
+        conn.executemany("INSERT INTO postings (term_id, item_id, data) VALUES (?, ?, ?)", postings)
+        words = _pack_gaps(sorted(term_ids))
+        conn.execute("INSERT INTO item_terms (item_id, data) VALUES (?, ?)", (item_id, words))
+        return cost + ITEM_TERMS_ROW_BYTES + len(words)
+
+    def _unindex(self, conn: sqlite3.Connection, scope_id: int, item_id: int) -> int:
+        """Remove an item's units from the index, and every word no other unit holds. Returns the counted
+        bytes removed."""
+        row = conn.execute("SELECT data FROM item_terms WHERE item_id = ?", (item_id,)).fetchone()
+        if row is None:
+            return 0
+        term_ids = _unpack_gaps(bytes(row[0]))
+        cost = ITEM_TERMS_ROW_BYTES + len(row[0])
+        for start in range(0, len(term_ids), 500):
+            batch = term_ids[start : start + 500]
+            for term_id, blob in conn.execute(
+                "SELECT term_id, data FROM postings "
+                f"WHERE item_id = ? AND term_id IN ({_placeholders(batch)})",
+                (item_id, *batch),
+            ).fetchall():
+                conn.execute(
+                    "UPDATE terms SET df = df - ? WHERE id = ?", (len(_unpack_postings(bytes(blob))), term_id)
+                )
+                cost += POSTING_ROW_BYTES + len(blob)
+            conn.executemany(
+                "DELETE FROM postings WHERE term_id = ? AND item_id = ?", [(t, item_id) for t in batch]
+            )
+            for (term,) in conn.execute(
+                f"SELECT term FROM terms WHERE df <= 0 AND id IN ({_placeholders(batch)})", tuple(batch)
+            ).fetchall():
+                cost += _term_cost(str(term))
+            conn.execute(f"DELETE FROM terms WHERE df <= 0 AND id IN ({_placeholders(batch)})", tuple(batch))
+        units = conn.execute("SELECT COUNT(*) FROM units WHERE item_id = ?", (item_id,)).fetchone()[0]
+        conn.execute("DELETE FROM units WHERE item_id = ?", (item_id,))
+        conn.execute("DELETE FROM item_terms WHERE item_id = ?", (item_id,))
+        return int(cost + UNIT_ROW_BYTES * units)
+
+    def search(
+        self, scopes: Sequence[str], query: str, limit: int = 10, ranking: str = "bm25"
+    ) -> list[SearchHit]:
+        """Text units matching ``query`` in the latest versions of the items in ``scopes``, best first.
+
+        ``ranking="bm25"`` (the default) weighs rare words more and long units less; ``"count"`` just counts
+        the query's words in each unit (the naive baseline of the search benchmark). A scope that holds
+        nothing gives no results, like an empty one. Units with no query word are never returned.
+        """
+        if ranking not in RANKINGS:
+            raise MemoryStoreError(f"ranking must be one of {', '.join(RANKINGS)}, got {ranking!r}")
+        if limit < 1:
+            return []
+        ids = [i for i in (self._scope_id(check_scope(s)) for s in dict.fromkeys(scopes)) if i is not None]
+        words = list(dict.fromkeys(terms(query)))
+        if not ids or not words:
+            return []
+        marks = _placeholders(ids)
+        count, total = self._conn.execute(
+            "SELECT COUNT(*), COALESCE(SUM(u.length), 0) FROM units u JOIN items i ON i.id = u.item_id "
+            f"WHERE i.scope_id IN ({marks})",
+            tuple(ids),
+        ).fetchone()
+        if not count:
+            return []
+        average = total / count
+        term_rows = self._conn.execute(
+            f"SELECT id, term, df FROM terms WHERE scope_id IN ({marks}) "
+            f"AND term IN ({_placeholders(words)})",
+            (*ids, *words),
+        ).fetchall()
+        if not term_rows:
+            return []
+        df: Counter[str] = Counter()
+        for _id, term, n in term_rows:
+            df[term] += int(n)
+        idf = {t: math.log(1 + (count - n + 0.5) / (n + 0.5)) for t, n in df.items()}
+        term_of = {int(r[0]): str(r[1]) for r in term_rows}
+        hits: list[tuple[int, int, int, int]] = []  # term id, item id, unit seq, count
+        for term_id, item_id, blob in self._conn.execute(
+            f"SELECT term_id, item_id, data FROM postings WHERE term_id IN ({_placeholders(term_of)})",
+            tuple(term_of),
+        ):
+            hits += [(int(term_id), int(item_id), seq, tf) for seq, tf in _unpack_postings(bytes(blob))]
+        items = sorted({h[1] for h in hits})
+        units: dict[tuple[int, int], tuple[Any, ...]] = {}
+        for start in range(0, len(items), 500):
+            batch = items[start : start + 500]
+            for row in self._conn.execute(
+                "SELECT u.item_id, u.seq, u.length, s.name, i.name, i.version, u.start_offset, u.end_offset "
+                "FROM units u JOIN items i ON i.id = u.item_id JOIN scopes s ON s.id = i.scope_id "
+                f"WHERE u.item_id IN ({_placeholders(batch)})",
+                tuple(batch),
+            ):
+                units[(int(row[0]), int(row[1]))] = row[2:]
+        scores: dict[tuple[int, int], float] = {}
+        for term_id, item_id, seq, tf in hits:
+            key = (item_id, seq)
+            if ranking == "count":
+                gain = float(tf)
+            else:
+                norm = BM25_K1 * (1 - BM25_B + BM25_B * units[key][0] / average)
+                gain = idf[term_of[term_id]] * tf * (BM25_K1 + 1) / (tf + norm)
+            scores[key] = scores.get(key, 0.0) + gain
+        best = sorted(scores.items(), key=lambda kv: (-kv[1], kv[0]))[:limit]
+        return [
+            SearchHit(str(u[1]), str(u[2]), int(u[3]), int(u[4]), int(u[5]), score)
+            for key, score in best
+            for u in (units[key],)
+        ]
 
     def _rewrite_pack(self, pack_id: int, replacements: Mapping[int, tuple[int, int | None, bytes]]) -> None:
         """Rebuild a pack from its live pieces only (with any recompressed replacements), or delete it if
@@ -1004,7 +1292,8 @@ class MemoryStore:
             (scope_id,),
         ).fetchone()[0]
         used = (
-            stored
+            self._index_cost(scope_id)
+            + stored
             + PIECE_ROW_BYTES * pieces
             + PACK_ROW_BYTES * packs
             + sum(_item_cost(*row) for row in items)
@@ -1012,6 +1301,40 @@ class MemoryStore:
             + SOURCE_ROW_BYTES * sources
         )
         return used, len(items)
+
+    def _index_cost(self, scope_id: int) -> int:
+        words, text = self._conn.execute(
+            "SELECT COUNT(*), COALESCE(SUM(LENGTH(CAST(term AS BLOB))), 0) FROM terms WHERE scope_id = ?",
+            (scope_id,),
+        ).fetchone()
+        units = self._unit_count(scope_id)
+        postings, posting_bytes = self._conn.execute(
+            "SELECT COUNT(*), COALESCE(SUM(LENGTH(p.data)), 0) FROM postings p "
+            "JOIN items i ON i.id = p.item_id WHERE i.scope_id = ?",
+            (scope_id,),
+        ).fetchone()
+        lists, list_bytes = self._conn.execute(
+            "SELECT COUNT(*), COALESCE(SUM(LENGTH(t.data)), 0) FROM item_terms t "
+            "JOIN items i ON i.id = t.item_id WHERE i.scope_id = ?",
+            (scope_id,),
+        ).fetchone()
+        return int(
+            TERM_ROW_BYTES * words
+            + 2 * text
+            + UNIT_ROW_BYTES * units
+            + POSTING_ROW_BYTES * postings
+            + posting_bytes
+            + ITEM_TERMS_ROW_BYTES * lists
+            + list_bytes
+        )
+
+    def _unit_count(self, scope_id: int) -> int:
+        return int(
+            self._conn.execute(
+                "SELECT COUNT(*) FROM units u JOIN items i ON i.id = u.item_id WHERE i.scope_id = ?",
+                (scope_id,),
+            ).fetchone()[0]
+        )
 
     def stats(self) -> StoreStats:
         scopes = []
@@ -1035,6 +1358,7 @@ class MemoryStore:
             dictionaries = self._conn.execute(
                 "SELECT COALESCE(SUM(LENGTH(data)), 0) FROM dictionaries WHERE scope_id = ?", (scope_id,)
             ).fetchone()[0]
+            units = self._unit_count(scope_id)
             scopes.append(
                 ScopeStats(
                     scope,
@@ -1046,9 +1370,57 @@ class MemoryStore:
                     stored + inline_stored,
                     counted,
                     dictionaries,
+                    units,
+                    self._index_cost(scope_id),
                 )
             )
         return StoreStats(scopes, self.path.stat().st_size)
+
+    def _verify_index(self) -> list[str]:
+        """The search index points only at real units of real items in the same scope, and each word's
+        unit count is right."""
+        problems = []
+        unit_seqs: dict[int, set[int]] = {}
+        for item_id, seq, start, end, size in self._conn.execute(
+            "SELECT u.item_id, u.seq, u.start_offset, u.end_offset, i.size FROM units u "
+            "LEFT JOIN items i ON i.id = u.item_id ORDER BY u.item_id, u.seq"
+        ):
+            unit_seqs.setdefault(int(item_id), set()).add(int(seq))
+            if size is None:
+                problems.append(f"search unit {item_id}/{seq}: its item does not exist")
+            elif not 0 <= start < end <= size:
+                problems.append(f"search unit {item_id}/{seq}: bytes {start} to {end} are outside its item")
+        df: Counter[int] = Counter()
+        words_of: dict[int, set[int]] = {}
+        bad = 0
+        for term_id, item_id, blob, same_scope in self._conn.execute(
+            "SELECT p.term_id, p.item_id, p.data, "
+            "EXISTS (SELECT 1 FROM terms t JOIN items i ON i.id = p.item_id "
+            "WHERE t.id = p.term_id AND t.scope_id = i.scope_id) FROM postings p"
+        ):
+            try:
+                pairs = _unpack_postings(bytes(blob))
+            except MemoryCorruption:
+                bad += 1
+                continue
+            if not same_scope or not pairs or any(s not in unit_seqs.get(int(item_id), ()) for s, _ in pairs):
+                bad += 1
+            df[int(term_id)] += len(pairs)
+            words_of.setdefault(int(item_id), set()).add(int(term_id))
+        if bad:
+            problems.append(f"search index: {bad} entries point at a missing word or unit, or across scopes")
+        wrong = sum(
+            1 for term_id, n in self._conn.execute("SELECT id, df FROM terms") if n <= 0 or df[term_id] != n
+        )
+        if wrong:
+            problems.append(f"search index: {wrong} words have the wrong number of units")
+        lists = {
+            int(i): set(_unpack_gaps(bytes(d)))
+            for i, d in self._conn.execute("SELECT item_id, data FROM item_terms")
+        }
+        if lists != words_of:
+            problems.append("search index: the word lists of some items don't match their entries")
+        return problems
 
     def verify(self) -> VerifyReport:
         """Check every piece, pack, reference count and item. Reports problems; changes nothing."""
@@ -1122,6 +1494,7 @@ class MemoryStore:
                     f"{scope}: {used:,} counted bytes and {versions} versions recorded, but its rows add up "
                     f"to {real_used:,} and {real_versions}"
                 )
+        report.problems += self._verify_index()
         for scope, name, version in self._conn.execute(
             "SELECT s.name, i.name, i.version FROM items i JOIN scopes s ON s.id = i.scope_id ORDER BY i.id"
         ).fetchall():

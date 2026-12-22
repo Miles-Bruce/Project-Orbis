@@ -253,3 +253,26 @@ def test_forget_cost_measures_a_retired_dictionary(tmp_path: Path) -> None:
     assert cost["retires_dictionary"]["recompressed_pieces"] > 0
     with pytest.raises(ValueError):
         measure_forget(items, Setting("cdc", 2 * KIB, 3), tmp_path)
+
+
+@pytest.mark.usefixtures("history")
+def test_the_search_evaluation_runs_and_reports_every_question(tmp_path: Path) -> None:
+    from orbis.memory.bench import search_eval
+
+    json_path, md_path = search_eval.run(REPO_ROOT, tmp_path, "ci", log=lambda _m: None)
+    results = json.loads(json_path.read_text(encoding="utf-8"))
+    assert len(results["questions"]) == 30
+    assert {q["wording"] for q in results["questions"]} == {"same", "different"}
+    for ranking in search_eval.RANKINGS:
+        for wording in ("same", "different"):
+            assert results["summary"][ranking][wording]["questions"] == 15
+    assert len(results["expectations"]) == 3
+    assert results["index_bytes"]["with_index"] > results["index_bytes"]["without_index"]
+    report = md_path.read_text(encoding="utf-8")
+    for heading in (
+        "## Results",
+        "## Expectations, checked",
+        "## Every question",
+        "## Limits of these numbers",
+    ):
+        assert heading in report

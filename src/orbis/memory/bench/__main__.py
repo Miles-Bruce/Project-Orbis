@@ -20,10 +20,20 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--smoke", action="store_true", help="tiny corpora and a small sweep (for CI)")
     parser.add_argument("--workers", type=int, default=None, help="parallel workers for the size runs")
     parser.add_argument("--repeats", type=int, default=3, help="runs per timed job (the median is kept)")
+    parser.add_argument(
+        "--search",
+        action="store_true",
+        help="run the keyword search questions (evaluations/memory/search-questions.yaml) instead",
+    )
     args = parser.parse_args(argv)
     if not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,39}", args.machine):
         parser.error("--machine must be lower-case letters, digits and dashes (up to 40)")
     out = args.out or args.repo / "evaluations" / "memory" / "results"
+    if args.search:
+        from .search_eval import run
+
+        run(args.repo, out, args.machine)
+        return 0
     _json, _md, ok = run_suite(
         args.repo,
         out,

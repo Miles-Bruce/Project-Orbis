@@ -537,6 +537,28 @@ def cmd_memory_list(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_memory_search(args: argparse.Namespace) -> int:
+    store, _policy = _memory(args)
+    with store:
+        hits = store.search(args.scope, args.query, limit=args.limit)
+        rows = []
+        for h in hits:
+            text = store.read_range(h.scope, h.name, h.start, h.end - h.start, h.version)
+            first = next((ln for ln in text.decode("utf-8").splitlines() if ln.strip()), "")
+            rows.append({**vars(h), "first_line": first})
+    if args.json:
+        _print(json.dumps(rows, indent=2, ensure_ascii=False))
+    elif not rows:
+        _print("no matches")
+    else:
+        for i, r in enumerate(rows, 1):
+            _print(
+                f"{i:>2}. {r['scope']} {r['name']} v{r['version']} bytes {r['start']}-{r['end']} "
+                f"(score {r['score']:.2f})\n    {safe(r['first_line'][:100])}"
+            )
+    return 0
+
+
 def cmd_memory_forget(args: argparse.Namespace) -> int:
     store, _policy = _memory(args)
     with store:
@@ -738,7 +760,9 @@ def build_parser() -> argparse.ArgumentParser:
     q.add_argument("--script", type=Path, help="use this scripted model for every run (offline, free)")
     q.set_defaults(func=cmd_mcp_serve)
 
-    p = sub.add_parser("memory", help="the memory store: add, get, list, forget, verify, stats (owner)")
+    p = sub.add_parser(
+        "memory", help="the memory store: add, get, list, search, forget, verify, stats (owner)"
+    )
     p.add_argument(
         "--policy", type=Path, help="harness policy for memory limits (default: <state-dir>/policy.yaml)"
     )
@@ -759,6 +783,12 @@ def build_parser() -> argparse.ArgumentParser:
     q.add_argument("scope", nargs="?")
     q.add_argument("--json", action="store_true")
     q.set_defaults(func=cmd_memory_list)
+    q = mem.add_parser("search", help="keyword search (BM25) in the latest versions of text items")
+    q.add_argument("query", help="words to look for")
+    q.add_argument("--scope", action="append", required=True, help="a scope to search (repeat for more)")
+    q.add_argument("--limit", type=int, default=10, help="how many results (default 10)")
+    q.add_argument("--json", action="store_true")
+    q.set_defaults(func=cmd_memory_search)
     q = mem.add_parser("forget", help="delete an item (one version or all) and compact the file")
     q.add_argument("scope")
     q.add_argument("name")
