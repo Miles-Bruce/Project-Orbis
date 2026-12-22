@@ -3,16 +3,17 @@
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
 import os
 import sqlite3
 import sys
 import time
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from pathlib import Path
 from typing import Any
 
-from . import __version__
+from . import __version__, demo
 from .approvals import TerminalApprover
 from .bundle import BundleError, verify_bundle
 from .contracts import (
@@ -28,6 +29,7 @@ from .contracts import (
 )
 from .errors import ContractError, OrbisError, ResumeRefused, RunNotFound
 from .harness import Harness, RunResult, default_state_dir
+from .live import LiveDisplay, LiveView, Screen, can_redraw
 from .mcp import inspect_server, tool_pin
 from .mcp_server import McpServerSession
 from .memory.store import MemoryStore
@@ -56,6 +58,23 @@ def _harness(args: argparse.Namespace, *, agents: bool = False) -> Harness:
     policy = _load_policy(args)
     registry = AgentRegistry.load(policy, _policy_path(args).parent) if agents else None
     return Harness(state_dir=args.state_dir or default_state_dir(), policy=policy, agents=registry)
+
+
+@contextlib.contextmanager
+def _display(
+    args: argparse.Namespace, title: str, plain: Callable[[Event], None]
+) -> Iterator[Callable[[Event], None]]:
+    """With --live, in a terminal that can redraw: the live view. Otherwise the plain lines."""
+    if not args.live:
+        yield plain
+        return
+    if args.quiet or args.json:
+        raise ContractError("--live can't be combined with --quiet or --json")
+    if not can_redraw(sys.stdout):
+        yield plain
+        return
+    with LiveDisplay(LiveView(title), Screen(sys.stdout)) as live:
+        yield live
 
 
 def _who() -> Callable[[Event], str]:
@@ -104,9 +123,10 @@ def cmd_run(args: argparse.Namespace) -> int:
         # Sensitive tool calls are put to a person only in an interactive terminal; otherwise they are denied.
         interactive = not args.json and sys.stdin.isatty() and sys.stderr.isatty()
         approver = TerminalApprover() if interactive else None
-        result = harness.run(
-            task, genome, adapter=adapter, on_event=show, record=args.record, approver=approver
-        )
+        with _display(args, task.task_id or str(args.task), show) as on_event:
+            result = harness.run(
+                task, genome, adapter=adapter, on_event=on_event, record=args.record, approver=approver
+            )
         _report(result, args.json)
         if not args.json:
             if isinstance(adapter, ReplayAdapter):
@@ -115,6 +135,36 @@ def cmd_run(args: argparse.Namespace) -> int:
             if result.recording:
                 _print(f"recording: {result.recording}")
         return result.exit_code
+
+
+def cmd_demo(args: argparse.Namespace) -> int:
+    state_dir = Path(args.state_dir or default_state_dir())
+    start = time.time()
+    who = _who()
+
+    def plain(event: Event) -> None:
+        _print(f"{event.ts - start:7.2f}s  {who(event)}{event.type:<20} {summarize(event)}")
+
+    _print(demo.INTRO)
+    result, events = demo.play(
+        state_dir, plain, live=not args.plain and can_redraw(sys.stdout), fast=args.fast
+    )
+    _print("\nWhat happened:")
+    for line in demo.story(result, events):
+        _print(f"  {line}")
+    report = result.workspace / "report.md"
+    if report.is_file():
+        _print(f"\nThe report ({report}):")
+        for line in report.read_text(encoding="utf-8").splitlines():
+            _print(f"  | {safe(line, 200)}")
+    option = f'--state-dir "{args.state_dir}" ' if args.state_dir else ""
+    _print("\nLook further:")
+    _print(f"  orbis {option}trace {result.run_id} --tree --verify   who did what, and is the record intact?")
+    _print(f"  orbis {option}trace {result.run_id}                   every step of the coordinator")
+    _print(
+        "Remember: the agents' words were pre-written. This shows what ORBIS does, not how good a model is."
+    )
+    return result.exit_code
 
 
 def cmd_resume(args: argparse.Namespace) -> int:
@@ -132,7 +182,8 @@ def cmd_resume(args: argparse.Namespace) -> int:
         interactive = not args.json and sys.stdin.isatty() and sys.stderr.isatty()
         approver = TerminalApprover() if interactive else None
         try:
-            result = harness.resume(args.run, adapter=adapter, on_event=show, approver=approver)
+            with _display(args, f"resumed {args.run}", show) as on_event:
+                result = harness.resume(args.run, adapter=adapter, on_event=on_event, approver=approver)
         except ResumeRefused as exc:
             print(f"cannot resume {args.run}: {_safe(exc)}", file=sys.stderr)
             return 2
@@ -742,6 +793,11 @@ def build_parser() -> argparse.ArgumentParser:
     )
     sub = parser.add_subparsers(dest="command", required=True)
 
+    p = sub.add_parser("demo", help="watch a small team do a job: offline, free, pre-written agents")
+    p.add_argument("--fast", action="store_true", help="no pauses between the steps")
+    p.add_argument("--plain", action="store_true", help="print lines instead of the live view")
+    p.set_defaults(func=cmd_demo)
+
     p = sub.add_parser("run", help="run a task with an agent")
     p.add_argument("task", type=Path, help="task contract (YAML)")
     p.add_argument("--agent", type=Path, required=True, help="agent genome (YAML)")
@@ -758,6 +814,9 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p.add_argument("--record", action="store_true", help="save every model call to the run's recording.jsonl")
     p.add_argument("--policy", type=Path, help="harness policy (default: <state-dir>/policy.yaml if present)")
+    p.add_argument(
+        "--live", action="store_true", help="one view that changes in place (plain lines if it can't)"
+    )
     p.add_argument("--quiet", action="store_true", help="only print the final summary")
     p.add_argument("--json", action="store_true", help="print the result as JSON")
     p.add_argument(
@@ -777,6 +836,9 @@ def build_parser() -> argparse.ArgumentParser:
         action="append",
         metavar="NAME=FOLDER",
         help="add a project_roots entry to the policy for this command (repeatable)",
+    )
+    p.add_argument(
+        "--live", action="store_true", help="one view that changes in place (plain lines if it can't)"
     )
     p.add_argument("--quiet", action="store_true", help="only print the final summary")
     p.add_argument("--json", action="store_true", help="print the result as JSON")

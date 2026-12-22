@@ -105,7 +105,7 @@ flowchart TB
 | 2. Tool interface | Tool registry; each tool declares a typed input schema, a risk level, and a timeout. Arguments are validated before the tool runs. | MCP tools wrapped as ORBIS tools (M2) |
 | 3. Context management | System prompt assembled from Genome (identity, purpose) + Task Contract (objective, requirements, acceptance criteria in words). M3: recalled memory enters as labelled, untrusted data. | Token budgeting and summaries |
 | 4. Lifecycle | One agent, one run loop, a state machine (below), bounded retries after failed verification. | M2: checkpoints and resume. M4: child runs, one at a time (section 10) |
-| 5. Observability | Every step writes a structured event to SQLite. `orbis trace` renders a readable timeline; JSONL export. M2: `orbis export` writes an evidence bundle that `orbis verify-bundle` checks offline. | Live trace view (M5), OpenTelemetry export |
+| 5. Observability | Every step writes a structured event to SQLite. `orbis trace` renders a readable timeline; JSONL export. M2: `orbis export` writes an evidence bundle that `orbis verify-bundle` checks offline. M5: `--live`, a view that changes in place, fed by the same events. | OpenTelemetry export |
 | 6. Verification | Verifiers declared in the Task Contract run in harness code, not inside the agent. M2 adds `file_contains_all`, `file_matches`, `json_schema` and `files_unchanged`; pattern and schema checks run in a separate, time-limited process. | Test-command verifiers in a sandbox. M4 (built): `agent_review`, a check by another agent, never the only one |
 | 7. Governance | Least-privilege tool set, global ceilings, budgets, timeouts, cancel, fail-closed rules. | Interactive approvals (M2), autonomy modes beyond `supervised` |
 
@@ -332,6 +332,8 @@ Project-Orbis/
 │   ├── delegation.py        # the delegate tool: form, slices, files, charging, after a crash (M4)
 │   ├── review.py            # the agent_review check: another agent's verdict (M4)
 │   ├── team_view.py         # orbis trace --tree (M4)
+│   ├── live.py              # the live view: orbis run --live (M5)
+│   ├── demo.py, demo_files/ # orbis demo: examples/team/ inside the package (M5)
 │   ├── team_bench.py        # one agent or a team: python -m orbis.team_bench (M4)
 │   ├── store.py             # layer 5: SQLite runs + hash-chained events
 │   ├── trace.py             # layer 5: readable trace, JSONL export

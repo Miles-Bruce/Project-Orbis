@@ -1,0 +1,10 @@
+# The operator's side: which agents exist, and who may hand work to whom. Nothing else is possible.
+orbis_policy: "1"
+team:
+  agents:                       # name -> agent file, relative to this file
+    builder: agents/builder.yaml
+    reviewer: agents/reviewer.yaml
+  delegates:
+    coordinator: [builder]      # the reviewer is nobody's helper: only the harness starts it
+  max_runs: 6                   # child runs for one task, reviews included
+  max_depth: 1                  # a helper can't have helpers

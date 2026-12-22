@@ -1,8 +1,8 @@
 # Milestone 5: a one-command demo with a live view
 
-> Status: **proposed** 2026-12-23, waiting for the owner's review. The owner asked for the parts that need no
-> approval to be built meanwhile. They are on the branch `m5-demo`, made from `m4-agent-teams`, with the
-> recommended answer to each open decision below. Nothing is merged into `main` before the review.
+> Status: **built** on the branch `m5-demo` (made from `m4-agent-teams`) on 2026-12-23, using the recommended
+> answer to each open decision below, and **waiting for the owner's review**. Nothing is merged into `main`
+> before that. What is met and what isn't: [acceptance status](#acceptance-status-2026-12-23).
 
 ## Goal
 
@@ -22,14 +22,17 @@ orbis demo
 One screen that changes in place while a run works:
 
 ```text
-sales-report   running   12.4 s
-  coordinator   waiting for reviewer    turns 3   tokens 2,561   $0.0000
-  |- builder    done                    turns 3   tokens 1,506   $0.0000
-  `- reviewer   reading report.md       turns 1   tokens   643   $0.0000
-whole team   turns 7/30 [##--------]   tokens 4,710/200,000 [----------]   $0.0000/$1.00
-latest
-  builder    wrote report.md (62 bytes)
-  reviewer   read data.csv
+ORBIS demo (the agents' words are pre-written)   running   9.1 s
+  coordinator         waiting for reviewer                     turns   4  tokens    5,766  $0.0000
+    - builder         done                                     turns   3  tokens    1,506  $0.0000
+    - reviewer        review: NOT passed                       turns   3  tokens    2,237  $0.0000
+    - builder         done                                     turns   3  tokens    1,536  $0.0000
+    - reviewer        using read_file                          turns   1  tokens      643  $0.0000
+all: turns 14/30 [##----]  tokens 11,688/200,000 [------]  $0.0000/$1.00
+latest:
+  builder        wrote 62 bytes to report.md
+  builder        1 of 1 checks passed
+  coordinator    builder succeeded, 1 file(s) copied
 ```
 
 - It shows only what the trace says. It is fed by the same events that are stored, so it can't tell a nicer story
@@ -68,6 +71,18 @@ Windows. An editable install, which the tests use, can't show that the demo's fi
    empty folder, with no API key set: exit code 0 and the expected report.
 2. **In CI:** the numbers in the view's last frame are the ones in the trace.
 3. **By a person:** someone new understands what happened without help. *(The owner is the first tester)*
+
+## Acceptance status (2026-12-23)
+
+| # | Exit test | Status | Shown by |
+|---|---|---|---|
+| 1 | From a clean environment, the installed package runs `orbis demo` in an empty folder without an API key, on Linux and Windows | see the CI job "Clean install and demo" | `tests/clean_install.py` |
+| 2 | The numbers in the view's last frame are the ones in the trace | **Met** | `test_the_numbers_are_the_traces_own` |
+| 3 | Someone new understands it without help | **Waiting for the owner** to try it | |
+
+Known limits: a real terminal was not part of the automated tests (they check the exact codes that are written).
+If the window is made narrower while the view is on screen, old lines can stay visible above it. The final
+summary is not affected.
 
 ## Threat model additions
 

@@ -51,3 +51,22 @@ jobs:
         run: python -m mypy
       - name: Tests (no network, no paid API calls)
         run: python -m pytest
+
+  # What a new user does: install the built package (not the source folder), then one command (M5's exit test).
+  install:
+    name: Clean install and demo / ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: "3.13"
+      - name: Build the package, install it, run the demo in an empty folder
+        run: python tests/clean_install.py

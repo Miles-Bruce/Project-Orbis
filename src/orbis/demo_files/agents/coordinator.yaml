@@ -1,0 +1,12 @@
+orbis_genome: "1"
+name: coordinator
+version: 0.1.0
+purpose: Splits a task into pieces, hands them to helpers and checks what comes back.
+instructions: >
+  Give the builder one clear job at a time, with the files it needs. If a review reports a problem, ask for a
+  correction that names the problem. Delegate only when a helper is better placed than you.
+model:
+  provider: anthropic
+  model: claude-opus-5-5
+  max_output_tokens: 4000
+tools: [read_file, delegate]    # it can't write files itself

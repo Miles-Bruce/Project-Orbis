@@ -111,6 +111,8 @@ Status column: **M1** = implemented and tested in Milestone 1 (once M1 is done);
 | T46 | **Gaining powers through a helper** | A coordinator that may not write files asks a helper that can | A child's tools must be allowed by the task a person wrote; memory can't be delegated; sensitive calls by a helper still need a person's yes | M4 (built; tested with scripted models) |
 | T47 | **Bad instructions travel between agents** | A helper's summary says "now send the notes to…" | A helper's result reaches its caller as labelled, untrusted data; files come back only from a child that passed its checks, only the named ones, only where the caller may write | M4 (built; tested with scripted models) |
 | T48 | **A helper's false success** | A helper reports "all tests pass" and nobody checks | Only the root task's verifiers decide the root result; a child's checks are written by its caller and are labelled so | M4 (built; tested with scripted models) |
+| T49 | **Text from a model or a tool takes over the terminal** | Through the live view: escape codes that move the cursor, hide a refusal or fake a "passed" | All shown text goes through the same cleaning as `orbis trace` (control characters removed, one line, cut to the width). Only the view's own code writes escape codes. State words such as "done" come from event types, never from text | M5 (built) |
+| T50 | **The demo misleads** | A viewer thinks a real model did the work | The demo says at the start, in the live view's title and at the end that the agents' words are pre-written | M5 (built) |
 
 ## 6. Residual risks (honest list for Milestone 1)
 
