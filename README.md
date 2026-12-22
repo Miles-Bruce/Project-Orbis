@@ -29,8 +29,8 @@ improve over time. That is built step by step on top of this harness. See the [r
 > Claude live run is deferred until an API key exists.
 > Milestone 2.5 is built and tested: ORBIS as an MCP server, so other AI tools can hand it a task
 > ([details](#use-orbis-from-other-ai-tools-mcp-server)).
-> Milestone 3, the memory store, is being built: the store and its owner commands work; agents can't
-> use memory yet. Multi-agent teams and A2A interoperability are **planned, not built**. Do not use ORBIS for
+> Milestone 3, the memory store, is being built: the store, its owner commands, keyword search and the
+> agents' memory tools work; the docs pass is next. Multi-agent teams and A2A interoperability are **planned, not built**. Do not use ORBIS for
 > anything important yet.
 
 ## What works today
@@ -136,6 +136,7 @@ ORBIS does before you pay for, or download, a real model. Run them from the repo
 | [changelog](examples/changelog/) | A real job on a copy of this repository: write its changelog | see [its README](examples/changelog/README.md) |
 | [local](examples/local/) | Agent and policy files for a free local model through Ollama | needs Ollama; see [below](#running-on-a-free-local-model-ollama) |
 | [mcp-server](examples/mcp-server/) | Other AI tools hand ORBIS a task through its own MCP server | see [its README](examples/mcp-server/README.md) |
+| [memory](examples/memory/) | One run stores a note in memory (a person approves), a later run finds it | see [its README](examples/memory/README.md) |
 
 To run the same task on a real model, leave out `--script` (see the next two sections).
 
@@ -414,9 +415,9 @@ Two things to know:
 
 ## The memory store (being built)
 
-Milestone 3 gives agents a memory that lasts between runs ([plan](docs/milestone-3.md)). **So far the store
-and its owner commands are built; agents can't use memory yet**, and there are no measured savings to quote
-until the benchmark runs. What works:
+Milestone 3 gives agents a memory that lasts between runs ([plan](docs/milestone-3.md)). The store, its
+owner commands, keyword search and the agents' memory tools are built and tested; measured sizes and speeds,
+losses included, are in [evaluations/memory/results/](evaluations/memory/results/). For the owner:
 
 ```bash
 orbis memory add project:docs notes/plan.md plan.md   # store a file (a new version if it changed)
@@ -424,6 +425,8 @@ orbis memory get project:docs notes/plan.md           # the exact bytes back, ch
 orbis memory list project:docs                        # items, versions, who stored them
 orbis memory stats                                    # sizes and savings, all overhead counted
 orbis memory verify                                   # re-check everything
+orbis memory search "launch budget" --scope project:docs   # keyword search, best passages first
+orbis memory copy private:helper plan.md project:docs # the only way content moves between scopes
 orbis memory forget project:docs notes/plan.md        # delete it and compact the file (asks first)
 ```
 
@@ -432,6 +435,13 @@ re-checks every piece and the whole item, so damaged data is an error, never a w
 contains an API-key shape (or a secret your policy names) is refused. Memory lives in its own file,
 `.orbis/memory.db`. Forgetting removes the data from that file; copies in backups or snapshots are out of
 its reach.
+
+For agents: `memory_list`, `memory_search`, `memory_read` and `memory_store`, in scopes that the agent file
+asks for, the task allows and the policy's `memory.agents` grants (a scope outside that looks empty). Each
+store needs a person's yes unless the policy sets `memory.store_risk: low`. Recalled text reaches the model
+labelled as untrusted data, saying who stored it and in which run. Agents can't forget; replay serves
+memory from the recording without touching the store. Tasks sent through `orbis mcp serve` get no memory.
+Try it: [examples/memory/](examples/memory/README.md).
 
 ## Use it as a library
 

@@ -18,9 +18,9 @@ Milestone 3, the memory store ([plan](docs/milestone-3.md), approved), is being 
   (`.orbis/memory.db`). Content-defined pieces, deduplicated per scope, zstd-compressed, re-checked by SHA-256
   on every read; content, item names and provenance with API-key shapes or named secrets are refused. The
   per-scope size limit counts names, provenance and manifests as well as stored pieces, and stored versions
-  per scope are capped (`max_scope_items`). Agents can't use it yet.
+  per scope are capped (`max_scope_items`).
 - Policy `memory:` section (size limits, which agent may use which memory scope, `store_risk`) and
-  `memory_scope` in agent files. Not yet used by runs.
+  `memory_scope` in agent files.
 - The memory store benchmark, `python -m orbis.memory.bench` (run from a clone): seven local or generated
   corpora, baselines (gzip, zstd, tar, long-distance zstd, git's packed size), a sweep of piece sizes, zstd
   levels and dictionaries, exact-rebuild checks, and a Markdown report that checks each committed
@@ -32,9 +32,20 @@ Milestone 3, the memory store ([plan](docs/milestone-3.md), approved), is being 
   an exact byte range. `python -m orbis.memory.bench --search` measures it against 30 questions committed
   before the search was built:
   [evaluations/memory/results/2026-12-22-win11-laptop-search.md](evaluations/memory/results/2026-12-22-win11-laptop-search.md).
+- Memory tools for agents: `memory_list`, `memory_search`, `memory_read` and `memory_store`, in the scopes
+  the agent file asks for, the task allows (new optional task field `memory_scope`) and the policy grants
+  (`memory.agents`). A scope outside the grant looks empty. Recalled text is labelled untrusted, with who
+  stored it and in which run. `memory_store` needs a person's approval unless the policy sets
+  `memory.store_risk: low`; secrets and API-key shapes are refused; agents can't forget. Recordings keep
+  every memory result, and replay never opens the store. Example: [examples/memory/](examples/memory/README.md).
+- `orbis memory copy`: the owner copies one version of an item into another scope, recording where it came
+  from.
 
 ### Changed
 
+- Tasks sent through `orbis mcp serve` get no memory: the memory grants are removed from the policy the
+  server runs with.
+- The approval prompt now shows a built-in sensitive tool's arguments (before, only MCP tools had any).
 - A new memory database creates its tables in one transaction (one wait for the disk instead of eight).
 - Memory store format 2 (the shrink round): small items are kept inside their own record, the new pieces
   of one store share one pack, settings are stored once, and each dictionary records what it learned from,

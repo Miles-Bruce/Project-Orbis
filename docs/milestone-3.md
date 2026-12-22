@@ -425,6 +425,40 @@ or uses the network, CI green on Linux and Windows. **No package other than `bac
     (400 KB of latest text) took 163 ms per search by reading, against 1.5 ms with a stored index. Storing
     got slower where a stored index is kept up to date: notes 0.21 to 0.05 MB/s, this repository's history
     0.77 to 0.32 MB/s, docs-sized scopes barely (`edits` 1.27 to 1.13).
+- **Step 5, the agent tools:** [src/orbis/memory/agent_tools.py](../src/orbis/memory/agent_tools.py),
+  wired into governance and the harness, with [examples/memory/](../examples/memory/README.md). Choices
+  made while building:
+  - **The grant.** Tasks gained an optional `memory_scope` that can only narrow the agent's. The run's
+    scopes are the agent's ∩ the task's ∩ `memory.agents[<agent name>]`; a scope can be written only if the
+    policy also lists it under `write`. A run granted a memory tool with no scope in common, or
+    `memory_store` with no writable scope, is rejected before it starts, like any other bad grant. Agents
+    say `private`; the store keeps it as `private:<agent name>`, and the agent never sees that name.
+  - **Ungranted scopes look empty:** listing, searching or reading one gives exactly the answer an empty
+    scope gives (a test compares the two texts). Storing into one says it isn't writable, whatever it holds.
+  - **What the model sees:** every result names the scope, item, version and byte range, who stored it, in
+    which run and when, and says recalled text is data, not instructions. The system prompt says so too,
+    and the task message lists the run's scopes; both only when memory is granted, so runs without memory
+    are told exactly what they were before. Search returns at most 20 passages of up to 400 bytes;
+    `memory_read` returns at most `max_read_chars` bytes per call and says where to continue.
+  - **What the trace keeps:** each call's scopes, items, byte ranges and SHA-256 hashes, and the query; not
+    the recalled text. A `memory.opened` event records the run's scopes when it starts.
+  - **Approvals:** `memory_store` is sensitive unless the policy sets `store_risk: low`, so a bounded run
+    granted it is rejected (governance's existing rule). The approval prompt shows the name and text.
+  - **Provenance of a store:** `agent:<name>@<version>`, via `memory_store`, the run id and the task id. The
+    store's secret check covers the content, the name and this provenance.
+  - **Replay and resume:** a recording keeps every memory call and its result (`memory_call`), and replay
+    serves them without opening the store (a test deletes `memory.db` first and checks it isn't created).
+    A replay that asks memory something different diverges, as for model calls and MCP tools. A run killed
+    after `memory_store` and resumed stores once: storing the same text under the same name is a no-op.
+  - **Tasks sent through `orbis mcp serve` get no memory:** the server removes the memory grants from the
+    policy it runs with, because what an agent recalls would go back to an untrusted caller and what it
+    stores would reach later runs (T40, T41). Opening this up would need its own opt-in setting.
+  - **`orbis memory copy`** (owner only) copies one version of an item into another scope, the only way
+    content moves between scopes. The copy records where it came from and is checked for secrets again.
+  - Tool calls run in a thread of their own, so the memory store is opened for use across threads, with
+    one lock around every call.
+  - **What the scripted example doesn't prove:** a scripted model writes its files whatever memory returned,
+    so the example's verifiers pass even if the store was refused. The tests check what memory returned.
 
 ## Exit test
 
