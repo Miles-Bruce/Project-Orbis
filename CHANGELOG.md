@@ -9,16 +9,6 @@ file formats, commands or the library API.
 
 Milestone 3, the memory store ([plan](docs/milestone-3.md), approved), is being built.
 
-### Security
-
-- **Many API-key shapes were not hidden.** Traces, checkpoints and recordings hid only Anthropic- and
-  OpenAI-shaped keys, so a GitHub, GitLab, Slack, Stripe, Hugging Face, AWS or Google key, a JSON Web Token
-  or a private key that reached a prompt, a tool result or an error was stored in the clear. One shared list
-  of credential shapes is now used for traces, checkpoints, recordings, evidence bundles (including the
-  diff), errors shown on screen or returned to an MCP caller, and the memory store. `orbis export
-  --include-files` refuses a file that holds a secret or a key shape. Traces written before the fix are
-  not changed.
-
 ### Added
 
 - `orbis.memory.chunker`: content-defined chunking (FastCDC-style), the first piece of the memory store.
@@ -31,6 +21,21 @@ Milestone 3, the memory store ([plan](docs/milestone-3.md), approved), is being 
   per scope are capped (`max_scope_items`). Agents can't use it yet.
 - Policy `memory:` section (size limits, which agent may use which memory scope, `store_risk`) and
   `memory_scope` in agent files. Not yet used by runs.
+
+## [0.3.1] - 2026-12-22
+
+A security fix for v0.3.0, released from the `release/0.3.x` branch (it doesn't include the memory store
+work above). Release notes: [docs/releases/v0.3.1.md](docs/releases/v0.3.1.md).
+
+### Security
+
+- **Many API-key shapes were not hidden.** Traces, checkpoints and recordings hid only Anthropic- and
+  OpenAI-shaped keys, so a GitHub, GitLab, Slack, Stripe, Hugging Face, AWS or Google key, a JSON Web Token
+  or a private key that reached a prompt, a tool result or an error was stored in the clear. One shared list
+  of credential shapes is now used for traces, checkpoints, recordings, evidence bundles (including the
+  diff), and errors shown on screen or returned to an MCP caller; on `main` the memory store uses it too.
+  `orbis export --include-files` refuses a file that holds a secret or a key shape. Traces written before
+  the fix are not changed.
 
 ## [0.3.0] - 2026-12-22
 
@@ -102,5 +107,6 @@ Release notes: [docs/releases/v0.3.0.md](docs/releases/v0.3.0.md).
 - The trace is tamper-evident, not tamper-proof. Evidence bundles are not signed.
 - Not on PyPI; install from GitHub.
 
-[Unreleased]: https://github.com/Miles-Bruce/Project-Orbis/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/Miles-Bruce/Project-Orbis/compare/v0.3.1...HEAD
+[0.3.1]: https://github.com/Miles-Bruce/Project-Orbis/releases/tag/v0.3.1
 [0.3.0]: https://github.com/Miles-Bruce/Project-Orbis/releases/tag/v0.3.0

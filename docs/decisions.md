@@ -2,6 +2,22 @@
 
 Each entry records what was decided, by whom, when, and why. Newest first.
 
+## D-022: three fixes before step 3; v0.3.1 prepared from a release branch (owner, 2026-12-22)
+
+The owner found three gaps, each fixed with tests that failed first:
+
+1. **Credential shapes:** trace redaction hid only Anthropic- and OpenAI-shaped keys. One shared list
+   ([secret_shapes.py](../src/orbis/secret_shapes.py)) is now used for traces, checkpoints, recordings,
+   evidence bundles, errors on screen or returned to an MCP caller, and the memory store.
+2. **Memory scope limit:** it counted only piece data, so identical content under many names grew the file
+   without limit. It now counts names, provenance and manifest rows too, and versions per scope are capped.
+3. **Memory names and provenance** are checked for secrets, not only the content.
+
+v0.3.0 has gap 1, so **v0.3.1** fixes it. It is cut from a `release/0.3.x` branch made from the `v0.3.0` tag,
+with only fix 1 backported, so the patch release doesn't ship the unfinished memory store or its new
+dependency. CI runs on `release/**` branches too. The owner reviews the release notes before it is
+published. `main` is now version `0.4.0.dev0`.
+
 ## D-021: two additions to Milestone 3; step 0 before step 2 (owner, 2026-12-22)
 
 1. **Small notes:** the benchmark gets a `notes` corpus (many short notes, 200 bytes to 8 KB, with small
