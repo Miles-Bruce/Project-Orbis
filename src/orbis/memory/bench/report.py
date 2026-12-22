@@ -410,6 +410,7 @@ def render(results: dict[str, Any], json_name: str, note: str | None = None) -> 
         rows.append([f"`{c}`", *cells])
     lines += list(_table(["Corpus", *[t for _, t in VARIANT_LABELS]], rows))
     lines += _notes_section(results)
+    lines += _shrink_section(results)
     lines += _sweep_section(results)
     lines += ["", "## Expectations, checked", ""]
     lines += list(
@@ -544,6 +545,7 @@ def _notes_section(results: dict[str, Any]) -> list[str]:
         "Each size class below is stored in its own file, so its overhead is its own.",
         "",
     ]
+    groups = [*groups, *results.get("note_subgroups", [])]  # subgroups lie inside a group
     header = ["Setting", "All notes", "Dedup", "Overhead per version (bytes)", *groups]
     rows = []
     labels = sorted(
@@ -572,6 +574,81 @@ def _notes_section(results: dict[str, Any]) -> list[str]:
     lines += list(_table(header, rows))
     best = results["default_choice"]["best_for_notes_alone"]
     lines += ["", f"Best setting for notes alone: `{best['label']}`."]
+    return lines
+
+
+def _shrink_section(results: dict[str, Any]) -> list[str]:
+    """The shrink round's goal and the cost of part 3 (results files written after the shrink round)."""
+    if "note_subgroups" not in results:
+        return []
+    shipped = shipped_label(results)
+    with_dict = results["shipped_with_dictionary"]["label"]
+    empty = results["empty_file_bytes"]
+    groups, subgroups = results["note_groups"], results["note_subgroups"]
+    small = {groups[0], *subgroups}  # the classes under 1 KB, which the goal is about
+    lines = [
+        "",
+        "## Shrink round: small notes against their raw size",
+        "",
+        "Goal, set before this run: notes under 1 KB take no more space than raw, at the settings the "
+        f"store ships with (`{shipped}`, no dictionary). The test is the whole file: stored bytes per "
+        "version must be at most raw bytes per version. Each class is stored in a file of its own. A "
+        f"store file holding nothing is {empty:,} bytes (the schema and empty indexes); it is part of "
+        "every file, and the column without it shows the cost per note once a store holds anything else.",
+        "",
+    ]
+    header = [
+        "Notes",
+        "Versions",
+        "Raw bytes per version",
+        f"`{shipped}` per version",
+        "Without the empty file",
+        "Savings",
+        "Goal",
+        f"`{with_dict}` per version",
+        "Savings",
+    ]
+    rows = []
+    for group in [None, *groups, *subgroups]:
+        r = find(results, "notes", shipped, group)
+        if r is None or not r["versions"]:
+            continue
+        d = find(results, "notes", with_dict, group)
+        versions = r["versions"]
+        goal = ("met" if r["file_bytes"] <= r["logical_bytes"] else "missed") if group in small else ""
+        rows.append(
+            [
+                group or "all notes",
+                f"{versions:,}",
+                f"{r['logical_bytes'] / versions:,.0f}",
+                f"{r['file_bytes'] / versions:,.0f}",
+                f"{(r['file_bytes'] - empty) / versions:,.0f}",
+                pct(r["savings"]),
+                goal,
+                f"{d['file_bytes'] / versions:,.0f}" if d else "n/a",
+                pct(d["savings"]) if d else "n/a",
+            ]
+        )
+    lines += list(_table(header, rows))
+    fc = results.get("forget_cost") or {}
+    lines += ["", "**What a dictionary adds to the cost of forget.**"]
+    if "error" in fc or "retires_dictionary" not in fc:
+        lines[-1] += f" Not measured: {fc.get('error', 'no result')}."
+        return lines
+    keep, retire = fc["keeps_dictionary"], fc["retires_dictionary"]
+    grew = savings(retire["file_bytes_before"], retire["file_bytes_after"])
+    lines[-1] += (
+        f" All notes ({fc['versions']:,} versions) stored with `{with_dict}`, the dictionary "
+        f"({fc['dictionary_bytes']:,} bytes) trained on the first 10%. Forgetting a note stored after "
+        f"training took {1000 * keep['seconds']:,.0f} ms. Forgetting a note the dictionary learned from took "
+        f"{1000 * retire['seconds']:,.0f} ms: the dictionary was retired and "
+        f"{retire['recompressed_pieces']:,} pieces and notes ({mb(retire['recompressed_bytes'])} MB before "
+        "compression) were recompressed without it, and the file grew from "
+        f"{retire['file_bytes_before']:,} to {retire['file_bytes_after']:,} bytes "
+        f"({pct(-grew if grew is not None else None)}) until a new dictionary is trained. Both times include "
+        f"the `VACUUM` every forget runs; median of {fc['repeats']} run(s)"
+        + ("." if fc.get("durable") else ", without the disk sync (timings mean little).")
+    )
     return lines
 
 

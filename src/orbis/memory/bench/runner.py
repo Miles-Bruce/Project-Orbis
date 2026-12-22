@@ -106,14 +106,16 @@ def save_corpus(corpus: Corpus, folder: Path) -> Path:
             out.write(struct.pack(">IQ", len(encoded), len(data)))
             out.write(encoded)
             out.write(data)
-    (folder / f"{corpus.name}.json").write_text(json.dumps({"groups": corpus.groups}), encoding="utf-8")
+    groups = {"groups": corpus.groups, "subgroups": corpus.subgroups}
+    (folder / f"{corpus.name}.json").write_text(json.dumps(groups), encoding="utf-8")
     return path
 
 
-_LOADED: dict[str, tuple[list[Item], dict[str, str]]] = {}
+_LOADED: dict[str, tuple[list[Item], dict[str, tuple[str, ...]]]] = {}
 
 
-def load_corpus(path: Path) -> tuple[list[Item], dict[str, str]]:
+def load_corpus(path: Path) -> tuple[list[Item], dict[str, tuple[str, ...]]]:
+    """The corpus's items, and for each item name the groups (and subgroups) it belongs to."""
     key = str(path)
     if key not in _LOADED:
         items: list[Item] = []
@@ -126,9 +128,13 @@ def load_corpus(path: Path) -> tuple[list[Item], dict[str, str]]:
             at += name_len
             items.append((name, blob[at : at + data_len]))
             at += data_len
-        groups = json.loads(path.with_suffix(".json").read_text(encoding="utf-8"))["groups"]
+        saved = json.loads(path.with_suffix(".json").read_text(encoding="utf-8"))
+        member: dict[str, tuple[str, ...]] = {}
+        for kind in ("groups", "subgroups"):
+            for name, group in saved.get(kind, {}).items():
+                member[name] = (*member.get(name, ()), group)
         _LOADED.clear()  # keep one corpus in memory per worker
-        _LOADED[key] = (items, groups)
+        _LOADED[key] = (items, member)
     return _LOADED[key]
 
 
@@ -246,7 +252,7 @@ def run_items(
 def run_job(job: Job, corpus_file: Path, durable: bool | None = None) -> dict[str, Any]:
     items, groups = load_corpus(corpus_file)
     if job.group is not None:
-        items = [(n, d) for n, d in items if groups.get(n) == job.group]
+        items = [(n, d) for n, d in items if job.group in groups.get(n, ())]
     with tempfile.TemporaryDirectory(prefix="orbis-bench-") as tmp:
         metrics = run_items(
             items,
@@ -292,6 +298,86 @@ def run_timed(
     out = []
     for job in sorted(set(jobs), key=lambda j: (j.corpus, j.group or "", j.setting.label)):
         out.append(_speed_fields([run_job(job, files[job.corpus], durable) for _ in range(repeats)]))
+    return out
+
+
+def empty_file_bytes(folder: Path) -> int:
+    """The size of a store file holding nothing: the fixed cost every job's file size includes."""
+    path = folder / "empty.db"
+    with MemoryStore(path) as store:
+        store.vacuum()
+    return path.stat().st_size
+
+
+def _forget_once(path: Path, setting: Setting, name: str, durable: bool) -> dict[str, Any]:
+    with MemoryStore(path, BENCH_SETTINGS, chunker=setting.chunker(), level=setting.level) as store:
+        conn = store._conn
+        if not durable:
+            conn.execute("PRAGMA synchronous=OFF")
+        pieces, piece_bytes = conn.execute(
+            "SELECT COUNT(*), COALESCE(SUM(raw_len), 0) FROM chunks WHERE dict_id IS NOT NULL"
+        ).fetchone()
+        inline, inline_bytes = conn.execute(
+            "SELECT COUNT(*), COALESCE(SUM(size), 0) FROM items WHERE inline_dict IS NOT NULL"
+        ).fetchone()
+        before = path.stat().st_size
+        started = time.perf_counter()
+        result = store.forget(SCOPE, name)
+        seconds = time.perf_counter() - started
+    retired = result.dictionaries_retired
+    return {
+        "seconds": seconds,
+        "dictionaries_retired": retired,
+        "file_bytes_before": before,
+        "file_bytes_after": path.stat().st_size,
+        "recompressed_pieces": (pieces + inline) if retired else 0,
+        "recompressed_bytes": (piece_bytes + inline_bytes) if retired else 0,
+    }
+
+
+def measure_forget(
+    items: list[Item], setting: Setting, folder: Path, repeats: int = 3, durable: bool = True
+) -> dict[str, Any]:
+    """What a forget costs when it retires the scope's dictionary, against one that does not.
+
+    The items are stored with a dictionary trained on the first 10% (as in the sweep). Then, each time on a
+    fresh copy of that file: forgetting a note stored after training (the dictionary stays), and forgetting
+    the first note (the dictionary learned from it, so it is retired and everything that used it is
+    recompressed without it). The median time of ``repeats`` runs is kept.
+    """
+    if not setting.dictionary:
+        raise ValueError("measure_forget needs a setting with a dictionary")
+    base = folder / "forget-base.db"
+    train_at = max(1, len(items) // 10)
+    early = {name for name, _ in items[:train_at]}
+    later = next((name for name, _ in items[train_at:] if name not in early), None)
+    out: dict[str, Any] = {"setting": setting.describe(), "versions": len(items), "repeats": repeats}
+    if later is None:
+        return {**out, "error": "no note was stored only after the dictionary was trained"}
+    with MemoryStore(
+        base, BENCH_SETTINGS, chunker=setting.chunker(), level=setting.level, use_dictionary=True
+    ) as store:
+        store._conn.execute("PRAGMA synchronous=OFF")  # building the starting file only; same bytes
+        for index, (name, data) in enumerate(items):
+            if index == train_at:
+                try:
+                    store.train_dictionary(SCOPE, dictionary_size(sum(len(d) for _, d in items[:index])))
+                except Exception as exc:
+                    return {**out, "error": str(exc)[:200]}
+            store.add(SCOPE, name, data, source={"by": "benchmark"})
+        store.vacuum()
+        out["dictionary_bytes"] = store.stats().scopes[0].dictionary_bytes
+    out["durable"] = durable
+    for case, name in (("keeps_dictionary", later), ("retires_dictionary", items[0][0])):
+        runs = []
+        for _ in range(repeats):
+            copy = folder / "forget-run.db"
+            copy.write_bytes(base.read_bytes())
+            runs.append(_forget_once(copy, setting, name, durable))
+            copy.unlink()
+        first = runs[0]
+        first["seconds"] = statistics.median(r["seconds"] for r in runs)
+        out[case] = first
     return out
 
 

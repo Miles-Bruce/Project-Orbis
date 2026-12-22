@@ -27,6 +27,7 @@ from orbis.memory.bench.runner import (
     VARIANTS,
     Setting,
     dictionary_size,
+    measure_forget,
 )
 from orbis.memory.bench.suite import choose_default, run_suite
 from orbis.memory.chunker import ChunkerParams, FixedParams
@@ -88,8 +89,12 @@ def test_the_smoke_report_is_complete(smoke: tuple[dict[str, Any], str, bool]) -
     for corpus in corpora.ALL_CORPORA:
         for variant in VARIANTS:
             assert (corpus, None, variant.label) in labels
-    for group in results["note_groups"]:
+    for group in results["note_groups"] + results["note_subgroups"]:
         assert ("notes", group, PRE_SWEEP_DEFAULT.label) in labels
+        assert ("notes", group, results["shipped"]["label"]) in labels
+        assert ("notes", group, results["shipped_with_dictionary"]["label"]) in labels
+    assert results["empty_file_bytes"] > 0
+    assert "forget_cost" in results
     timed = {(r["corpus"], r["setting"]["label"]) for r in results["runs"] if r["timed"]}
     assert {(c, PRE_SWEEP_DEFAULT.label) for c in corpora.ALL_CORPORA} <= timed
     baselines = {(b["corpus"], b["group"]) for b in results["baselines"]}
@@ -102,6 +107,8 @@ def test_the_smoke_report_is_complete(smoke: tuple[dict[str, Any], str, bool]) -
         "## Against the baselines",
         "## What each part adds",
         "## Small notes (`notes`), reported separately",
+        "## Shrink round: small notes against their raw size",
+        "**What a dictionary adds to the cost of forget.**",
         "## Chunk size, zstd level and dictionary sweep",
         "## Expectations, checked",
         "## Limits of these numbers",
@@ -173,6 +180,11 @@ def test_notes_are_seeded_sized_and_grouped() -> None:
         previous[name] = data
     assert set(a.groups) == set(first_versions)
     assert set(a.groups.values()) <= {g for g, _, _ in corpora.NOTE_GROUPS}
+    # A subgroup is a narrower class inside a group: 200 to 300 B notes are also in "200 B to 1 KB".
+    for name, sub in a.subgroups.items():
+        low, high = next((lo, hi) for g, lo, hi in corpora.NOTE_SUBGROUPS if g == sub)
+        assert low <= len(first_versions[name]) < high
+        assert a.groups[name] == corpora.NOTE_GROUPS[0][0]
 
 
 @pytest.mark.usefixtures("history")
@@ -226,3 +238,18 @@ def test_the_store_defaults_are_the_ones_the_committed_results_chose() -> None:
     )
     assert chosen.chunker() == STORE_CHUNKER
     assert chosen.level == STORE_LEVEL
+
+
+def test_forget_cost_measures_a_retired_dictionary(tmp_path: Path) -> None:
+    words = b"agent policy verifier budget trace scope memory piece manifest harness approval".split()
+    items = []
+    for i in range(400):
+        digest = bytes(range(256))[i % 200 :] + str(i).encode()
+        items.append((f"notes/n{i:04d}", b" ".join(words[b % len(words)] for b in digest[:60]) + b"\n"))
+    cost = measure_forget(items, Setting("cdc", 2 * KIB, 3, True), tmp_path, repeats=1, durable=False)
+    assert "error" not in cost, cost
+    assert cost["keeps_dictionary"]["dictionaries_retired"] == 0
+    assert cost["retires_dictionary"]["dictionaries_retired"] == 1
+    assert cost["retires_dictionary"]["recompressed_pieces"] > 0
+    with pytest.raises(ValueError):
+        measure_forget(items, Setting("cdc", 2 * KIB, 3), tmp_path)

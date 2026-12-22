@@ -23,7 +23,7 @@ from .. import codec
 from ..store import STORE_CHUNKER, STORE_LEVEL
 from . import corpora as corpora_mod
 from .baselines import DESCRIPTIONS, baselines
-from .corpora import ALL_CORPORA, FULL, NOTE_GROUPS, SMOKE, TEXT_CORPORA, Corpus, git
+from .corpora import ALL_CORPORA, FULL, NOTE_GROUPS, NOTE_SUBGROUPS, SMOKE, TEXT_CORPORA, Corpus, git
 from .runner import (
     FULL_GRID,
     KIB,
@@ -34,7 +34,9 @@ from .runner import (
     Job,
     Setting,
     default_workers,
+    empty_file_bytes,
     load_corpus,
+    measure_forget,
     run_parallel,
     run_timed,
     save_corpus,
@@ -43,6 +45,9 @@ from .runner import (
 SCHEMA = "orbis-memory-benchmark/1"
 # What the store ships with (its defaults when the suite runs), measured on every corpus.
 SHIPPED = Setting("cdc", STORE_CHUNKER.avg_size, STORE_LEVEL)
+# The shipped settings with a dictionary: what part 3 of the shrink design (automatic training) would add.
+SHIPPED_DICT = Setting("cdc", STORE_CHUNKER.avg_size, STORE_LEVEL, True)
+NOTE_CLASSES = tuple(g for g, _, _ in NOTE_GROUPS + NOTE_SUBGROUPS)
 
 
 def _git_out(repo: Path, *args: str) -> str:
@@ -80,7 +85,7 @@ def _baselines_job(
 ) -> dict[str, Any]:
     items, groups = load_corpus(path)
     if group is not None:
-        items = [(n, d) for n, d in items if groups.get(n) == group]
+        items = [(n, d) for n, d in items if group in groups.get(n, ())]
     corpus = Corpus(name, "", items, params)
     return {"corpus": name, "group": group, "sizes": baselines(corpus, repo if group is None else None)}
 
@@ -162,7 +167,7 @@ def run_suite(
 
         log("baselines")
         base_jobs: list[tuple[str, str | None]] = [(n, None) for n in ALL_CORPORA]
-        base_jobs += [("notes", g) for g, _, _ in NOTE_GROUPS]
+        base_jobs += [("notes", g) for g in NOTE_CLASSES]
         if workers <= 1:
             base = [_baselines_job(n, files[n], corpora[n].params, repo, g) for n, g in base_jobs]
         else:
@@ -174,11 +179,12 @@ def run_suite(
 
         settings = grid.settings()
         size_jobs = [Job(c, s) for c in TEXT_CORPORA for s in settings]
-        size_jobs += [Job("notes", s, group=g) for g, _, _ in NOTE_GROUPS for s in settings]
+        size_jobs += [Job("notes", s, group=g) for g in NOTE_CLASSES for s in settings]
         size_jobs += [Job(c, v) for c in ALL_CORPORA for v in VARIANTS]
-        size_jobs += [Job("notes", v, group=g) for g, _, _ in NOTE_GROUPS for v in VARIANTS]
+        size_jobs += [Job("notes", v, group=g) for g in NOTE_CLASSES for v in VARIANTS]
         size_jobs += [Job(c, SHIPPED) for c in ALL_CORPORA]
-        size_jobs += [Job("notes", SHIPPED, group=g) for g, _, _ in NOTE_GROUPS]
+        size_jobs += [Job(c, SHIPPED_DICT) for c in ALL_CORPORA]
+        size_jobs += [Job("notes", s, group=g) for g in NOTE_CLASSES for s in (SHIPPED, SHIPPED_DICT)]
         log(f"size runs: {len(set(size_jobs))} jobs on {workers} workers")
         sized = run_parallel(size_jobs, files, workers)
 
@@ -191,6 +197,11 @@ def run_suite(
         timed_jobs += [Job(c, s, timed=True) for c in TEXT_CORPORA for s in {*compare, *top}]
         log(f"timed runs: {len(set(timed_jobs))} jobs, {repeats} times each, one at a time")
         timed = run_timed(timed_jobs, files, repeats, durable=not smoke)
+        log("forget cost with and without retiring a dictionary")
+        forget_cost = measure_forget(
+            load_corpus(files["notes"])[0], SHIPPED_DICT, folder, repeats, durable=not smoke
+        )
+        empty_bytes = empty_file_bytes(folder)
 
     speeds = {s.label: _speed(timed, s.label, TEXT_CORPORA) for s in top}
     chosen, reason = choose_default(top, speeds)
@@ -219,6 +230,10 @@ def run_suite(
         "shipped": SHIPPED.describe(),
         "corpora": {n: c.summary() for n, c in corpora.items()},
         "note_groups": [g for g, _, _ in NOTE_GROUPS],
+        "note_subgroups": [g for g, _, _ in NOTE_SUBGROUPS],
+        "shipped_with_dictionary": SHIPPED_DICT.describe(),
+        "empty_file_bytes": empty_bytes,
+        "forget_cost": forget_cost,
         "baseline_descriptions": DESCRIPTIONS,
         "baselines": base,
         "runs": every,

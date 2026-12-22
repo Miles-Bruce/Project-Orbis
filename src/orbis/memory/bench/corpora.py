@@ -45,6 +45,7 @@ class Corpus:
     params: dict[str, Any] = field(default_factory=dict)
     left_out: int = 0  # items left out because they hold a key shape
     groups: dict[str, str] = field(default_factory=dict)  # item name -> group (the notes' size classes)
+    subgroups: dict[str, str] = field(default_factory=dict)  # item name -> a narrower class inside a group
 
     @property
     def logical_bytes(self) -> int:
@@ -418,6 +419,10 @@ def _note_edit(rng: random.Random, note: bytes, sentences: list[bytes], words: l
 
 
 NOTE_GROUPS = (("200 B to 1 KB", 0, 1024), ("1 to 4 KB", 1024, 4096), ("4 to 8 KB", 4096, 8193))
+# Narrower classes reported as well (added for the shrink round). Each lies inside one of NOTE_GROUPS, so a
+# note can be in a group and a subgroup; the groups themselves, and the expectations about them, are as
+# they were before the first run.
+NOTE_SUBGROUPS = (("200 to 300 B", 0, 300),)
 
 
 def notes(repo: Path, scale: Scale, seed: int = 7) -> Corpus:
@@ -429,6 +434,7 @@ def notes(repo: Path, scale: Scale, seed: int = 7) -> Corpus:
     words = sorted({w for s in sentences for w in s.split() if 2 < len(w) < 15})
     versions: list[list[bytes]] = []
     groups: dict[str, str] = {}
+    subgroups: dict[str, str] = {}
     for _ in range(scale.notes):
         size = int(math.exp(rng.uniform(math.log(200), math.log(8192))))
         parts: list[bytes] = []
@@ -445,6 +451,9 @@ def notes(repo: Path, scale: Scale, seed: int = 7) -> Corpus:
     names = [f"notes/n{i:05d}" for i in range(len(versions))]
     for name, chain in zip(names, versions, strict=True):
         groups[name] = next(g for g, low, high in NOTE_GROUPS if low <= len(chain[0]) < high)
+        for g, low, high in NOTE_SUBGROUPS:
+            if low <= len(chain[0]) < high:
+                subgroups[name] = g
     items: list[Item] = []
     for round_ in range(5):
         items += [
@@ -460,6 +469,7 @@ def notes(repo: Path, scale: Scale, seed: int = 7) -> Corpus:
         {"notes": len(versions), "seed": seed, "groups": [g for g, _, _ in NOTE_GROUPS]},
         dropped,
         groups,
+        subgroups,
     )
 
 
