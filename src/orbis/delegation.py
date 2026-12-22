@@ -16,7 +16,7 @@ from typing import TYPE_CHECKING, Any
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from .checkpoint import file_sha256
-from .contracts import AgentGenome, TaskContract, document_data, hash_document
+from .contracts import AgentGenome, TaskContract, hash_document
 from .errors import ResumeRefused, WorkspaceError
 from .memory.agent_tools import MEMORY_TOOLS
 from .paths import within_write_paths
@@ -113,6 +113,7 @@ class Tree:
     runs: int = 0  # child runs started, reviews included
     seen: set[str] = field(default_factory=set)  # fingerprints of delegations already made
     workers: set[str] = field(default_factory=set)  # every agent that worked on the task
+    reviewers: set[str] = field(default_factory=set)  # agents the root task names as reviewers
 
 
 class Refused(Exception):
@@ -168,6 +169,8 @@ def prepare(run: _Run, args: DelegateInput, plan: RunPlan, ctx: ToolContext) -> 
     genome = run.h.agents.get(args.agent) if args.agent in access.names() else None
     if genome is None:
         raise Refused(f"{args.agent!r} is not one of your helpers ({', '.join(access.names()) or 'none'})")
+    if args.agent in run.tree.reviewers:
+        raise Refused(f"{args.agent!r} reviews this task, so it can't also work on it")
     if run.tree.runs >= team.max_runs:
         raise Refused(f"the team has used all {team.max_runs} child runs the policy allows for one task")
 
@@ -300,34 +303,61 @@ def collect(child: _Run, parent: _Run, paths: list[str]) -> dict[str, str]:
     return texts
 
 
+def start_child(run: _Run, child: _Run, files: dict[str, str], **extra: Any) -> None:
+    """Count a child run and write down why it exists, before it does anything."""
+    assert child.lineage is not None
+    run.tree.runs += 1
+    run.emit(
+        "delegation.started",
+        "governance",
+        {
+            "kind": child.lineage.kind,
+            "agent": child.genome.name,
+            "agent_ref": child.genome.ref,
+            "agent_hash": child.hashes["agent"],
+            "depth": child.lineage.depth,
+            "reason": child.lineage.reason,
+            "files": files,
+            "deliverables": child.task.deliverables,
+            "tools": child.task.allowed_tools,
+            "limits": child.documents["task"]["limits"],
+            "child_run": child.run_id,
+            **extra,
+        },
+    )
+
+
+def end_child(run: _Run, child: _Run, files: dict[str, str], result: dict[str, Any], **extra: Any) -> None:
+    """Charge what a child used to its caller, and link the two traces."""
+    assert child.lineage is not None
+    used, kind = usage_of(child), child.lineage.kind
+    run.charge_child(child.genome.name, kind, child.status, used)
+    run.emit(
+        "delegation.finished",
+        "harness",
+        {
+            "kind": kind,
+            "agent": child.genome.name,
+            "status": child.status,
+            "used": used,
+            "files": files,
+            "result": result,
+            "child_run": child.run_id,
+            "child_hash": run.store.get_run(child.run_id).last_hash,
+            **extra,
+        },
+    )
+
+
 def run_delegate(
     run: _Run, call_id: str, args: DelegateInput, plan: RunPlan, ctx: ToolContext
 ) -> ToolOutcome:
     """Run one delegation from form to result. Raises Refused if a rule forbids it."""
     order = prepare(run, args, plan, ctx)
     child = run.make_child(order.genome, order.task, order.lineage, order.seconds)
-    run.tree.runs += 1
     run.tree.seen.add(order.fingerprint)
     run.tree.workers.add(order.genome.name)
-    run.emit(
-        "delegation.started",
-        "governance",
-        {
-            "call_id": call_id,
-            "kind": "delegate",
-            "agent": order.genome.name,
-            "agent_ref": order.genome.ref,
-            "agent_hash": hash_document(document_data(order.genome)),
-            "depth": order.lineage.depth,
-            "reason": args.reason,
-            "files": order.files,
-            "deliverables": order.task.deliverables,
-            "tools": order.task.allowed_tools,
-            "limits": document_data(order.task)["limits"],
-            "fingerprint": order.fingerprint,
-            "child_run": child.run_id,
-        },
-    )
+    start_child(run, child, order.files, call_id=call_id, fingerprint=order.fingerprint)
     texts: dict[str, str] = {}
     problem: str | None = None
     result: dict[str, Any] = {}
@@ -339,8 +369,6 @@ def run_delegate(
             except WorkspaceError as exc:
                 problem = f"nothing was copied: {exc}"
     finally:  # also after Ctrl+C or an internal error: what the child used is always charged
-        used = usage_of(child)
-        run.charge_child(order.genome.name, "delegate", child.status, used)
         result = {
             "agent": order.genome.name,
             "status": child.status,
@@ -351,28 +379,15 @@ def run_delegate(
             "files_copied_to_your_workspace": {p: len(t.encode("utf-8")) for p, t in texts.items()},
             **({"problem": problem} if problem else {}),
             "used": {
-                "steps": used["steps"],
-                "tool_calls": used["tool_calls"],
-                "tokens": used["input_tokens"] + used["output_tokens"],
-                "cost_usd": round(used["cost_usd"], 6),
+                "steps": child.steps,
+                "tool_calls": child.tool_calls,
+                "tokens": child.input_tokens + child.output_tokens,
+                "cost_usd": round(child.cost, 6),
             },
             "helper_says": child.last_words[:MAX_SUMMARY_CHARS],
         }
-        run.emit(
-            "delegation.finished",
-            "harness",
-            {
-                "call_id": call_id,
-                "kind": "delegate",
-                "agent": order.genome.name,
-                "status": child.status,
-                "used": used,
-                "files": {p: hashlib.sha256(t.encode("utf-8")).hexdigest() for p, t in texts.items()},
-                "result": result,
-                "child_run": child.run_id,
-                "child_hash": run.store.get_run(child.run_id).last_hash,
-            },
-        )
+        hashes = {p: hashlib.sha256(t.encode("utf-8")).hexdigest() for p, t in texts.items()}
+        end_child(run, child, hashes, result, call_id=call_id)
     for path, text in texts.items():
         ctx.workspace.write_text(path, text)
     return outcome_of(result)
@@ -429,7 +444,8 @@ def rebuild_tree(store: Store, events: list[Event], tree: Tree) -> None:
     ended = {e.payload.get("child_run"): e.payload for e in events if e.type == "delegation.finished"}
     for started in children_of(events):
         tree.runs += 1
-        tree.workers.add(started["agent"])
+        if started["kind"] == "delegate":
+            tree.workers.add(started["agent"])
         end = ended.get(started["child_run"])
         if end is not None and end.get("status") != "interrupted" and started.get("fingerprint"):
             tree.seen.add(started["fingerprint"])
@@ -466,6 +482,36 @@ def _used_by(store: Store, started: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _never_finished(started: dict[str, Any], used: dict[str, Any], result: dict[str, Any]) -> dict[str, Any]:
+    return {
+        **{k: started[k] for k in ("kind", "agent", "child_run")},
+        "status": "interrupted",
+        "used": used,
+        "files": {},
+        "result": result,
+        "child_hash": None,
+    }
+
+
+def settle_reviews(run: _Run, after: list[Event]) -> list[Interrupted]:
+    """Reviews since the last checkpoint. Their results are lost, so the harness will ask again; what they
+    used still counts. A review changes nothing, so repeating one is harmless."""
+    ended = {e.payload["child_run"]: e.payload for e in after if e.type == "delegation.finished"}
+    found = []
+    for started in children_of(after):
+        if started["kind"] != "review":
+            continue
+        last = _last_activity(run.store, started["child_run"])
+        end = ended.get(started["child_run"])
+        if end is not None:
+            found.append(Interrupted(end["status"], end["used"], end["result"], last))
+            continue
+        used, result = _used_by(run.store, started), {"agent": started["agent"], "status": "interrupted"}
+        event = _never_finished(started, used, result)
+        found.append(Interrupted("interrupted", used, result, last, finished=event))
+    return found
+
+
 def settle_child(run: _Run, seen: dict[str, Event], workspace: Workspace) -> Interrupted:
     """``seen``: the interrupted call's events by type. Changes nothing; raises ResumeRefused if the
     helper's files are no longer the ones it handed in. (Files changed in the caller's workspace are found by
@@ -480,14 +526,7 @@ def settle_child(run: _Run, seen: dict[str, Event], workspace: Workspace) -> Int
             "problem": "ORBIS stopped while the helper was working. None of its files were copied, and what "
             "it did or did not do is unknown. Asking for this again needs a person's approval.",
         }
-        event = {
-            **{k: started[k] for k in ("call_id", "kind", "agent", "child_run")},
-            "status": "interrupted",
-            "used": used,
-            "files": {},
-            "result": result,
-            "child_hash": None,
-        }
+        event = {**_never_finished(started, used, result), "call_id": started["call_id"]}
         return Interrupted("interrupted", used, result, last, finished=event)
     end = seen["delegation.finished"].payload
     copied, missing = [], {}

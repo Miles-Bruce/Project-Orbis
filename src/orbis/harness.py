@@ -58,6 +58,7 @@ from .delegation import (
     rebuild_tree,
     run_delegate,
     settle_child,
+    settle_reviews,
     with_delegate,
 )
 from .errors import (
@@ -102,6 +103,7 @@ from .project import (
     workspace_changes,
 )
 from .redaction import Redactor
+from .review import label, run_review
 from .store import Checkpoint, Event, RunRecord, Store, new_run_id
 from .team import AgentRegistry, Lineage
 from .tools import Tool, ToolContext, ToolRegistry, ToolTimeout, call_with_timeout, default_registry
@@ -758,6 +760,8 @@ class _Run:
         """Run the loop to the end and turn every way it can stop into a finished run."""
         assert self.adapter is not None
         self.time_limit = plan.limits.timeout_seconds
+        if self.lineage is None:
+            self.tree.reviewers = {v.agent for v in self.reviews()}
         try:
             return self.loop(plan, workspace, state)
         except _Stop as stop:
@@ -798,7 +802,7 @@ class _Run:
     def team_hashes(self, plan: RunPlan) -> dict[str, str]:
         """The agent files this run may use, by hash, so a resume can tell whether one changed."""
         names = set(plan.team.names()) if plan.team is not None else set()
-        names |= {v.agent for v in self.task.verification if isinstance(v, AgentReview)}
+        names |= {v.agent for v in self.reviews()}
         found = {name: self.h.agents.get(name) for name in sorted(names)}
         return {name: hash_document(document_data(g)) for name, g in found.items() if g is not None}
 
@@ -923,16 +927,42 @@ class _Run:
         """After a timeout: was it the run's deadline that ran out (allowing for a coarse clock)?"""
         return time.monotonic() >= self.deadline - CLOCK_SLACK_SECONDS
 
+    def reviews(self) -> list[AgentReview]:
+        return [v for v in self.task.verification if isinstance(v, AgentReview)]
+
+    def verify(self, plan: RunPlan, workspace: Workspace) -> list[CheckResult]:
+        """Every machine check first; the reviews only if all of them passed, one after the other, until one
+        does not pass. Results are in the order of the task."""
+        specs = self.task.verification
+        machine = iter(
+            run_verifiers([v for v in specs if not isinstance(v, AgentReview)], workspace, self.start_files)
+        )
+        results: list[CheckResult | None] = [
+            None if isinstance(v, AgentReview) else next(machine) for v in specs
+        ]
+        going = all(r.passed for r in results if r is not None)
+        for i, spec in enumerate(specs):
+            if isinstance(spec, AgentReview):
+                if going:
+                    results[i] = run_review(self, plan, spec, workspace)
+                    going = results[i].passed  # type: ignore[union-attr]
+                else:
+                    results[i] = CheckResult(label(spec), False, "not run: an earlier check did not pass")
+        return [r for r in results if r is not None]
+
     def check_before_step(self, plan: RunPlan) -> None:
+        self.check_stopped(plan)
+        if self.steps >= plan.limits.max_steps:
+            self.limit_exceeded("max_steps", self.steps, plan.limits.max_steps)
+            raise _Stop("budget_exceeded", f"step limit of {plan.limits.max_steps} reached")
+
+    def check_stopped(self, plan: RunPlan) -> None:
         if self.cancel_requested():
             self.emit("run.cancelled", "harness", {"reason": "cancel requested"})
             raise _Stop("cancelled", "cancel requested")
         if time.monotonic() >= self.deadline:
             self.limit_exceeded("timeout_seconds", None, plan.limits.timeout_seconds)
             raise _Stop("timed_out", f"run exceeded {plan.limits.timeout_seconds}s")
-        if self.steps >= plan.limits.max_steps:
-            self.limit_exceeded("max_steps", self.steps, plan.limits.max_steps)
-            raise _Stop("budget_exceeded", f"step limit of {plan.limits.max_steps} reached")
 
     def limit_exceeded(self, name: str, used: Any, allowed: Any) -> None:
         self.emit("limit.exceeded", "governance", {"limit": name, "used": used, "allowed": allowed})
@@ -1068,7 +1098,7 @@ class _Run:
             self.emit("agent.claimed_done", "agent", {"attempt": self.attempts, "text": _preview(reply.text)})
             self.store.update_run(self.run_id, status="verifying")
             self.emit("verification.started", "verifier", {"checks": len(self.task.verification)})
-            self.checks = run_verifiers(self.task.verification, workspace, self.start_files)
+            self.checks = self.verify(plan, workspace)
             passed = all(c.passed for c in self.checks)
             self.emit(
                 "verification.result",
@@ -1077,12 +1107,20 @@ class _Run:
                     "attempt": self.attempts,
                     "passed": passed,
                     "checks": [
-                        {"check": c.check, "passed": c.passed, "detail": c.detail} for c in self.checks
+                        {
+                            "check": c.check,
+                            "passed": c.passed,
+                            "detail": c.detail,
+                            **({"findings": list(c.findings)} if c.findings else {}),
+                        }
+                        for c in self.checks
                     ],
                 },
             )
             if passed:
                 return self.finish("succeeded")
+            if self.reviews():
+                self.check_stopped(plan)  # a review that was cancelled or ran out of time isn't a "no"
             failed = "; ".join(f"{c.check}: {c.detail}" for c in self.checks if not c.passed)
             if self.attempts >= limits.max_attempts:
                 return self.finish("failed", f"verification failed: {failed}")
@@ -1307,14 +1345,20 @@ class _Run:
             if "tool.requested" in seen:
                 if call.id not in self.precounted:
                     self.tool_calls += 1  # it was counted before the interruption
-                settled = self.settle_interrupted(call, seen, workspace, before)
-                in_flight = {"call_id": call.id, "name": call.name, "outcome": settled.outcome}
-                written, delegation = settled.written, settled.interrupted
-                if settled.result is None:
+                handled = self.settle_interrupted(call, seen, workspace, before)
+                in_flight = {"call_id": call.id, "name": call.name, "outcome": handled.outcome}
+                written, delegation = handled.written, handled.interrupted
+                if handled.result is None:
                     self.precounted.add(call.id)  # handled again below, without counting it twice
                 else:
                     self.precounted.discard(call.id)
-                    results.append(settled.result)
+                    results.append(handled.result)
+
+        settled = settle_reviews(self, after)
+        for r in settled:
+            self.charge_child(r.result["agent"], "review", r.status, r.used)
+        if delegation is not None:
+            settled.append(delegation)
 
         changed = [
             k
@@ -1333,7 +1377,7 @@ class _Run:
         # Time between the checkpoint and the last thing the run did before it stopped also counts.
         tail = [e for e in after if e.type not in ("run.interrupted", "run.resume_failed")]
         if tail:
-            last = max([tail[-1].ts, *([delegation.last_activity] if delegation is not None else [])])
+            last = max([tail[-1].ts, *(r.last_activity for r in settled)])
             elapsed += max(0.0, last - checkpoint.saved_at)
         self.time_limit = plan.limits.timeout_seconds
         self.deadline = time.monotonic() + self.time_limit - elapsed
@@ -1354,8 +1398,9 @@ class _Run:
         if delegation is not None:
             for path, text in delegation.files.items():
                 workspace.write_text(path, text)
-            if delegation.finished is not None:
-                self.emit("delegation.finished", "harness", delegation.finished)
+        for r in settled:
+            if r.finished is not None:
+                self.emit("delegation.finished", "harness", r.finished)
         pending = _Pending(str(data["stop_reason"]), results) if stage == "after_model" else None
         self.save_checkpoint(stage, messages, context, pending)  # what resume decided is now durable
         try:

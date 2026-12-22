@@ -118,5 +118,8 @@ def verification_feedback(checks: list[CheckResult], attempt: int, max_attempts:
         f"Independent verification failed (attempt {attempt} of {max_attempts}). "
         "Fix the problems below, then reply with a summary and no tool calls.",
     ]
-    lines += [f"- {c.check}: {c.detail}" for c in failed]
+    for c in failed:
+        lines.append(f"- {c.check}: {c.detail}")
+        if c.findings:
+            lines.append(wrap_tool_output("agent_review", "\n".join(f"- {f}" for f in c.findings)))
     return "\n".join(lines)

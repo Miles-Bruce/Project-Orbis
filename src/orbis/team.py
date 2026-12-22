@@ -21,6 +21,7 @@ from .contracts import AgentGenome, AgentReview, HarnessPolicy, TaskContract, lo
 from .errors import ContractError
 
 DELEGATE = "delegate"
+REVIEW_TOOLS = ("read_file", "write_file")  # all a reviewer gets
 
 
 class AgentRegistry:
@@ -76,6 +77,10 @@ class TeamAccess:
         return [name for name, _ in self.helpers]
 
 
+def _permits(policy: HarnessPolicy, tool: str) -> bool:
+    return policy.allowed_tools is None or tool in policy.allowed_tools
+
+
 def resolve_team(
     task: TaskContract,
     genome: AgentGenome,
@@ -96,8 +101,13 @@ def resolve_team(
             problems.append(
                 f"agent_review asks for {review.agent!r}, which is not in the policy's team.agents"
             )
-        elif registry is None or registry.get(review.agent) is None:
+        elif (reviewer := registry.get(review.agent) if registry is not None else None) is None:
             problems.append(f"the agent file of reviewer {review.agent!r} is not loaded")
+        elif missing := [t for t in REVIEW_TOOLS if t not in reviewer.tools or not _permits(policy, t)]:
+            problems.append(
+                f"reviewer {review.agent!r} needs {list(REVIEW_TOOLS)}; its agent file or the policy lacks "
+                f"{missing}"
+            )
         if review.agent == genome.name:
             problems.append(f"{review.agent!r} can't review its own work; name another agent")
     if DELEGATE not in tools:

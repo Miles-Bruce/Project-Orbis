@@ -23,8 +23,10 @@ Milestone 4, agent teams ([plan](docs/milestone-4.md)), on the branch `m4-agent-
   person's yes; a finished one is charged what it used and its files are handed over. A child run can't be
   resumed on its own.
 - `children:` in script files: the turns of each child run, so a team runs offline.
-- `agent_review` in a task's `verification`: another agent judges named files against criteria. It can't be the
-  only check. Until the reviewer is built, such a task fails instead of passing unreviewed.
+- `agent_review` in a task's `verification`: after every machine check has passed, the harness lets another agent
+  judge named files against criteria. It sees only those files and the criteria, writes a verdict in a fixed
+  form, can't have worked on the task, and can't be the only check. Only a clear pass, from a reviewer that read
+  every file, passes. Findings go back to the working agent as untrusted data.
 
 ## [0.4.0] - 2026-12-23
 

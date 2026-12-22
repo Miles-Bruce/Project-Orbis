@@ -242,6 +242,9 @@ class FilesUnchanged(_Strict):
         return value
 
 
+REVIEW_FOLDER = "orbis-review"  # where a reviewer writes its verdict, so no reviewed file may be there
+
+
 class AgentReview(_Strict):
     """Another agent judges files against criteria (M4). Weaker evidence than the machine checks, so a task
     can't rely on it alone, and the harness (never the reviewed agent) starts it, after they have passed."""
@@ -260,6 +263,8 @@ class AgentReview(_Strict):
     def _unique(cls, value: list[str]) -> list[str]:
         if len({p.casefold() for p in value}) != len(value):
             raise ValueError("each path may be listed only once")
+        if any(p.split("/")[0].casefold() == REVIEW_FOLDER for p in value):
+            raise ValueError(f"files in {REVIEW_FOLDER}/ can't be reviewed: the verdict is written there")
         return value
 
 

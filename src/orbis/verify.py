@@ -43,6 +43,7 @@ class CheckResult:
     check: str
     passed: bool
     detail: str
+    findings: tuple[str, ...] = ()  # a reviewer's own words: untrusted data
 
 
 def _read_text(ws: Workspace, path: str) -> str:
