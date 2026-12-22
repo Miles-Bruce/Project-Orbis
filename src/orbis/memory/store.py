@@ -39,7 +39,7 @@ from typing import Any
 from ..contracts import MemorySettings
 from ..errors import MemoryCorruption, MemoryNotFound, MemoryQuotaExceeded, MemoryStoreError
 from . import codec
-from .chunker import DEFAULT_PARAMS, ChunkerParams, iter_chunks
+from .chunker import DEFAULT_PARAMS, Chunking, iter_pieces
 from .guard import check_no_secrets
 
 FORMAT_VERSION = "1"
@@ -155,6 +155,7 @@ class ScopeStats:
     unique_bytes: int  # the pieces' size before compression
     stored_bytes: int  # the pieces' size as stored (compressed or raw); excludes index and file overhead
     counted_bytes: int  # what counts against max_scope_bytes: pieces plus names, provenance and manifests
+    dictionary_bytes: int = 0  # trained compression dictionaries
 
 
 @dataclass(frozen=True)
@@ -211,31 +212,43 @@ def _not_found(scope: str, name: str, version: int | None) -> MemoryNotFound:
 
 
 class MemoryStore:
-    """One memory database file. Not safe to share between threads; open one per thread or process."""
+    """One memory database file. Not safe to share between threads; open one per thread or process.
+
+    ``chunker`` and ``level`` apply to what this connection stores (each manifest records them, so items
+    stored with other settings still read). ``level=None`` stores pieces uncompressed (deduplication only,
+    a benchmark variant). With ``use_dictionary``, new pieces are compressed with the scope's newest
+    trained dictionary, if it has one (see ``train_dictionary``).
+    """
 
     def __init__(
         self,
         path: str | os.PathLike[str],
         settings: MemorySettings | None = None,
         *,
-        chunker: ChunkerParams = DEFAULT_PARAMS,
-        level: int = codec.DEFAULT_LEVEL,
+        chunker: Chunking = DEFAULT_PARAMS,
+        level: int | None = codec.DEFAULT_LEVEL,
+        use_dictionary: bool = False,
     ) -> None:
+        if level is not None and (type(level) is not int or not 1 <= level <= codec.MAX_LEVEL):
+            raise MemoryStoreError(f"zstd level must be 1 to {codec.MAX_LEVEL} (or None), got {level!r}")
         self.path = Path(path)
         self.settings = settings or MemorySettings()
         self.chunker = chunker
         self.level = level
+        self.use_dictionary = use_dictionary
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self._conn = sqlite3.connect(self.path, timeout=10, isolation_level=None)
         self._conn.execute("PRAGMA journal_mode=DELETE")  # no write-ahead log keeping deleted data
         self._conn.execute("PRAGMA secure_delete=ON")  # deleted content is overwritten with zeros
         self._conn.execute("PRAGMA foreign_keys=ON")
         self._conn.execute("PRAGMA busy_timeout=10000")
-        self._conn.executescript(SCHEMA)
+        # One transaction for the whole schema, so a new file costs one wait for the disk, not one per table.
+        self._conn.executescript(
+            f"BEGIN IMMEDIATE;\n{SCHEMA}\nINSERT OR IGNORE INTO meta (key, value) "
+            f"VALUES ('format', '{FORMAT_VERSION}');\nCOMMIT;"
+        )
         row = self._conn.execute("SELECT value FROM meta WHERE key = 'format'").fetchone()
-        if row is None:
-            self._conn.execute("INSERT INTO meta (key, value) VALUES ('format', ?)", (FORMAT_VERSION,))
-        elif row[0] != FORMAT_VERSION:
+        if row[0] != FORMAT_VERSION:
             self._conn.close()
             raise MemoryStoreError(
                 f"{self.path} uses memory store format {row[0]}; this ORBIS reads format {FORMAT_VERSION}"
@@ -387,6 +400,15 @@ class MemoryStore:
                     f"{self.settings.max_scope_items:,}"
                 )
             version = int(latest[1]) + 1 if latest is not None else 1
+            dict_id: int | None = None
+            dictionary: bytes | None = None
+            if self.use_dictionary and self.level is not None:
+                row = conn.execute(
+                    "SELECT id FROM dictionaries WHERE scope_id = ? ORDER BY id DESC LIMIT 1", (scope_id,)
+                ).fetchone()
+                if row is not None:
+                    dict_id = int(row[0])
+                    dictionary = self._dictionary(dict_id, {})
             created_at = _now()
             item_id = conn.execute(
                 "INSERT INTO items (scope_id, name, version, size, sha256, chunker, created_at, source) "
@@ -394,7 +416,7 @@ class MemoryStore:
                 (scope_id, name, version, len(data), digest, chunker_json, created_at, source_json),
             ).lastrowid
             new_pieces = new_bytes = offset = pieces = 0
-            for seq, piece in enumerate(iter_chunks(data, self.chunker)):
+            for seq, piece in enumerate(iter_pieces(data, self.chunker)):
                 pieces += 1
                 piece_hash = hashlib.sha256(piece).digest()
                 row = conn.execute(
@@ -404,15 +426,16 @@ class MemoryStore:
                     chunk_id = int(row[0])
                     conn.execute("UPDATE chunks SET refcount = refcount + 1 WHERE id = ?", (chunk_id,))
                 else:
-                    packed = codec.compress(piece, self.level)
-                    codec_id, payload = (
-                        (CODEC_ZSTD, packed) if len(packed) < len(piece) else (CODEC_RAW, piece)
-                    )
+                    codec_id, payload, used_dict = CODEC_RAW, piece, None
+                    if self.level is not None:
+                        packed = codec.compress(piece, self.level, dictionary)
+                        if len(packed) < len(piece):
+                            codec_id, payload, used_dict = CODEC_ZSTD, packed, dict_id
                     chunk_id = int(
                         conn.execute(
-                            "INSERT INTO chunks (scope_id, hash, codec, raw_len, refcount, data) "
-                            "VALUES (?, ?, ?, ?, 1, ?)",
-                            (scope_id, piece_hash, codec_id, len(piece), payload),
+                            "INSERT INTO chunks (scope_id, hash, codec, dict_id, raw_len, refcount, data) "
+                            "VALUES (?, ?, ?, ?, ?, 1, ?)",
+                            (scope_id, piece_hash, codec_id, used_dict, len(piece), payload),
                         ).lastrowid
                         or 0
                     )
@@ -494,6 +517,55 @@ class MemoryStore:
         self._conn.execute("VACUUM")
         return ForgetResult(scope, name, sorted(int(r[1]) for r in rows), int(freed[0]), int(freed[1]))
 
+    def train_dictionary(self, scope: str, size: int) -> int:
+        """Train a zstd dictionary of at most ``size`` bytes from the pieces ``scope`` already holds, and
+        keep it for the pieces stored after it (by connections opened with ``use_dictionary``). Returns its
+        row id. Pieces stored earlier are not recompressed.
+
+        Only the scope's own content is used, so a dictionary never carries one scope's text into another,
+        and nothing reaches it that didn't pass the secret check on the way in. Its bytes count against the
+        scope's limit. Owner-only (the benchmark uses it); agents can't train dictionaries.
+        """
+        check_scope(scope)
+        if isinstance(size, bool) or not 256 <= size <= 1 << 20:
+            raise MemoryStoreError(f"dictionary size must be 256 bytes to 1 MiB, got {size!r}")
+        scope_id = self._scope_id(scope)
+        if scope_id is None:
+            raise MemoryStoreError(f"{scope} holds nothing to train a dictionary from")
+        cache: dict[int, bytes] = {}
+        samples = [
+            self._decode(codec_id, dict_id, raw_len, data, piece_hash, cache)
+            for codec_id, dict_id, raw_len, data, piece_hash in self._conn.execute(
+                "SELECT codec, dict_id, raw_len, data, hash FROM chunks WHERE scope_id = ? ORDER BY id",
+                (scope_id,),
+            )
+        ]
+        try:
+            dictionary = codec.train_dictionary(samples, size)
+        except Exception as exc:  # zstd refuses when the samples are too few or too small
+            raise MemoryStoreError(
+                f"{scope} doesn't hold enough data to train a {size:,}-byte dictionary ({exc})"
+            ) from None
+        with self._transaction() as conn:
+            used = conn.execute("SELECT used_bytes FROM scopes WHERE id = ?", (scope_id,)).fetchone()[0]
+            if used + len(dictionary) > self.settings.max_scope_bytes:
+                raise MemoryQuotaExceeded(
+                    f"a {len(dictionary):,}-byte dictionary would put {scope} at {used + len(dictionary):,} "
+                    f"counted bytes; the limit per scope is {self.settings.max_scope_bytes:,}"
+                )
+            dict_row = conn.execute(
+                "INSERT INTO dictionaries (scope_id, sha256, data, created_at) VALUES (?, ?, ?, ?)",
+                (scope_id, hashlib.sha256(dictionary).digest(), dictionary, _now()),
+            ).lastrowid
+            conn.execute(
+                "UPDATE scopes SET used_bytes = used_bytes + ? WHERE id = ?", (len(dictionary), scope_id)
+            )
+        return int(dict_row or 0)
+
+    def vacuum(self) -> None:
+        """Rewrite the file without free pages, so its size is what the content really takes."""
+        self._conn.execute("VACUUM")
+
     # ------------------------------------------------------------------------------------ reading
 
     def info(self, scope: str, name: str, version: int | None = None) -> ItemInfo:
@@ -568,7 +640,10 @@ class MemoryStore:
             "FROM items WHERE scope_id = ?",
             (scope_id,),
         ).fetchall()
-        used = stored + PIECE_ROW_BYTES * pieces + sum(_item_cost(*row) for row in items)
+        dictionaries = self._conn.execute(
+            "SELECT COALESCE(SUM(LENGTH(data)), 0) FROM dictionaries WHERE scope_id = ?", (scope_id,)
+        ).fetchone()[0]
+        used = stored + PIECE_ROW_BYTES * pieces + sum(_item_cost(*row) for row in items) + dictionaries
         return used, len(items)
 
     def stats(self) -> StoreStats:
@@ -585,7 +660,12 @@ class MemoryStore:
                 "WHERE scope_id = ?",
                 (scope_id,),
             ).fetchone()
-            scopes.append(ScopeStats(scope, names, versions, logical, pieces, unique, stored, counted))
+            dictionaries = self._conn.execute(
+                "SELECT COALESCE(SUM(LENGTH(data)), 0) FROM dictionaries WHERE scope_id = ?", (scope_id,)
+            ).fetchone()[0]
+            scopes.append(
+                ScopeStats(scope, names, versions, logical, pieces, unique, stored, counted, dictionaries)
+            )
         return StoreStats(scopes, self.path.stat().st_size)
 
     def verify(self) -> VerifyReport:

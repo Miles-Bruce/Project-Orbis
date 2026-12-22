@@ -299,6 +299,23 @@ or uses the network, CI green on Linux and Windows. **No package other than `bac
   a compressed piece, a bomb, wrong lengths, unknown codecs, bad reference counts, the bytes gone from the
   file after a forget, rolled-back quotas, every key shape refused without repeating the key, and ordinary
   text about keys accepted.
+- **Step 3, the benchmark suite:** [src/orbis/memory/bench/](../src/orbis/memory/bench/), run with
+  `python -m orbis.memory.bench --machine <label>` from a clone. Choices made while building:
+  - Every job stores the corpus through the real `MemoryStore` in a fresh file and takes the file size after
+    `VACUUM`. Size runs go in parallel and skip SQLite's syncing to disk (the file comes out byte for byte
+    the same); timed runs go one at a time with the store's normal, durable commits, three times each.
+  - Timed runs also time the chunker alone, so the report shows how much of ingest it accounts for.
+  - Items that contain an API-key shape are left out of a corpus (the store would refuse them) and counted
+    in the report. Old commits of this repository have a few.
+  - Dictionaries: the first 10% of a corpus is stored, a dictionary of about 1/50 of that (1 to 64 KiB) is
+    trained **from the scope's own pieces** (`MemoryStore.train_dictionary`), and the rest is stored with it.
+    Training only from the scope's own content keeps scopes separate. Where zstd can't train one (too
+    little data), the report says so.
+  - The notes' size classes are each stored in their own file, so each class's overhead is its own.
+  - Words in the expectations like "wide margin" or "close" are given a number in the report's check, and
+    the report shows it.
+  - Results are named by a machine label you choose; the host name, user name and paths are never written.
+  CI runs the suite on tiny corpora (`--smoke`) for correctness and completeness only.
 
 ## Exit test
 

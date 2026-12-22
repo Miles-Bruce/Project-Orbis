@@ -186,3 +186,38 @@ def fixed_cut_points(length: int, size: int) -> Iterator[int]:
     yield from range(size, length, size)
     if length:
         yield length
+
+
+FIXED_ALGORITHM = "fixed-v1"
+
+
+@dataclass(frozen=True)
+class FixedParams:
+    """Fixed-size pieces of ``size`` bytes (the last one shorter). Only for comparison: one inserted byte
+    shifts every later piece, which is what content-defined chunking avoids."""
+
+    size: int = 8 * 1024
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.size, int) or isinstance(self.size, bool):
+            raise ValueError(f"size must be a whole number, got {self.size!r}")
+        if not MIN_ALLOWED <= self.size <= MAX_ALLOWED:
+            raise ValueError(f"size must be {MIN_ALLOWED} to {MAX_ALLOWED}, got {self.size}")
+
+    def describe(self) -> dict[str, Any]:
+        return {"algorithm": FIXED_ALGORITHM, "size": self.size}
+
+
+Chunking = ChunkerParams | FixedParams
+
+
+def iter_pieces(data: Buffer, params: Chunking = DEFAULT_PARAMS) -> Iterator[bytes]:
+    """The pieces of ``data`` under either kind of chunking. Joined together they are exactly ``data``."""
+    if isinstance(params, ChunkerParams):
+        yield from iter_chunks(data, params)
+        return
+    buffer = _as_buffer(data)
+    start = 0
+    for end in fixed_cut_points(len(buffer), params.size):
+        yield bytes(buffer[start:end])
+        start = end

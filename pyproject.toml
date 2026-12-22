@@ -75,6 +75,8 @@ ignore = [
 
 [tool.ruff.lint.per-file-ignores]
 "tests/**" = ["S", "B011"]
+# The benchmark's corpora and picks are made with seeded (deliberately predictable) random numbers.
+"src/orbis/memory/bench/**" = ["S311"]
 
 [tool.mypy]
 python_version = "3.11"

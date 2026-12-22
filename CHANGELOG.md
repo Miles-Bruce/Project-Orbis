@@ -21,6 +21,16 @@ Milestone 3, the memory store ([plan](docs/milestone-3.md), approved), is being 
   per scope are capped (`max_scope_items`). Agents can't use it yet.
 - Policy `memory:` section (size limits, which agent may use which memory scope, `store_risk`) and
   `memory_scope` in agent files. Not yet used by runs.
+- The memory store benchmark, `python -m orbis.memory.bench` (run from a clone): seven local or generated
+  corpora, baselines (gzip, zstd, tar, long-distance zstd, git's packed size), a sweep of piece sizes, zstd
+  levels and dictionaries, exact-rebuild checks, and a Markdown report that checks each committed
+  expectation. CI runs a small smoke version for correctness only.
+- The memory store can train a zstd dictionary from a scope's own pieces (owner and benchmark only), and
+  can store fixed-size or uncompressed pieces for comparison.
+
+### Changed
+
+- A new memory database creates its tables in one transaction (one wait for the disk instead of eight).
 
 ## [0.3.1] - 2026-12-22
 

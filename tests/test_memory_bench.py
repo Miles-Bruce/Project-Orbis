@@ -1,0 +1,208 @@
+"""M3 step 3: the memory store benchmark (orbis.memory.bench).
+
+CI checks correctness, not speed (docs/milestone-3.md): a smoke run on tiny corpora must rebuild every
+item exactly and write a complete report. Timings in shared CI machines are too noisy to publish.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import socket
+import subprocess
+import zlib
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from orbis.memory.bench import corpora
+from orbis.memory.bench.baselines import tar_of
+from orbis.memory.bench.report import expectations
+from orbis.memory.bench.runner import (
+    KIB,
+    PRE_SWEEP_DEFAULT,
+    SMOKE_GRID,
+    VARIANTS,
+    Setting,
+    dictionary_size,
+)
+from orbis.memory.bench.suite import choose_default, run_suite
+from orbis.memory.chunker import ChunkerParams, FixedParams
+
+from .conftest import REPO_ROOT
+
+
+def _has_history() -> bool:
+    if shutil.which("git") is None:
+        return False
+    done = subprocess.run(
+        ["git", "-C", str(REPO_ROOT), "cat-file", "-e", f"{corpora.CORPUS_TAG}^{{commit}}"],
+        capture_output=True,
+        check=False,
+    )
+    return done.returncode == 0
+
+
+@pytest.fixture(scope="module")
+def history() -> None:
+    if _has_history():
+        return
+    message = f"needs git and this repository's history up to {corpora.CORPUS_TAG}"
+    if os.environ.get("CI"):
+        pytest.fail(message + "; CI must check out the full history (fetch-depth: 0)")
+    pytest.skip(message)
+
+
+@pytest.fixture(scope="module")
+def smoke(history: None, tmp_path_factory: pytest.TempPathFactory) -> tuple[dict[str, Any], str, bool]:
+    out = tmp_path_factory.mktemp("bench")
+    json_path, md_path, ok = run_suite(
+        REPO_ROOT, out, smoke=True, workers=1, repeats=1, machine="ci-smoke", log=lambda _: None
+    )
+    assert json_path.name.endswith("-ci-smoke.json") and md_path.suffix == ".md"
+    return json.loads(json_path.read_text(encoding="utf-8")), md_path.read_text(encoding="utf-8"), ok
+
+
+# ------------------------------------------------------------------------------- the smoke run
+
+
+def test_every_item_rebuilds_exactly_in_the_smoke_run(smoke: tuple[dict[str, Any], str, bool]) -> None:
+    results, report, ok = smoke
+    assert ok
+    assert results["exact_rebuild"]["failures"] == 0
+    assert results["exact_rebuild"]["versions_checked"] > 500
+    assert all(r["rebuild_failures"] == 0 for r in results["runs"])
+    assert "rebuilt exactly" in report
+
+
+def test_the_smoke_report_is_complete(smoke: tuple[dict[str, Any], str, bool]) -> None:
+    results, report, _ = smoke
+    assert results["schema"] == "orbis-memory-benchmark/1"
+    assert set(results["corpora"]) == set(corpora.ALL_CORPORA)
+    labels = {(r["corpus"], r["group"], r["setting"]["label"]) for r in results["runs"]}
+    for corpus in corpora.TEXT_CORPORA:
+        for setting in SMOKE_GRID.settings():
+            assert (corpus, None, setting.label) in labels
+    for corpus in corpora.ALL_CORPORA:
+        for variant in VARIANTS:
+            assert (corpus, None, variant.label) in labels
+    for group in results["note_groups"]:
+        assert ("notes", group, PRE_SWEEP_DEFAULT.label) in labels
+    timed = {(r["corpus"], r["setting"]["label"]) for r in results["runs"] if r["timed"]}
+    assert {(c, PRE_SWEEP_DEFAULT.label) for c in corpora.ALL_CORPORA} <= timed
+    baselines = {(b["corpus"], b["group"]) for b in results["baselines"]}
+    assert {(c, None) for c in corpora.ALL_CORPORA} <= baselines
+    assert "git-pack" in next(b["sizes"] for b in results["baselines"] if b["corpus"] == "orbis-history")
+    assert results["default_choice"]["chosen"]["label"]
+    for heading in (
+        "## Exact rebuild",
+        "## Per corpus, default settings",
+        "## Against the baselines",
+        "## What each part adds",
+        "## Small notes (`notes`), reported separately",
+        "## Chunk size, zstd level and dictionary sweep",
+        "## Expectations, checked",
+        "## Limits of these numbers",
+    ):
+        assert heading in report
+    checks = expectations(results)
+    assert len(checks) == 36
+    for check in checks:
+        assert check["expectation"] in report
+    # The notes section always carries a plain sentence about deduplication.
+    assert "Deduplication does not help small notes" in report or "Deduplication helps small notes" in report
+
+
+def test_the_results_name_no_host_user_folder_or_path(smoke: tuple[dict[str, Any], str, bool]) -> None:
+    results, report, _ = smoke
+    text = json.dumps(results) + report
+    assert socket.gethostname() not in text
+    assert str(Path.home()) not in text and str(REPO_ROOT) not in text
+    assert str(REPO_ROOT).replace("\\", "/") not in text
+    assert results["context"]["machine"] == "ci-smoke"
+
+
+# ------------------------------------------------------------------------------- the pieces
+
+
+def test_settings_follow_the_plans_sizes() -> None:
+    eight = Setting("cdc", 8 * KIB, 3)
+    assert eight == PRE_SWEEP_DEFAULT and eight.label == "cdc-8k-z3"
+    assert eight.chunker() == ChunkerParams(min_size=2 * KIB, avg_size=8 * KIB, max_size=64 * KIB)
+    one = Setting("cdc", KIB, 19, True).chunker()
+    assert isinstance(one, ChunkerParams) and (one.min_size, one.max_size) == (256, 8 * KIB)
+    assert Setting("fixed", 8 * KIB, 3).chunker() == FixedParams(8 * KIB)
+    assert Setting("cdc", 8 * KIB, None).label == "cdc-8k-raw"
+    assert Setting("cdc", 32 * KIB, 9, True).label == "cdc-32k-z9-dict"
+
+
+def test_dictionary_size_stays_between_1_and_64_kib() -> None:
+    assert dictionary_size(0) == KIB
+    assert dictionary_size(500_000) == 10_000
+    assert dictionary_size(10**9) == 64 * KIB
+
+
+def test_the_default_rule_prefers_smaller_unless_more_than_2x_slower() -> None:
+    small, runner_up = Setting("cdc", 8 * KIB, 19), Setting("cdc", 8 * KIB, 3)
+    chosen, reason = choose_default([small, runner_up], {small.label: 4.0, runner_up.label: 7.9})
+    assert chosen == small and "within 2x" in reason
+    chosen, reason = choose_default([small, runner_up], {small.label: 4.0, runner_up.label: 8.1})
+    assert chosen == runner_up and "runner-up wins" in reason
+    chosen, _ = choose_default([small], {})
+    assert chosen == small
+
+
+@pytest.mark.usefixtures("history")
+def test_notes_are_seeded_sized_and_grouped() -> None:
+    a = corpora.notes(REPO_ROOT, corpora.SMOKE)
+    b = corpora.notes(REPO_ROOT, corpora.SMOKE)
+    assert a.items == b.items  # same seed, same bytes
+    first_versions: dict[str, bytes] = {}
+    previous: dict[str, bytes] = {}
+    for name, data in a.items:
+        if name not in first_versions:
+            first_versions[name] = data
+            assert 150 <= len(data) <= 8192
+        else:
+            assert data != previous[name]  # every new version is an edit
+        previous[name] = data
+    assert set(a.groups) == set(first_versions)
+    assert set(a.groups.values()) <= {g for g, _, _ in corpora.NOTE_GROUPS}
+
+
+@pytest.mark.usefixtures("history")
+def test_every_edit_round_changes_every_document() -> None:
+    corpus = corpora.edits(REPO_ROOT, corpora.SMOKE)
+    last: dict[str, bytes] = {}
+    for name, data in corpus.items:
+        assert last.get(name) != data
+        last[name] = data
+    assert corpus.names == corpus.params["documents"]
+    assert len(corpus.items) == corpus.names * (corpus.params["rounds"] + 1)
+
+
+def test_made_up_pngs_are_valid_and_already_compressed() -> None:
+    data = bytes(range(256)) * 40
+    png = corpora._png(data)
+    assert png.startswith(b"\x89PNG\r\n\x1a\n") and png.endswith(b"IEND\xaeB`\x82")
+    idat = png.index(b"IDAT")
+    length = int.from_bytes(png[idat - 4 : idat], "big")
+    rows = zlib.decompress(png[idat + 4 : idat + 4 + length])
+    assert b"".join(rows[r * 257 + 1 : (r + 1) * 257] for r in range(40)) == data
+
+
+def test_the_tar_baseline_is_deterministic() -> None:
+    corpus = corpora.Corpus("t", "", [("a", b"x" * 10), ("a", b"y" * 10), ("b/c", b"z")])
+    assert tar_of(corpus) == tar_of(corpus)
+    assert b"000001/a" in tar_of(corpus)  # every version is its own member
+
+
+def test_items_with_key_shapes_are_left_out_and_counted() -> None:
+    from .fake_keys import FAKE_KEYS
+
+    kept, dropped = corpora._drop_secrets(
+        [("ok", b"plain text"), ("bad", f"token {FAKE_KEYS['a GitHub token']}".encode())]
+    )
+    assert kept == [("ok", b"plain text")] and dropped == 1

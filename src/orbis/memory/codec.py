@@ -24,6 +24,7 @@ else:
 
 ZSTD_VERSION: str = _zstd.zstd_version
 DEFAULT_LEVEL = 3
+MAX_LEVEL = 22
 
 
 # Results are given explicit types: on Python 3.14 mypy (which checks as 3.11) can't see the backport, so
