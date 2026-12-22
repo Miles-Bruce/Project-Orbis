@@ -23,16 +23,13 @@ from orbis.memory import codec
 from orbis.memory import store as store_module
 from orbis.memory.chunker import ChunkerParams
 from orbis.memory.guard import find_secrets
+from orbis.memory.index import BLOCK_ROW_BYTES, INDEX_ITEM_ROW_BYTES, INDEX_SCOPE_ROW_BYTES
 from orbis.memory.store import (
     ITEM_ROW_BYTES,
-    ITEM_TERMS_ROW_BYTES,
     PACK_ROW_BYTES,
     PIECE_REF_BYTES,
     PIECE_ROW_BYTES,
-    POSTING_ROW_BYTES,
     SOURCE_ROW_BYTES,
-    TERM_ROW_BYTES,
-    UNIT_ROW_BYTES,
     MemoryStore,
 )
 
@@ -785,21 +782,16 @@ def independent_count(store: MemoryStore, scope: str) -> int:
             "WHERE d.scope_id = ?",
             (scope_id,),
         ).fetchone()[0]
-        index = sum(
-            TERM_ROW_BYTES + 2 * len(t.encode())
-            for (t,) in db.execute("SELECT term FROM terms WHERE scope_id = ?", (scope_id,))
-        )
-        units = db.execute(
-            "SELECT COUNT(*) FROM units u JOIN items i ON i.id = u.item_id WHERE i.scope_id = ?", (scope_id,)
-        ).fetchone()[0]
-        for table, row_bytes in (("postings", POSTING_ROW_BYTES), ("item_terms", ITEM_TERMS_ROW_BYTES)):
-            rows, data = db.execute(
-                f"SELECT COUNT(*), COALESCE(SUM(LENGTH(x.data)), 0) FROM {table} x "
-                "JOIN items i ON i.id = x.item_id WHERE i.scope_id = ?",
-                (scope_id,),
-            ).fetchone()
-            index += row_bytes * rows + data
-        index += UNIT_ROW_BYTES * units
+        index = 0
+        if db.execute("SELECT 1 FROM index_scopes WHERE scope_id = ?", (scope_id,)).fetchone():
+            index += INDEX_SCOPE_ROW_BYTES
+        for term, data in db.execute("SELECT term, data FROM index_blocks WHERE scope_id = ?", (scope_id,)):
+            index += BLOCK_ROW_BYTES + len(term.encode()) + len(data)
+        for (data,) in db.execute(
+            "SELECT x.data FROM index_items x JOIN items i ON i.id = x.item_id WHERE i.scope_id = ?",
+            (scope_id,),
+        ):
+            index += INDEX_ITEM_ROW_BYTES + len(data or b"")
     return (
         index
         + stored

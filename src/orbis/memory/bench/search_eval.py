@@ -34,6 +34,15 @@ SCOPE = "project:docs"
 TOP = 5
 RANKINGS = ("bm25", "count")
 TOP_LEVEL = ("README.md", "SECURITY.md", "CONTRIBUTING.md")
+ALL = 1_000_000  # a limit no corpus here reaches, so every matching unit is ranked
+# The same docs three ways. These docs are far below INDEX_ABOVE_BYTES, so by default the store searches
+# them by reading their text; index_above=0 forces the stored index; index_text=False turns search off.
+MODES: dict[str, dict[str, object]] = {
+    "reading": {},
+    "stored_index": {"index_above": 0},
+    "without_index": {"index_text": False},
+}
+DOCS_GOAL = 0.50  # the owner's goal, written down before the index round: the index adds at most 50%
 
 
 def corpus(repo: Path, tag: str) -> list[tuple[str, bytes]]:
@@ -77,40 +86,44 @@ def run(repo: Path, out_dir: Path, machine: str, log: Callable[[str], None] = pr
     files = dict(corpus(repo, spec["corpus_tag"]))
     log(f"{len(files)} docs at {spec['corpus_tag']}, {len(spec['questions'])} questions")
     rows: list[dict[str, Any]] = []
+    answers: dict[str, list[list[tuple[str, int, int]]]] = {}
+    sizes: dict[str, int] = {}
     with tempfile.TemporaryDirectory(prefix="orbis-search-") as tmp:
-        sizes = {}
-        for index_text in (True, False):
-            path = Path(tmp) / f"m-{index_text}.db"
-            with MemoryStore(path, index_text=index_text) as store:
+        for mode, options in MODES.items():
+            path = Path(tmp) / f"m-{mode}.db"
+            with MemoryStore(path, **options) as store:  # type: ignore[arg-type]
                 for name, data in files.items():
                     store.add(SCOPE, name, data, source={"by": "benchmark"})
                 store.vacuum()
-                if index_text:
-                    units = store.stats().scopes[0].units
-                    for q in spec["questions"]:
+                if mode == "without_index":
+                    sizes[mode] = path.stat().st_size
+                    continue
+                if store.stats().scopes[0].search_indexed != (mode == "stored_index"):
+                    raise RuntimeError(f"the {mode} store did not search the way it was set up to")
+                answers[mode] = []
+                for q in spec["questions"]:
+                    for ranking in RANKINGS:
+                        hits = store.search([SCOPE], q["question"], limit=ALL, ranking=ranking)
+                        answers[mode].append([(h.name, h.start, h.end) for h in hits])
+                        if mode != "reading":
+                            continue
                         ranges = answer_ranges(files, q["answers"])
-                        row: dict[str, Any] = {
-                            "id": q["id"],
-                            "wording": q["wording"],
-                            "question": q["question"],
-                        }
-                        for ranking in RANKINGS:
-                            hits = store.search([SCOPE], q["question"], limit=units, ranking=ranking)
-                            row[ranking] = {
-                                "rank": next(
-                                    (
-                                        i + 1
-                                        for i, h in enumerate(hits)
-                                        if any(
-                                            h.name == f and s <= h.start and h.end <= e for f, s, e in ranges
-                                        )
-                                    ),
-                                    None,
+                        if ranking == RANKINGS[0]:
+                            rows.append({"id": q["id"], "wording": q["wording"], "question": q["question"]})
+                        rows[-1][ranking] = {
+                            "rank": next(
+                                (
+                                    i + 1
+                                    for i, h in enumerate(hits)
+                                    if any(h.name == f and s <= h.start and h.end <= e for f, s, e in ranges)
                                 ),
-                                "top": [f"{h.name}:{h.start}-{h.end}" for h in hits[:TOP]],
-                            }
-                        rows.append(row)
-            sizes[index_text] = path.stat().st_size
+                                None,
+                            ),
+                            "top": [f"{h.name}:{h.start}-{h.end}" for h in hits[:TOP]],
+                        }
+            sizes[mode] = path.stat().st_size
+    if answers["reading"] != answers["stored_index"]:
+        raise RuntimeError("searching by reading and searching the stored index gave different results")
     summary = {
         ranking: {
             wording: _summary([{"rank": r[ranking]["rank"]} for r in rows if r["wording"] == wording])
@@ -144,7 +157,15 @@ def run(repo: Path, out_dir: Path, machine: str, log: Callable[[str], None] = pr
         "docs": {name: len(data) for name, data in files.items()},
         "top": TOP,
         "beats_rule": "a higher top-5 share, or the same share and a higher mean reciprocal rank",
-        "index_bytes": {"with_index": sizes[True], "without_index": sizes[False]},
+        "index_bytes": sizes,
+        "same_results_both_ways": True,
+        "docs_goal": {
+            "goal": f"the search index adds at most {DOCS_GOAL:.0%} to the docs' store file",
+            "measured": {m: sizes[m] / sizes["without_index"] - 1 for m in ("reading", "stored_index")},
+            "held": {
+                m: sizes[m] / sizes["without_index"] - 1 <= DOCS_GOAL for m in ("reading", "stored_index")
+            },
+        },
         "summary": summary,
         "expectations": checks,
         "questions": rows,
@@ -172,7 +193,24 @@ def render(results: dict[str, Any], json_name: str) -> str:
     ctx = results["context"]
     s = results["summary"]
     size = results["index_bytes"]
-    grow = size["with_index"] / size["without_index"] - 1
+    if "with_index" in size:  # results made before the index round (one way of searching)
+        grow = size["with_index"] / size["without_index"] - 1
+        size_line = (
+            f"- **Index size:** the store file is {size['with_index']:,} bytes with the search index and "
+            f"{size['without_index']:,} without, so the index adds {_pct(grow)} for these docs."
+        )
+    else:
+        goal = results["docs_goal"]
+        size_line = (
+            f"- **Index size:** the store file is {size['without_index']:,} bytes with search off, "
+            f"{size['reading']:,} searched by reading the text (the default at this size; "
+            f"{_pct(goal['measured']['reading'])}), and {size['stored_index']:,} with a stored index "
+            f"({_pct(goal['measured']['stored_index'])}). Goal, {goal['goal']}: "
+            f"{'met' if goal['held']['reading'] else '**missed**'} by default, "
+            f"{'met' if goal['held']['stored_index'] else '**missed**'} with a stored index.\n"
+            "- **Both ways give the same results:** every question was asked both ways, and the run stops "
+            "if any result differs. The ranks below are the same for both."
+        )
     lines = [
         f"# Memory keyword search results: {ctx['date']}, {ctx['machine']}",
         "",
@@ -188,8 +226,7 @@ def render(results: dict[str, Any], json_name: str) -> str:
         f"subsections). **Top {results['top']}** = the answer is among the first {results['top']} results. "
         "**MRR** = mean reciprocal rank (1 for first place, 1/2 for second, 0 if never found).",
         f"- **Beats** means {results['beats_rule']} (fixed before the first run).",
-        f"- **Index size:** the store file is {size['with_index']:,} bytes with the search index and "
-        f"{size['without_index']:,} without, so the index adds {_pct(grow)} for these docs.",
+        size_line,
         "",
         "## Results",
         "",
@@ -209,7 +246,9 @@ def render(results: dict[str, Any], json_name: str) -> str:
         shown = (
             _pct(m)
             if isinstance(m, float)
-            else "; ".join(f"{w}: BM25 {a} vs count {b} in the top 5" for w, (a, b) in m.items())
+            else "; ".join(
+                f"{w}: BM25 {m[w][0]} vs count {m[w][1]} in the top 5" for w in ("same", "different")
+            )
         )
         lines.append(f"| {c['expectation']} | {shown} | {'yes' if c['held'] else '**no**'} |")
     lines += [

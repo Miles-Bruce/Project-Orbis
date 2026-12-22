@@ -270,7 +270,9 @@ def test_the_search_evaluation_runs_and_reports_every_question(tmp_path: Path) -
         for wording in ("same", "different"):
             assert results["summary"][ranking][wording]["questions"] == 15
     assert len(results["expectations"]) == 3
-    assert results["index_bytes"]["with_index"] > results["index_bytes"]["without_index"]
+    sizes = results["index_bytes"]
+    assert sizes["stored_index"] > sizes["reading"] >= sizes["without_index"]
+    assert results["same_results_both_ways"] is True
     report = md_path.read_text(encoding="utf-8")
     for heading in (
         "## Results",

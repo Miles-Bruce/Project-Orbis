@@ -5,6 +5,11 @@ the secret check, compression, SQLite), runs ``VACUUM``, and takes the **file si
 every index, manifest, dictionary and page overhead is counted. Then it reads every version back and
 compares its SHA-256 with the original (exact rebuild), and times 100 random single reads.
 
+Search is off unless a setting asks for it (``index``), so the sweep measures storage alone, as the results
+made before search existed did. ``index="auto"`` is search as the store ships it: a scope is searched by
+reading its text until it holds INDEX_ABOVE_BYTES of latest text, and through a stored index above that.
+``index="always"`` forces the stored index whatever the size. Runs with search on also time 20 searches.
+
 Sizes are deterministic, so the sweep runs jobs in parallel. Timings are not: the timed jobs run one after
 another, after the parallel part, and each is repeated (the median is kept).
 """
@@ -15,6 +20,7 @@ import hashlib
 import json
 import os
 import random
+import re
 import statistics
 import struct
 import tempfile
@@ -27,6 +33,7 @@ from typing import Any
 
 from ...contracts import MemorySettings
 from ..chunker import ChunkerParams, Chunking, FixedParams, iter_pieces
+from ..index import INDEX_ABOVE_BYTES
 from ..store import MemoryStore
 from .corpora import Corpus, Item
 
@@ -42,6 +49,7 @@ class Setting:
     size: int  # average piece size for "cdc" (min a quarter, max 8 times), piece size for "fixed"
     level: int | None  # zstd level; None stores pieces uncompressed (dedup only)
     dictionary: bool = False
+    index: str = "off"  # search: "off", "auto" (as the store ships it) or "always" (a stored index)
 
     def chunker(self) -> Chunking:
         if self.chunking == "fixed":
@@ -51,7 +59,14 @@ class Setting:
     @property
     def label(self) -> str:
         level = "raw" if self.level is None else f"z{self.level}"
-        return f"{self.chunking}-{self.size // KIB}k-{level}" + ("-dict" if self.dictionary else "")
+        label = f"{self.chunking}-{self.size // KIB}k-{level}" + ("-dict" if self.dictionary else "")
+        return label + INDEX_SUFFIX[self.index]
+
+    def store_options(self) -> dict[str, Any]:
+        return {
+            "index_text": self.index != "off",
+            "index_above": 0 if self.index == "always" else INDEX_ABOVE_BYTES,
+        }
 
     def describe(self) -> dict[str, Any]:
         out: dict[str, Any] = {"label": self.label, **asdict(self)}
@@ -60,7 +75,10 @@ class Setting:
         return out
 
 
+INDEX_SUFFIX = {"off": "", "auto": "-search", "always": "-search-index"}
 PRE_SWEEP_DEFAULT = Setting("cdc", 8 * KIB, 3)
+SEARCH_PICKS = 20
+WORD = re.compile(r"[a-z]{4,}")
 
 
 @dataclass(frozen=True)
@@ -181,6 +199,7 @@ def run_items(
         chunker=setting.chunker(),
         level=setting.level,
         use_dictionary=setting.dictionary,
+        **setting.store_options(),
     ) as store:
         if not durable:
             store._conn.execute("PRAGMA synchronous=OFF")  # same file contents, no waiting for the disk
@@ -213,6 +232,7 @@ def run_items(
             t0 = time.perf_counter()
             store.read(SCOPE, name, version)
             latencies.append(time.perf_counter() - t0)
+        searches = _time_searches(store, items, seed) if setting.index != "off" else []
     file_bytes = path.stat().st_size
     latencies.sort()
     chunk_seconds = None
@@ -246,7 +266,26 @@ def run_items(
         "rebuild_seconds": rebuild,
         "read_median_ms": 1000 * statistics.median(latencies) if latencies else None,
         "read_p95_ms": 1000 * latencies[max(0, int(len(latencies) * 0.95) - 1)] if latencies else None,
+        "index_bytes": scope.index_bytes if scope else 0,
+        "search_indexed": scope.search_indexed if scope else False,
+        "searches": len(searches),
+        "search_median_ms": 1000 * statistics.median(searches) if searches else None,
+        "search_p95_ms": 1000 * searches[max(0, int(len(searches) * 0.95) - 1)] if searches else None,
     }
+
+
+def _time_searches(store: MemoryStore, items: list[Item], seed: int) -> list[float]:
+    """Seconds for SEARCH_PICKS searches of two words each, taken from random stored text items."""
+    rng = random.Random(seed + 1)
+    words = [w for w in (WORD.findall(d[:4096].decode("utf-8", "ignore").lower()) for _, d in items) if w]
+    out: list[float] = []
+    for _ in range(SEARCH_PICKS if words else 0):
+        found = rng.choice(words)  # two words that occur together in one item
+        query = f"{rng.choice(found)} {rng.choice(found)}"
+        t0 = time.perf_counter()
+        store.search([SCOPE], query, limit=10)
+        out.append(time.perf_counter() - t0)
+    return sorted(out)
 
 
 def run_job(job: Job, corpus_file: Path, durable: bool | None = None) -> dict[str, Any]:
@@ -310,7 +349,9 @@ def empty_file_bytes(folder: Path) -> int:
 
 
 def _forget_once(path: Path, setting: Setting, name: str, durable: bool) -> dict[str, Any]:
-    with MemoryStore(path, BENCH_SETTINGS, chunker=setting.chunker(), level=setting.level) as store:
+    with MemoryStore(
+        path, BENCH_SETTINGS, chunker=setting.chunker(), level=setting.level, **setting.store_options()
+    ) as store:
         conn = store._conn
         if not durable:
             conn.execute("PRAGMA synchronous=OFF")
@@ -355,7 +396,12 @@ def measure_forget(
     if later is None:
         return {**out, "error": "no note was stored only after the dictionary was trained"}
     with MemoryStore(
-        base, BENCH_SETTINGS, chunker=setting.chunker(), level=setting.level, use_dictionary=True
+        base,
+        BENCH_SETTINGS,
+        chunker=setting.chunker(),
+        level=setting.level,
+        use_dictionary=True,
+        **setting.store_options(),
     ) as store:
         store._conn.execute("PRAGMA synchronous=OFF")  # building the starting file only; same bytes
         for index, (name, data) in enumerate(items):

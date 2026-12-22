@@ -14,12 +14,14 @@ import sys
 import tempfile
 from collections.abc import Callable
 from concurrent.futures import ProcessPoolExecutor
+from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
 from ... import __version__
 from .. import codec
+from ..index import INDEX_ABOVE_BYTES
 from ..store import STORE_CHUNKER, STORE_LEVEL
 from . import corpora as corpora_mod
 from .baselines import DESCRIPTIONS, baselines
@@ -47,6 +49,14 @@ SCHEMA = "orbis-memory-benchmark/1"
 SHIPPED = Setting("cdc", STORE_CHUNKER.avg_size, STORE_LEVEL)
 # The shipped settings with a dictionary: what part 3 of the shrink design (automatic training) would add.
 SHIPPED_DICT = Setting("cdc", STORE_CHUNKER.avg_size, STORE_LEVEL, True)
+# The shipped settings with search on: as shipped (reading small scopes, a stored index above
+# INDEX_ABOVE_BYTES), and with a stored index forced, to show what a scope pays once it is indexed.
+SHIPPED_SEARCH = replace(SHIPPED, index="auto")
+SHIPPED_INDEXED = replace(SHIPPED, index="always")
+# The owner's goal for the index round, written down before the run: with search on, notes under 1 KB take
+# no more than 10% above their raw size. (The other half, at most 50% on the docs, is checked by the search
+# evaluation, which stores those docs.)
+NOTES_SEARCH_GOAL = 0.10
 NOTE_CLASSES = tuple(g for g, _, _ in NOTE_GROUPS + NOTE_SUBGROUPS)
 
 
@@ -94,8 +104,8 @@ def _totals(results: list[dict[str, Any]], corpora: tuple[str, ...]) -> dict[str
     """Per setting label: total file bytes and logical bytes over ``corpora`` (whole corpora only)."""
     totals: dict[str, dict[str, Any]] = {}
     for r in results:
-        if r["group"] is not None or r["corpus"] not in corpora:
-            continue
+        if r["group"] is not None or r["corpus"] not in corpora or r["setting"].get("index", "off") != "off":
+            continue  # the default is chosen on storage alone; search costs the same rows whatever it is
         t = totals.setdefault(
             r["setting"]["label"],
             {"setting": r["setting"], "file_bytes": 0, "logical_bytes": 0, "corpora": []},
@@ -107,7 +117,13 @@ def _totals(results: list[dict[str, Any]], corpora: tuple[str, ...]) -> dict[str
 
 
 def _setting_from(described: dict[str, Any]) -> Setting:
-    return Setting(described["chunking"], described["size"], described["level"], described["dictionary"])
+    return Setting(
+        described["chunking"],
+        described["size"],
+        described["level"],
+        described["dictionary"],
+        described.get("index", "off"),
+    )
 
 
 def _speed(timed: list[dict[str, Any]], label: str, corpora: tuple[str, ...]) -> float | None:
@@ -185,6 +201,9 @@ def run_suite(
         size_jobs += [Job(c, SHIPPED) for c in ALL_CORPORA]
         size_jobs += [Job(c, SHIPPED_DICT) for c in ALL_CORPORA]
         size_jobs += [Job("notes", s, group=g) for g in NOTE_CLASSES for s in (SHIPPED, SHIPPED_DICT)]
+        searched = (SHIPPED_SEARCH, SHIPPED_INDEXED)
+        size_jobs += [Job(c, s) for c in ALL_CORPORA for s in searched]
+        size_jobs += [Job("notes", s, group=g) for g in NOTE_CLASSES for s in searched]
         log(f"size runs: {len(set(size_jobs))} jobs on {workers} workers")
         sized = run_parallel(size_jobs, files, workers)
 
@@ -195,6 +214,8 @@ def run_suite(
         timed_jobs += [Job(c, SHIPPED, timed=True) for c in ALL_CORPORA]
         compare = [Setting("cdc", 8 * KIB, level) for level in grid.levels]
         timed_jobs += [Job(c, s, timed=True) for c in TEXT_CORPORA for s in {*compare, *top}]
+        timed_jobs += [Job(c, s, timed=True) for c in ALL_CORPORA for s in searched]
+        timed_jobs += [Job("notes", s, group=g, timed=True) for g in NOTE_CLASSES for s in searched]
         log(f"timed runs: {len(set(timed_jobs))} jobs, {repeats} times each, one at a time")
         timed = run_timed(timed_jobs, files, repeats, durable=not smoke)
         log("forget cost with and without retiring a dictionary")
@@ -232,6 +253,12 @@ def run_suite(
         "note_groups": [g for g, _, _ in NOTE_GROUPS],
         "note_subgroups": [g for g, _, _ in NOTE_SUBGROUPS],
         "shipped_with_dictionary": SHIPPED_DICT.describe(),
+        "search_settings": {"auto": SHIPPED_SEARCH.describe(), "always": SHIPPED_INDEXED.describe()},
+        "search_index": {
+            "index_above_bytes": INDEX_ABOVE_BYTES,
+            "index_below_bytes": INDEX_ABOVE_BYTES // 2,
+            "notes_goal": NOTES_SEARCH_GOAL,
+        },
         "empty_file_bytes": empty_bytes,
         "forget_cost": forget_cost,
         "baseline_descriptions": DESCRIPTIONS,

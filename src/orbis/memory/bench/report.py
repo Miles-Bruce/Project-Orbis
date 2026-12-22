@@ -411,6 +411,7 @@ def render(results: dict[str, Any], json_name: str, note: str | None = None) -> 
     lines += list(_table(["Corpus", *[t for _, t in VARIANT_LABELS]], rows))
     lines += _notes_section(results)
     lines += _shrink_section(results)
+    lines += _search_section(results)
     lines += _sweep_section(results)
     lines += ["", "## Expectations, checked", ""]
     lines += list(
@@ -549,7 +550,11 @@ def _notes_section(results: dict[str, Any]) -> list[str]:
     header = ["Setting", "All notes", "Dedup", "Overhead per version (bytes)", *groups]
     rows = []
     labels = sorted(
-        {x["setting"]["label"] for x in results["runs"] if x["corpus"] == "notes" and x["group"] is None},
+        {
+            x["setting"]["label"]
+            for x in results["runs"]
+            if x["corpus"] == "notes" and x["group"] is None and x["setting"].get("index", "off") == "off"
+        },
         key=lambda label: _sort_key(results, label),
     )
     for label in labels:
@@ -651,6 +656,86 @@ def _shrink_section(results: dict[str, Any]) -> list[str]:
         f"the `VACUUM` every forget runs; median of {fc['repeats']} run(s)"
         + ("." if fc.get("durable") else ", without the disk sync (timings mean little).")
     )
+    return lines
+
+
+def _over(stored: float, base: float) -> str:
+    return f"{stored:,.0f} ({'+' if stored >= base else ''}{pct(stored / base - 1 if base else None)})"
+
+
+def _search_section(results: dict[str, Any]) -> list[str]:
+    """What keyword search costs in space and time (results files written after the index round)."""
+    if "search_settings" not in results:
+        return []
+    off = shipped_label(results)
+    auto, always = results["search_settings"]["auto"]["label"], results["search_settings"]["always"]["label"]
+    info = results["search_index"]
+    goal = info["notes_goal"]
+    groups, subgroups = results["note_groups"], results["note_subgroups"]
+    small = {groups[0], *subgroups}
+    lines = [
+        "",
+        "## Search: what it costs",
+        "",
+        f"The shipped settings three ways: search off (`{off}`), search as shipped (`{auto}`), and a stored "
+        f"index forced at any size (`{always}`). As shipped, a scope is searched by reading its text until "
+        f"it holds {info['index_above_bytes'] // 1024:,} KiB of latest text; above that it gets a stored "
+        f"index, which is dropped again below {info['index_below_bytes'] // 1024:,} KiB. Each line is one "
+        "scope in a file of its own. Sizes are whole files after `VACUUM`, per stored version, against "
+        "search off. Search times are the median of 20 two-word searches (top 10) from timed runs.",
+        "",
+        f"Goal, written down before this run: with search on, notes under 1 KB take no more than "
+        f"{goal:.0%} above their raw size (whole file per version against raw bytes per version). The other "
+        "half of the goal, an index of at most 50% on the docs, is checked in the search results file.",
+        "",
+    ]
+    header = [
+        "Data",
+        "Versions",
+        "Raw per version",
+        "Search off",
+        "As shipped",
+        "Searched by",
+        "Stored index forced",
+        "Search ms as shipped / forced",
+        "Goal (as shipped / forced)",
+    ]
+    rows = []
+    places = [(c, None) for c in ALL_CORPORA] + [("notes", g) for g in [*groups, *subgroups]]
+    for corpus, group in places:
+        r0, r1, r2 = (find(results, corpus, label, group) for label in (off, auto, always))
+        if r0 is None or r1 is None or r2 is None or not r0["versions"]:
+            continue
+        t1, t2 = (find(results, corpus, label, group, timed=True) for label in (auto, always))
+        v = r0["versions"]
+        raw = r0["logical_bytes"] / v
+        cells = [r0["file_bytes"] / v, r1["file_bytes"] / v, r2["file_bytes"] / v]
+        verdict = ""
+        if group in small:
+            verdict = " / ".join(
+                "met" if c <= raw * (1 + goal) else "**missed**" for c in (cells[1], cells[2])
+            )
+        rows.append(
+            [
+                f"`{corpus}` {group}" if group else f"`{corpus}`",
+                f"{v:,}",
+                f"{raw:,.0f}",
+                f"{cells[0]:,.0f}",
+                _over(cells[1], cells[0]),
+                "stored index" if r1["search_indexed"] else "reading",
+                _over(cells[2], cells[0]),
+                " / ".join(num(t["search_median_ms"] if t else None, 1) for t in (t1, t2)),
+                verdict,
+            ]
+        )
+    lines += list(_table(header, rows))
+    speeds = []
+    for c in TEXT_CORPORA:
+        a, b = find(results, c, off, timed=True), find(results, c, auto, timed=True)
+        if a and b:
+            speeds.append(f"`{c}` {num(mbps(a, 'ingest_seconds'))} → {num(mbps(b, 'ingest_seconds'))}")
+    if speeds:
+        lines += ["", f"Ingest MB/s, search off → as shipped (timed): {'; '.join(speeds)}."]
     return lines
 
 
