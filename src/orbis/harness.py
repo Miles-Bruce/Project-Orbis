@@ -48,7 +48,18 @@ from .contracts import (
     hash_document,
     load_policy,
 )
-from .delegation import DelegateTool, Refused, Tree, run_delegate, with_delegate
+from .delegation import (
+    DelegateTool,
+    Interrupted,
+    Refused,
+    Tree,
+    child_entry,
+    outcome_of,
+    rebuild_tree,
+    run_delegate,
+    settle_child,
+    with_delegate,
+)
 from .errors import (
     ContractError,
     McpError,
@@ -392,6 +403,11 @@ class Harness:
                 "start the task again"
             )
         events = self.store.events(run_id)
+        if lineage := events[0].payload.get("lineage"):
+            raise ResumeRefused(
+                f"run {run_id} is a child run: its caller, not you, decides what happens next. "
+                f"Resume the root run instead: {lineage.get('root_run')}"
+            )
         announced = [e for e in events if e.type == "checkpoint.saved"]
         if (
             not announced
@@ -463,7 +479,8 @@ class _Settled:
         str  # for the trace: rerun | not_run | asked_again | completed | partial | refused | failed | ...
     )
     result: ToolResult | None  # given to the model as the call's result; None = the call is handled again
-    written: str | None = None  # workspace path that call is known to have written (allowed to differ)
+    written: tuple[str, ...] = ()  # workspace paths the call is known to have written (allowed to differ)
+    interrupted: Interrupted | None = None  # for a delegation: what to charge and hand over
 
 
 class _Run:
@@ -814,6 +831,12 @@ class _Run:
         finally:
             self.deadline += child.waited  # waiting for a person is nobody's working time
             self.waited += child.waited
+            if isinstance(self.adapter, RecordingAdapter) and child.recording_path is not None:
+                lines = child.recording_path.read_text(encoding="utf-8").splitlines()
+                self.adapter.record_extra(
+                    "child_run",
+                    {"agent": child.genome.name, "records": [json.loads(ln) for ln in lines if ln.strip()]},
+                )
 
     def charge_child(self, agent: str, kind: str, status: str, used: dict[str, Any]) -> None:
         """Count what a child used as this run's own use, so this run's limits hold for both together."""
@@ -827,17 +850,7 @@ class _Run:
             entry = self.models_used.setdefault(model, {"input_tokens": 0, "output_tokens": 0})
             entry["input_tokens"] += tokens["input_tokens"]
             entry["output_tokens"] += tokens["output_tokens"]
-        self.children.append(
-            {
-                "agent": agent,
-                "kind": kind,
-                "status": status,
-                "steps": used["steps"],
-                "tool_calls": used["tool_calls"],
-                "total_tokens": used["input_tokens"] + used["output_tokens"],
-                "cost_usd": round(used["cost_usd"], 6),
-            }
-        )
+        self.children.append(child_entry(agent, kind, status, used))
 
     def cancel_requested(self) -> bool:
         """Cancelling a run cancels every run below it."""
@@ -1268,6 +1281,13 @@ class _Run:
             raise ResumeRefused(f"the checkpoint is incomplete ({type(exc).__name__}: {exc})") from None
 
         started = next((e for e in events if e.type == "run.started"), None)
+        if started is not None and (started.payload.get("team") or {}) != self.team_hashes(plan):
+            raise ResumeRefused("an agent file of the run's team is not the one this run started with")
+        rebuild_tree(self.store, events, self.tree)
+        self.children = [
+            child_entry(p["agent"], p["kind"], p["status"], p["used"])
+            for p in (e.payload for e in events if e.type == "delegation.finished" and e.seq < checkpoint.seq)
+        ]
         start_files = started.payload.get("start_files") if started is not None else None
         if isinstance(start_files, dict):
             self.start_files = {str(k): str(v) for k, v in start_files.items()}
@@ -1275,7 +1295,8 @@ class _Run:
         after = [e for e in events if e.seq > checkpoint.seq]
         lost = self.charge_lost_call(after) if stage == "before_model" else None
         in_flight: dict[str, Any] | None = None
-        written: str | None = None
+        written: tuple[str, ...] = ()
+        delegation: Interrupted | None = None
         if (
             isinstance(reply, AssistantMessage)
             and stage == "after_model"
@@ -1288,7 +1309,7 @@ class _Run:
                     self.tool_calls += 1  # it was counted before the interruption
                 settled = self.settle_interrupted(call, seen, workspace, before)
                 in_flight = {"call_id": call.id, "name": call.name, "outcome": settled.outcome}
-                written = settled.written
+                written, delegation = settled.written, settled.interrupted
                 if settled.result is None:
                     self.precounted.add(call.id)  # handled again below, without counting it twice
                 else:
@@ -1298,7 +1319,7 @@ class _Run:
         changed = [
             k
             for k in changed_files(before, workspace_hashes(workspace.root))
-            if written is None or not same_path(k, written)
+            if not any(same_path(k, w) for w in written)
         ]
         if changed:
             shown = ", ".join(changed[:10]) + (f" and {len(changed) - 10} more" if len(changed) > 10 else "")
@@ -1312,7 +1333,8 @@ class _Run:
         # Time between the checkpoint and the last thing the run did before it stopped also counts.
         tail = [e for e in after if e.type not in ("run.interrupted", "run.resume_failed")]
         if tail:
-            elapsed += max(0.0, tail[-1].ts - checkpoint.saved_at)
+            last = max([tail[-1].ts, *([delegation.last_activity] if delegation is not None else [])])
+            elapsed += max(0.0, last - checkpoint.saved_at)
         self.time_limit = plan.limits.timeout_seconds
         self.deadline = time.monotonic() + self.time_limit - elapsed
         self.emit(
@@ -1329,6 +1351,11 @@ class _Run:
                 "in_flight": in_flight,
             },
         )
+        if delegation is not None:
+            for path, text in delegation.files.items():
+                workspace.write_text(path, text)
+            if delegation.finished is not None:
+                self.emit("delegation.finished", "harness", delegation.finished)
         pending = _Pending(str(data["stop_reason"]), results) if stage == "after_model" else None
         self.save_checkpoint(stage, messages, context, pending)  # what resume decided is now durable
         try:
@@ -1387,6 +1414,8 @@ class _Run:
     ) -> _Settled:
         """Decide what to do with a tool call the interruption caught in progress. Never re-runs a call
         that may have had an effect outside the workspace (see Tool.after_interruption)."""
+        if "delegation.started" in seen:
+            return self.settle_delegation(call, seen, workspace)
         if "tool.denied" in seen:
             reason = seen["tool.denied"].payload.get("reason", "")
             return _Settled("refused", ToolResult(call.id, f"Refused by the ORBIS harness: {reason}", True))
@@ -1403,7 +1432,7 @@ class _Run:
             if needs_person and "approval.granted" not in seen:
                 # It cannot have started: it was waiting for (or about to ask for) a person's yes.
                 return _Settled("asked_again" if "approval.requested" in seen else "not_run", None)
-            if tool.after_interruption == "rerun":
+            if tool.after_interruption == "rerun" or isinstance(tool, DelegateTool):  # no child had started
                 return _Settled("rerun", None)
             if tool.after_interruption == "workspace_write":
                 return self.settle_write(call, tool, workspace, before)
@@ -1420,6 +1449,23 @@ class _Run:
             "approval."
         )
         return _Settled("unknown", ToolResult(call.id, note, is_error=True))
+
+    def settle_delegation(self, call: ToolCall, seen: dict[str, Event], workspace: Workspace) -> _Settled:
+        """A helper was at work, or had just finished. Charge what it used, and finish handing over the files
+        of one that had succeeded. One that was cut short is never started again without a person's yes."""
+        found = settle_child(self, seen, workspace)
+        payload = seen["delegation.started"].payload
+        self.charge_child(payload["agent"], payload["kind"], found.status, found.used)
+        if found.finished is not None:
+            self.reapprove.add(call.name)
+        outcome = outcome_of(found.result)
+        text = wrap_tool_output(call.name, outcome.output[: self.policy.max_tool_output_chars])
+        return _Settled(
+            "helper_interrupted" if found.finished is not None else "completed",
+            ToolResult(call.id, text, is_error=outcome.is_error),
+            written=found.written,
+            interrupted=found,
+        )
 
     def settle_write(
         self, call: ToolCall, tool: Tool, workspace: Workspace, before: dict[str, str]
@@ -1439,7 +1485,7 @@ class _Run:
         data = content.encode("utf-8")
         if now == hashlib.sha256(data).hexdigest():
             output = wrap_tool_output(call.name, f"Wrote {len(data)} bytes to {path}.")
-            return _Settled("completed", ToolResult(call.id, output), written=rel)
+            return _Settled("completed", ToolResult(call.id, output), written=(rel,))
         return _Settled("partial", None)  # neither before nor after: the workspace check refuses to resume
 
     # --------------------------------------------------------------------------------- approvals

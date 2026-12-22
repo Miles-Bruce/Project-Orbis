@@ -18,6 +18,10 @@ Milestone 4, agent teams ([plan](docs/milestone-4.md)), on the branch `m4-agent-
   has left; everything it uses counts against the caller's limits. Its files come back only if its checks pass.
   Work can't go in circles, be asked twice, go deeper or start more runs than the policy allows, or give a
   helper a tool its caller's task doesn't allow.
+- One recording holds a whole team, and replay runs every child again from it for free. A run interrupted inside
+  a delegation can be resumed: an unfinished helper is charged its whole slice and never started again without a
+  person's yes; a finished one is charged what it used and its files are handed over. A child run can't be
+  resumed on its own.
 - `children:` in script files: the turns of each child run, so a team runs offline.
 - `agent_review` in a task's `verification`: another agent judges named files against criteria. It can't be the
   only check. Until the reviewer is built, such a task fails instead of passing unreviewed.

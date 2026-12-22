@@ -15,8 +15,9 @@ from typing import TYPE_CHECKING, Any
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
+from .checkpoint import file_sha256
 from .contracts import AgentGenome, TaskContract, document_data, hash_document
-from .errors import WorkspaceError
+from .errors import ResumeRefused, WorkspaceError
 from .memory.agent_tools import MEMORY_TOOLS
 from .paths import within_write_paths
 from .team import DELEGATE, Lineage
@@ -25,6 +26,8 @@ from .tools import Tool, ToolContext, ToolOutcome, ToolRegistry
 if TYPE_CHECKING:
     from .governance import RunPlan
     from .harness import _Run
+    from .store import Event, Store
+    from .workspace import Workspace
 
 DEFAULT_SHARE = 0.5  # of what the caller has left, when the form asks for nothing
 MAX_HANDOVER_FILES = 20
@@ -384,3 +387,118 @@ def outcome_of(result: dict[str, Any]) -> ToolOutcome:
         data={"agent": result.get("agent"), "status": result.get("status"), "files": files},
         is_error=not ok,
     )
+
+
+def child_entry(agent: str, kind: str, status: str, used: dict[str, Any]) -> dict[str, Any]:
+    """One line of ``children`` in the caller's ``run.finished``."""
+    return {
+        "agent": agent,
+        "kind": kind,
+        "status": status,
+        "steps": used["steps"],
+        "tool_calls": used["tool_calls"],
+        "total_tokens": used["input_tokens"] + used["output_tokens"],
+        "cost_usd": round(used["cost_usd"], 6),
+    }
+
+
+# ------------------------------------------------------------------------------------------ after a crash
+
+
+@dataclass(frozen=True)
+class Interrupted:
+    """What a resume found out about the delegation that was in progress when the run stopped."""
+
+    status: str
+    used: dict[str, Any]  # to charge to the caller
+    result: dict[str, Any]  # what the caller is told
+    last_activity: float  # when anything below this run last did something
+    written: tuple[str, ...] = ()  # files the hand-over had already copied
+    files: dict[str, str] = field(default_factory=dict)  # files it had not copied yet
+    finished: dict[str, Any] | None = None  # the event to add, for a child that never finished
+
+
+def children_of(events: list[Event]) -> list[dict[str, Any]]:
+    """The ``delegation.started`` payloads in one run's trace, in order."""
+    return [e.payload for e in events if e.type == "delegation.started"]
+
+
+def rebuild_tree(store: Store, events: list[Event], tree: Tree) -> None:
+    """Count again, from the traces, the runs a team has started and the work it was asked to do. Work that
+    was cut short may be asked again (a person must approve it), so it isn't counted as done."""
+    ended = {e.payload.get("child_run"): e.payload for e in events if e.type == "delegation.finished"}
+    for started in children_of(events):
+        tree.runs += 1
+        tree.workers.add(started["agent"])
+        end = ended.get(started["child_run"])
+        if end is not None and end.get("status") != "interrupted" and started.get("fingerprint"):
+            tree.seen.add(started["fingerprint"])
+        rebuild_tree(store, store.events(started["child_run"]), tree)
+
+
+def _last_activity(store: Store, run_id: str) -> float:
+    events = [e for e in store.events(run_id) if e.type != "run.interrupted"]
+    times = [e.ts for e in events[-1:]]
+    return max([0.0, *times, *(_last_activity(store, c["child_run"]) for c in children_of(events))])
+
+
+def _used_by(store: Store, started: dict[str, Any]) -> dict[str, Any]:
+    """What an unfinished child is charged: its own final count if it had one; nothing if it never called a
+    model; otherwise its whole slice, because a reply that was paid for may have been lost."""
+    events = store.events(started["child_run"])
+    final = next((e.payload for e in events if e.type == "run.finished"), None)
+    if final is not None:
+        keys = ("steps", "tool_calls", "input_tokens", "output_tokens", "cost_usd", "cost_conservative")
+        return {**{k: final[k] for k in keys}, "models_used": final["models_used"]}
+    if not any(e.type == "model.request" for e in events):
+        limits = dict.fromkeys(("max_steps", "max_tool_calls", "max_tokens", "max_cost_usd"), 0)
+        model = None
+    else:
+        limits, model = started["limits"], store.get_run(started["child_run"]).model
+    tokens = {"input_tokens": limits["max_tokens"], "output_tokens": 0}
+    return {
+        "steps": limits["max_steps"],
+        "tool_calls": limits["max_tool_calls"],
+        **tokens,
+        "cost_usd": limits["max_cost_usd"],
+        "cost_conservative": model is not None,
+        "models_used": {model: tokens} if model else {},
+    }
+
+
+def settle_child(run: _Run, seen: dict[str, Event], workspace: Workspace) -> Interrupted:
+    """``seen``: the interrupted call's events by type. Changes nothing; raises ResumeRefused if the
+    helper's files are no longer the ones it handed in. (Files changed in the caller's workspace are found by
+    the resume itself, which refuses to go on.)"""
+    started = seen["delegation.started"].payload
+    last = _last_activity(run.store, started["child_run"])
+    if "delegation.finished" not in seen:
+        used = _used_by(run.store, started)
+        result = {
+            "agent": started["agent"],
+            "status": "interrupted",
+            "problem": "ORBIS stopped while the helper was working. None of its files were copied, and what "
+            "it did or did not do is unknown. Asking for this again needs a person's approval.",
+        }
+        event = {
+            **{k: started[k] for k in ("call_id", "kind", "agent", "child_run")},
+            "status": "interrupted",
+            "used": used,
+            "files": {},
+            "result": result,
+            "child_hash": None,
+        }
+        return Interrupted("interrupted", used, result, last, finished=event)
+    end = seen["delegation.finished"].payload
+    copied, missing = [], {}
+    child_files = run.h.state_dir / "runs" / started["child_run"] / "workspace"
+    for path, digest in end["files"].items():
+        target = workspace.resolve(path)
+        if target.is_file() and file_sha256(target) == digest:
+            copied.append(workspace.relative(path))
+            continue
+        source = child_files / path
+        if not source.is_file() or file_sha256(source) != digest:
+            raise ResumeRefused(f"{path} is no longer the file the helper {started['agent']} handed in")
+        missing[path] = source.read_bytes().decode("utf-8")
+    return Interrupted(end["status"], end["used"], end["result"], last, tuple(copied), missing)
