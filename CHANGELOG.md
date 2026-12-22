@@ -20,7 +20,9 @@ A security fix for v0.3.0. Release notes: [docs/releases/v0.3.1.md](docs/release
   or a private key that reached a prompt, a tool result or an error was stored in the clear. One shared list
   of credential shapes is now used for traces, checkpoints, recordings, evidence bundles (including the
   diff), and errors shown on screen or returned to an MCP caller. `orbis export --include-files` refuses a
-  file that holds a secret or a key shape. Traces written before the fix are not changed.
+  file that holds a secret or a key shape. Traces written before the fix are not changed. Prompts,
+  including any key an agent read, are still sent to the model provider the run uses; this fix covers
+  ORBIS's own records, not what was sent.
 
 
 ## [0.3.0] - 2026-12-22
