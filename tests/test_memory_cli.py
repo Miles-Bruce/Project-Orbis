@@ -133,7 +133,7 @@ def test_verify_reports_damage(tmp_path: Path, capsys: pytest.CaptureFixture[str
     blob.write_bytes(bytes(range(256)) * 20)
     assert run(state, "add", "project:docs", "blob", str(blob)) == 0
     with sqlite3.connect(state / "memory.db") as db:
-        db.execute("UPDATE chunks SET data = zeroblob(LENGTH(data))")
+        db.execute("UPDATE packs SET data = zeroblob(LENGTH(data))")
     assert run(state, "verify") == 1
     assert "PROBLEM" in capsys.readouterr().out
 

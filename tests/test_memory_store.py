@@ -3,7 +3,10 @@
 from __future__ import annotations
 
 import hashlib
+import os
 import sqlite3
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -17,9 +20,17 @@ from orbis.errors import (
     SecretRefused,
 )
 from orbis.memory import codec
+from orbis.memory import store as store_module
 from orbis.memory.chunker import ChunkerParams
 from orbis.memory.guard import find_secrets
-from orbis.memory.store import MemoryStore
+from orbis.memory.store import (
+    ITEM_ROW_BYTES,
+    PACK_ROW_BYTES,
+    PIECE_REF_BYTES,
+    PIECE_ROW_BYTES,
+    SOURCE_ROW_BYTES,
+    MemoryStore,
+)
 
 from .fake_keys import FAKE_KEYS
 
@@ -65,7 +76,7 @@ def test_compressible_pieces_are_compressed_and_random_ones_kept_raw(store: Memo
     with raw_db(store) as db:
         codecs = {row[0]: row[1] for row in db.execute("SELECT codec, COUNT(*) FROM chunks GROUP BY codec")}
         assert set(codecs) == {0, 1}  # raw and zstd
-        assert db.execute("SELECT COUNT(*) FROM chunks WHERE LENGTH(data) > raw_len").fetchone()[0] == 0
+        assert db.execute("SELECT COUNT(*) FROM chunks WHERE stored_len > raw_len").fetchone()[0] == 0
 
 
 def test_data_survives_closing_and_reopening(tmp_path: Path) -> None:
@@ -164,33 +175,51 @@ def test_bad_item_names_are_refused(store: MemoryStore, name: str) -> None:
 
 
 def test_a_flipped_byte_in_a_stored_piece_fails_the_read(store: MemoryStore) -> None:
-    store.add("project:docs", "random", pseudo_random(10_000), source=SOURCE)  # stored raw
-    store.add("project:docs", "text", text(10_000), source=SOURCE)  # stored compressed
+    store.add("project:docs", "random", pseudo_random(10_000), source=SOURCE)  # pieces stored raw
+    store.add("project:docs", "text", text(10_000), source=SOURCE)  # pieces stored compressed
+    store.add("project:docs", "small", pseudo_random(300, b"s"), source=SOURCE)  # kept inside its record
+    store.add("project:docs", "small-text", text(300, "s"), source=SOURCE)  # inside its record, compressed
     with raw_db(store) as db:
-        for chunk_id, data in db.execute("SELECT id, data FROM chunks").fetchall():
+        for pack_id, data in db.execute("SELECT id, data FROM packs").fetchall():
             damaged = bytearray(data)
             damaged[len(damaged) // 2] ^= 0x01
-            db.execute("UPDATE chunks SET data = ? WHERE id = ?", (bytes(damaged), chunk_id))
-    for name in ("random", "text"):
+            db.execute("UPDATE packs SET data = ? WHERE id = ?", (bytes(damaged), pack_id))
+        for item_id, data in db.execute(
+            "SELECT id, inline_data FROM items WHERE inline_codec IS NOT NULL"
+        ).fetchall():
+            damaged = bytearray(data)
+            damaged[len(damaged) // 2] ^= 0x01
+            db.execute("UPDATE items SET inline_data = ? WHERE id = ?", (bytes(damaged), item_id))
+        assert db.execute("SELECT COUNT(*) FROM items WHERE inline_codec IS NOT NULL").fetchone()[0] == 2
+    for name in ("random", "text", "small", "small-text"):
         with pytest.raises(MemoryCorruption):
             store.read("project:docs", name)
     report = store.verify()
-    assert not report.ok and report.items_checked == 2
+    assert not report.ok and report.items_checked == 4
     assert len([p for p in report.problems if "piece" in p]) >= 2
 
 
 def test_a_decompression_bomb_is_refused(store: MemoryStore) -> None:
-    store.add("project:docs", "note", text(2000), source=SOURCE)
+    store.add("project:docs", "note", text(2000), source=SOURCE)  # kept inside its record
+    store.add("project:docs", "long", text(20_000), source=SOURCE)  # in pieces, in a pack
+    bomb = codec.compress(bytes(50_000_000))
     with raw_db(store) as db:
-        db.execute("UPDATE chunks SET data = ?, codec = 1", (codec.compress(bytes(50_000_000)),))
-    with pytest.raises(MemoryCorruption, match="more than its recorded"):
-        store.read("project:docs", "note")
+        db.execute("UPDATE items SET inline_data = ?, inline_codec = 1 WHERE name = 'note'", (bomb,))
+        pack_id = db.execute("SELECT pack_id FROM chunks ORDER BY id LIMIT 1").fetchone()[0]
+        db.execute("UPDATE packs SET data = ? WHERE id = ?", (bomb, pack_id))
+        db.execute(
+            "UPDATE chunks SET pack_offset = 0, stored_len = ?, codec = 1 WHERE pack_id = ?",
+            (len(bomb), pack_id),
+        )
+    for name in ("note", "long"):
+        with pytest.raises(MemoryCorruption, match="more than its recorded"):
+            store.read("project:docs", name)
 
 
 def test_wrong_lengths_unknown_codecs_and_bad_reference_counts_are_reported(store: MemoryStore) -> None:
-    store.add("project:docs", "a", pseudo_random(3000, b"a"), source=SOURCE)
-    store.add("project:docs", "b", text(3000, "b"), source=SOURCE)
-    store.add("project:docs", "c", pseudo_random(3000, b"c"), source=SOURCE)
+    store.add("project:docs", "a", pseudo_random(6000, b"a"), source=SOURCE)  # over INLINE_MAX: in pieces
+    store.add("project:docs", "b", text(6000, "b"), source=SOURCE)
+    store.add("project:docs", "c", pseudo_random(6000, b"c"), source=SOURCE)
 
     def pieces_of(name: str) -> str:
         return (
@@ -212,8 +241,8 @@ def test_wrong_lengths_unknown_codecs_and_bad_reference_counts_are_reported(stor
 
 
 def test_an_item_pointing_at_another_scopes_piece_is_caught(store: MemoryStore) -> None:
-    store.add("project:alpha", "a", pseudo_random(1000, b"a"), source=SOURCE)
-    store.add("project:beta", "b", pseudo_random(1000, b"b"), source=SOURCE)
+    store.add("project:alpha", "a", pseudo_random(6000, b"a"), source=SOURCE)
+    store.add("project:beta", "b", pseudo_random(6000, b"b"), source=SOURCE)
     with raw_db(store) as db:
         beta_chunk = db.execute(
             "SELECT c.id FROM chunks c JOIN scopes s ON s.id = c.scope_id WHERE s.name = 'project:beta'"
@@ -473,8 +502,10 @@ def test_fixed_size_pieces_rebuild_exactly_and_shift_after_an_insertion(tmp_path
         inserted = s.add("project:docs", "a", b"!" + data, source=SOURCE)
         assert inserted.new_pieces == 10  # every piece moved by one byte, so nothing deduplicates
         with raw_db(s) as db:
-            chunker = db.execute("SELECT chunker FROM items LIMIT 1").fetchone()[0]
-        assert '"algorithm": "fixed-v1"' in chunker and s.verify().ok
+            chunker = db.execute(
+                "SELECT s.text FROM items i JOIN settings s ON s.id = i.settings_id LIMIT 1"
+            ).fetchone()[0]
+        assert '"algorithm":"fixed-v1"' in chunker and s.verify().ok
 
 
 def test_without_compression_pieces_are_stored_raw(tmp_path: Path) -> None:
@@ -503,12 +534,16 @@ def test_a_trained_dictionary_compresses_later_pieces_and_counts(tmp_path: Path)
         dict_row = s.train_dictionary("project:docs", 4096)
         scope = s.stats().scopes[0]
         assert 0 < scope.dictionary_bytes <= 4096
-        assert scope.counted_bytes == counted_before + scope.dictionary_bytes
+        # The dictionary and its list of sources (every piece and small item it learned from) both count.
+        assert (
+            scope.counted_bytes == counted_before + scope.dictionary_bytes + SOURCE_ROW_BYTES * scope.pieces
+        )
         later = notes(50, "later")
         for i, note in enumerate(later):
             s.add("project:docs", f"later-{i}", note, source=SOURCE)
         with raw_db(s) as db:
             used = {r[0] for r in db.execute("SELECT dict_id FROM chunks WHERE dict_id IS NOT NULL")}
+            used |= {r[0] for r in db.execute("SELECT inline_dict FROM items WHERE inline_dict IS NOT NULL")}
         assert used == {dict_row}
         assert all(s.read("project:docs", f"later-{i}") == n for i, n in enumerate(later))
         assert s.verify().ok
@@ -518,7 +553,10 @@ def test_a_trained_dictionary_compresses_later_pieces_and_counts(tmp_path: Path)
             plain.add("project:docs", f"later-{i}", note, source=SOURCE)
         plain_bytes = plain.stats().scopes[0].stored_bytes
     with MemoryStore(path) as s, raw_db(s) as db:
-        with_dict = db.execute("SELECT SUM(LENGTH(data)) FROM chunks WHERE dict_id IS NOT NULL").fetchone()[0]
+        with_dict = db.execute(
+            "SELECT (SELECT COALESCE(SUM(stored_len), 0) FROM chunks WHERE dict_id IS NOT NULL) + "
+            "(SELECT COALESCE(SUM(LENGTH(inline_data)), 0) FROM items WHERE inline_dict IS NOT NULL)"
+        ).fetchone()[0]
     assert with_dict < plain_bytes
 
 
@@ -571,3 +609,242 @@ def test_a_damaged_dictionary_makes_reads_fail_and_forget_removes_it(tmp_path: P
             s.forget("project:docs", name)
         with raw_db(s) as db:
             assert db.execute("SELECT COUNT(*) FROM dictionaries").fetchone()[0] == 0
+
+
+# ------------------------------------------------------- format 2: packs, small items in their record
+
+
+def packs_and_inline(store: MemoryStore) -> tuple[int, int]:
+    with raw_db(store) as db:
+        packs = db.execute("SELECT COUNT(*) FROM packs").fetchone()[0]
+        inline = db.execute("SELECT COUNT(*) FROM items WHERE inline_data IS NOT NULL").fetchone()[0]
+    return packs, inline
+
+
+def test_a_small_item_is_kept_in_its_record_and_a_large_one_in_one_pack(store: MemoryStore) -> None:
+    store.add("project:docs", "small", text(300), source=SOURCE)
+    assert packs_and_inline(store) == (0, 1)
+    store.add("project:docs", "large", pseudo_random(30_000), source=SOURCE)  # many pieces, one pack
+    assert packs_and_inline(store) == (1, 1)
+    assert store.read("project:docs", "small") == text(300)
+    assert store.read_range("project:docs", "small", 10, 20) == text(300)[10:30]
+    assert store.verify().ok
+
+
+def test_a_format_1_file_is_refused_and_left_untouched(tmp_path: Path) -> None:
+    path = tmp_path / "old.db"
+    with sqlite3.connect(path) as db:
+        db.execute("CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)")
+        db.execute("INSERT INTO meta VALUES ('format', '1')")
+        db.execute("CREATE TABLE chunks (id INTEGER PRIMARY KEY, data BLOB)")
+    before = path.read_bytes()
+    with pytest.raises(MemoryStoreError, match=r"format 1.*not converted"):
+        MemoryStore(path)
+    assert path.read_bytes() == before
+
+
+def test_pieces_whose_fingerprints_share_the_first_8_bytes_stay_separate(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The piece index holds only the first 8 bytes of each SHA-256; the full hash decides a match.
+    Two real SHA-256s that share 8 bytes cannot be found on demand, so every piece is given the same
+    8 bytes here: the worst case, where every lookup finds every other piece of the scope."""
+    first, second = pseudo_random(40_000, b"first"), pseudo_random(40_000, b"second")
+    items = {"first": first, "second": second, "first-again": first + b"one more line\n"}
+
+    def stored(path: Path) -> tuple[int, int]:
+        with MemoryStore(path, chunker=SMALL) as s:
+            for name, data in items.items():
+                s.add("project:docs", name, data, source=SOURCE)
+            assert all(s.read("project:docs", name) == data for name, data in items.items())
+            assert s.verify().ok
+            scope = s.stats().scopes[0]
+            with raw_db(s) as db:
+                prefixes = {r[0] for r in db.execute("SELECT prefix FROM chunks")}
+            return scope.pieces, len(prefixes)
+
+    normal_pieces, normal_prefixes = stored(tmp_path / "normal.db")
+    monkeypatch.setattr(store_module, "_prefix", lambda digest: 0)
+    clash_pieces, clash_prefixes = stored(tmp_path / "clash.db")
+    assert normal_prefixes == normal_pieces > 1 and clash_prefixes == 1
+    # The same pieces are stored: nothing wrongly merged, and the repeated content still deduplicated.
+    assert clash_pieces == normal_pieces
+
+
+CRASH_SCRIPT = """
+import os, sys
+from orbis.memory.chunker import ChunkerParams
+from orbis.memory.store import MemoryStore
+
+def crash(self, pack_id, data):
+    os._exit(3)  # the pieces' new places are written; the pack's new bytes are not
+
+MemoryStore._write_pack_data = crash
+store = MemoryStore(sys.argv[1], chunker=ChunkerParams(min_size=256, avg_size=1024, max_size=4096))
+store.forget("project:docs", "a")
+"""
+
+
+def test_a_crash_while_forget_rewrites_a_pack_loses_nothing(tmp_path: Path) -> None:
+    path = tmp_path / "memory.db"
+    shared, unique = pseudo_random(30_000, b"shared"), pseudo_random(30_000, b"unique")
+    with MemoryStore(path, chunker=SMALL) as s:
+        s.add("project:docs", "a", shared + unique, source=SOURCE)  # one pack holds every piece
+        s.add("project:docs", "b", shared, source=SOURCE)  # reuses most of that pack's pieces
+        assert packs_and_inline(s)[0] <= 2
+        counted = s.stats().scopes[0].counted_bytes
+    src = Path(store_module.__file__).parents[2]
+    env = {**os.environ, "PYTHONPATH": str(src)}
+    done = subprocess.run(
+        [sys.executable, "-c", CRASH_SCRIPT, str(path)], env=env, capture_output=True, check=False
+    )
+    assert done.returncode == 3, done.stderr  # it really stopped inside the rewrite
+    with MemoryStore(path, chunker=SMALL) as s:  # opening rolls the unfinished forget back
+        assert s.verify().ok
+        assert s.read("project:docs", "a") == shared + unique
+        assert s.read("project:docs", "b") == shared
+        assert s.stats().scopes[0].counted_bytes == counted
+        s.forget("project:docs", "a")  # and forget can simply be run again
+        assert s.read("project:docs", "b") == shared
+        assert s.verify().ok
+    file_bytes = path.read_bytes()
+    assert unique[10_000:10_064] not in file_bytes and shared[10_000:10_064] in file_bytes
+
+
+def test_forgotten_bytes_are_gone_from_a_pack_that_still_holds_live_pieces(store: MemoryStore) -> None:
+    shared = pseudo_random(30_000, b"shared")
+    old_tail, new_tail = pseudo_random(20_000, b"old-tail"), pseudo_random(20_000, b"new-tail")
+    store.add("project:docs", "report", shared + old_tail, source=SOURCE)  # version 1: one pack
+    store.add("project:docs", "report", shared + new_tail, source=SOURCE)  # version 2 reuses its pieces
+    with raw_db(store) as db:
+        first_pack, first_len = db.execute("SELECT id, LENGTH(data) FROM packs ORDER BY id").fetchone()
+    assert old_tail[5000:5064] in store.path.read_bytes()
+    store.forget("project:docs", "report", version=1)
+    with raw_db(store) as db:
+        rewritten = db.execute("SELECT LENGTH(data) FROM packs WHERE id = ?", (first_pack,)).fetchone()
+    assert rewritten is not None and rewritten[0] < first_len  # kept, without the dead pieces
+    file_bytes = store.path.read_bytes()
+    for at in range(0, 19_936, 2_000):  # nothing of the forgotten tail is left anywhere in the file
+        assert old_tail[at : at + 64] not in file_bytes
+    assert shared[5000:5064] in file_bytes and new_tail[5000:5064] in file_bytes
+    assert store.read("project:docs", "report") == shared + new_tail
+    assert store.verify().ok
+
+
+def test_forgotten_bytes_are_gone_from_items_kept_in_their_record(tmp_path: Path) -> None:
+    # Shipped piece settings: nothing under 512 bytes is ever cut, so each of these is one piece.
+    gone, kept = pseudo_random(500, b"gone"), pseudo_random(480, b"kept")
+    first, second = pseudo_random(450, b"v1"), pseudo_random(450, b"v2")
+    with MemoryStore(tmp_path / "memory.db") as store:
+        store.add("project:docs", "gone", gone, source=SOURCE)
+        store.add("project:docs", "kept", kept, source=SOURCE)
+        store.add("project:docs", "versions", first, source=SOURCE)
+        store.add("project:docs", "versions", second, source=SOURCE)
+        assert packs_and_inline(store) == (0, 4)
+        assert gone[100:164] in store.path.read_bytes()
+        store.forget("project:docs", "gone")
+        store.forget("project:docs", "versions", version=1)
+        file_bytes = store.path.read_bytes()
+        assert gone[:64] not in file_bytes and gone[-64:] not in file_bytes
+        assert first[:64] not in file_bytes and first[-64:] not in file_bytes
+        assert second[100:164] in file_bytes and kept[100:164] in file_bytes
+        assert store.read("project:docs", "kept") == kept
+        assert store.read("project:docs", "versions") == second
+        assert not list(store.path.parent.glob("memory.db-*"))
+
+
+def independent_count(store: MemoryStore, scope: str) -> int:
+    """Count a scope's bytes from the raw tables, by the documented costs, without the store's code."""
+    with raw_db(store) as db:
+        scope_id = db.execute("SELECT id FROM scopes WHERE name = ?", (scope,)).fetchone()[0]
+        pieces, stored = db.execute(
+            "SELECT COUNT(*), COALESCE(SUM(stored_len), 0) FROM chunks WHERE scope_id = ?", (scope_id,)
+        ).fetchone()
+        packs, pack_bytes = db.execute(
+            "SELECT COUNT(*), COALESCE(SUM(LENGTH(data)), 0) FROM packs WHERE scope_id = ?", (scope_id,)
+        ).fetchone()
+        assert pack_bytes == stored  # every byte of every pack belongs to a counted piece
+        items = 0
+        for name, source, refs, inline in db.execute(
+            "SELECT name, source, (SELECT COUNT(*) FROM item_chunks WHERE item_id = items.id), "
+            "COALESCE(LENGTH(inline_data), 0) FROM items WHERE scope_id = ?",
+            (scope_id,),
+        ):
+            items += ITEM_ROW_BYTES + 2 * len(name.encode()) + len(source.encode())
+            items += PIECE_REF_BYTES * refs + inline
+        dictionaries = db.execute(
+            "SELECT COALESCE(SUM(LENGTH(data)), 0) FROM dictionaries WHERE scope_id = ?", (scope_id,)
+        ).fetchone()[0]
+        sources = db.execute(
+            "SELECT COUNT(*) FROM dictionary_sources s JOIN dictionaries d ON d.id = s.dict_id "
+            "WHERE d.scope_id = ?",
+            (scope_id,),
+        ).fetchone()[0]
+    return (
+        stored
+        + PIECE_ROW_BYTES * pieces
+        + PACK_ROW_BYTES * packs
+        + items
+        + dictionaries
+        + SOURCE_ROW_BYTES * sources
+    )
+
+
+def test_the_scope_limit_counts_packs_small_items_and_dictionaries(tmp_path: Path) -> None:
+    with MemoryStore(tmp_path / "m.db", chunker=SMALL, use_dictionary=True) as s:
+
+        def check() -> None:
+            assert s.stats().scopes[0].counted_bytes == independent_count(s, "project:docs")
+
+        for i, note in enumerate(notes(150)):
+            s.add("project:docs", f"note-{i}", note, source=SOURCE)  # kept in their records
+        check()
+        s.add("project:docs", "big", pseudo_random(40_000) + text(20_000), source=SOURCE)  # a pack
+        check()
+        s.train_dictionary("project:docs", 4096)  # the dictionary and its source list
+        check()
+        s.add("project:docs", "big", pseudo_random(40_000) + text(25_000), source=SOURCE)
+        s.add("project:docs", "late", notes(1, "late")[0], source=SOURCE)  # uses the dictionary
+        check()
+        s.forget("project:docs", "big", version=1)  # rewrites a pack
+        check()
+        s.forget("project:docs", "note-0")  # retires the dictionary
+        check()
+        assert s.stats().scopes[0].dictionary_bytes == 0
+        assert s.verify().ok
+
+
+def test_small_items_hit_the_scope_limit_by_what_they_really_take(tmp_path: Path) -> None:
+    settings = MemorySettings(max_item_bytes=1000, max_scope_bytes=20_000)
+    with MemoryStore(tmp_path / "m.db", settings) as s:
+        stored = 0
+        with pytest.raises(MemoryQuotaExceeded):
+            for i in range(1000):
+                s.add("project:docs", f"n-{i}", pseudo_random(300, str(i).encode()), source=SOURCE)
+                stored += 1
+        counted = s.stats().scopes[0].counted_bytes
+        assert counted <= 20_000 and counted == independent_count(s, "project:docs")
+        # Each 300-byte note counts its bytes plus its record, so fewer than 20_000 / 300 fit.
+        assert 20 < stored < 20_000 // (300 + ITEM_ROW_BYTES) + 1
+
+
+def test_forget_retires_a_dictionary_trained_from_the_forgotten_content(tmp_path: Path) -> None:
+    with MemoryStore(tmp_path / "m.db", chunker=SMALL, use_dictionary=True) as s:
+        for i, note in enumerate(notes(200)):
+            s.add("project:docs", f"n-{i}", note, source=SOURCE)
+        s.train_dictionary("project:docs", 4096)
+        later = notes(20, "later")
+        for i, note in enumerate(later):
+            s.add("project:docs", f"later-{i}", note, source=SOURCE)
+        with raw_db(s) as db:
+            dictionary = db.execute("SELECT data FROM dictionaries").fetchone()[0]
+        result = s.forget("project:docs", "n-7")
+        assert result.dictionaries_retired == 1
+        with raw_db(s) as db:
+            assert db.execute("SELECT COUNT(*) FROM dictionaries").fetchone()[0] == 0
+            assert db.execute("SELECT COUNT(*) FROM dictionary_sources").fetchone()[0] == 0
+            assert db.execute("SELECT COUNT(*) FROM items WHERE inline_dict IS NOT NULL").fetchone()[0] == 0
+            assert db.execute("SELECT COUNT(*) FROM chunks WHERE dict_id IS NOT NULL").fetchone()[0] == 0
+        assert dictionary[-256:] not in s.path.read_bytes()
+        assert all(s.read("project:docs", f"later-{i}") == n for i, n in enumerate(later))
+        assert s.verify().ok
