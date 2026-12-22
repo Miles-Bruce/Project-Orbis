@@ -7,6 +7,12 @@ file formats, commands or the library API.
 
 ## [Unreleased]
 
+Nothing yet.
+
+## [0.4.0] - 2026-12-23
+
+Prepared, not published yet. Release notes: [docs/releases/v0.4.0.md](docs/releases/v0.4.0.md).
+
 Milestone 3, the memory store ([plan and acceptance status](docs/milestone-3.md#acceptance-status-2026-12-23)).
 
 ### Added
@@ -158,6 +164,7 @@ Release notes: [docs/releases/v0.3.0.md](docs/releases/v0.3.0.md).
 - The trace is tamper-evident, not tamper-proof. Evidence bundles are not signed.
 - Not on PyPI; install from GitHub.
 
-[Unreleased]: https://github.com/Miles-Bruce/Project-Orbis/compare/v0.3.1...HEAD
+[Unreleased]: https://github.com/Miles-Bruce/Project-Orbis/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/Miles-Bruce/Project-Orbis/releases/tag/v0.4.0
 [0.3.1]: https://github.com/Miles-Bruce/Project-Orbis/releases/tag/v0.3.1
 [0.3.0]: https://github.com/Miles-Bruce/Project-Orbis/releases/tag/v0.3.0
