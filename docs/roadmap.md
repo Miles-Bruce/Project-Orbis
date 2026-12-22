@@ -95,6 +95,8 @@ collective scope, local or generated benchmark corpora, and the AI-judge verifie
 
 ## M4: Bounded multi-agent teams (Agent Society v1)
 
+**Plan (proposed, waiting for the owner):** [milestone-4.md](milestone-4.md).
+
 - Agent registry with versioned genomes.
 - Delegation: a coordinator issues child Task Contracts with a budget slice and depth + 1.
 - Governance on spawn: max agents, max depth, duplicate and circular delegation detection, required
