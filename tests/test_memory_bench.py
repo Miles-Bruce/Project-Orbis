@@ -206,3 +206,20 @@ def test_items_with_key_shapes_are_left_out_and_counted() -> None:
         [("ok", b"plain text"), ("bad", f"token {FAKE_KEYS['a GitHub token']}".encode())]
     )
     assert kept == [("ok", b"plain text")] and dropped == 1
+
+
+def test_the_store_defaults_are_the_ones_the_committed_results_chose() -> None:
+    from orbis.memory.store import STORE_CHUNKER, STORE_LEVEL
+
+    results_dir = REPO_ROOT / "evaluations" / "memory" / "results"
+    full = [
+        json.loads(p.read_text(encoding="utf-8"))
+        for p in sorted(results_dir.glob("*.json"))
+        if json.loads(p.read_text(encoding="utf-8"))["context"]["scale"] == "full"
+    ]
+    assert full, "no full results file is committed"
+    chosen = Setting(
+        **{k: full[-1]["default_choice"]["chosen"][k] for k in ("chunking", "size", "level", "dictionary")}
+    )
+    assert chosen.chunker() == STORE_CHUNKER
+    assert chosen.level == STORE_LEVEL

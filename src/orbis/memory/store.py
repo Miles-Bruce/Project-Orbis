@@ -39,10 +39,18 @@ from typing import Any
 from ..contracts import MemorySettings
 from ..errors import MemoryCorruption, MemoryNotFound, MemoryQuotaExceeded, MemoryStoreError
 from . import codec
-from .chunker import DEFAULT_PARAMS, Chunking, iter_pieces
+from .chunker import ChunkerParams, Chunking, iter_pieces
 from .guard import check_no_secrets
 
 FORMAT_VERSION = "1"
+
+# The store's defaults, chosen by the benchmark's fixed rule (docs/milestone-3.md): the setting with the
+# smallest total stored size across the text corpora, unless more than 2x slower to ingest than the
+# runner-up. Result: evaluations/memory/results/2026-12-22-win11-laptop.json, `cdc-2k-z19-dict`. The
+# dictionary part is not on by default yet: the store doesn't train dictionaries by itself (only
+# ``train_dictionary``), so that waits for automatic training. A test keeps these equal to the results file.
+STORE_CHUNKER = ChunkerParams(min_size=512, avg_size=2 * 1024, max_size=16 * 1024)
+STORE_LEVEL = 19
 CODEC_RAW = 0
 CODEC_ZSTD = 1
 
@@ -225,8 +233,8 @@ class MemoryStore:
         path: str | os.PathLike[str],
         settings: MemorySettings | None = None,
         *,
-        chunker: Chunking = DEFAULT_PARAMS,
-        level: int | None = codec.DEFAULT_LEVEL,
+        chunker: Chunking = STORE_CHUNKER,
+        level: int | None = STORE_LEVEL,
         use_dictionary: bool = False,
     ) -> None:
         if level is not None and (type(level) is not int or not 1 <= level <= codec.MAX_LEVEL):

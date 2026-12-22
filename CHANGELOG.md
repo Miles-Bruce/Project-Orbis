@@ -31,6 +31,9 @@ Milestone 3, the memory store ([plan](docs/milestone-3.md), approved), is being 
 ### Changed
 
 - A new memory database creates its tables in one transaction (one wait for the disk instead of eight).
+- The memory store's defaults are now 2 KiB average pieces (512 B to 16 KiB) and zstd level 19, chosen by the
+  benchmark's fixed rule. First results, losses included:
+  [evaluations/memory/results/2026-12-22-win11-laptop.md](evaluations/memory/results/2026-12-22-win11-laptop.md).
 
 ## [0.3.1] - 2026-12-22
 

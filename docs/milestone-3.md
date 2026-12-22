@@ -2,7 +2,7 @@
 
 > Status: **approved** 2026-12-22 with the recommended answers (D-020), and two additions from the owner the
 > same day (D-021: a small-notes corpus with 1 and 2 KiB pieces in the sweep; refusing common API-key shapes).
-> Being built. The `backports.zstd` package is approved for it (D-019). Last reviewed: 2026-12-22.
+> Being built (steps 0 to 3 done). The `backports.zstd` package is approved for it (D-019). Last reviewed: 2026-12-22.
 
 ## Goal
 
@@ -316,6 +316,29 @@ or uses the network, CI green on Linux and Windows. **No package other than `bac
     the report shows it.
   - Results are named by a machine label you choose; the host name, user name and paths are never written.
   CI runs the suite on tiny corpora (`--smoke`) for correctness and completeness only.
+  **First results** ([2026-12-22-win11-laptop.md](../evaluations/memory/results/2026-12-22-win11-laptop.md),
+  from commit c3cdedc). In short:
+  - **Exact rebuild held:** 744,199 of 744,199 stored versions came back byte for byte.
+  - **The store loses to a plain `tar` + zstd archive on every corpus**, and to compressing each file on its
+    own with zstd on most. Two reasons show in the numbers: each piece is compressed alone (so it can't use
+    the context of the rest), and fixed costs. Those are about 700 bytes per stored note version (manifest,
+    indexes, names, the settings text in every row) and, for larger pieces, about 700 bytes of unused space
+    per piece in SQLite's 4 KiB pages, which is why random data grows by 7.5% instead of the 0 to 2%
+    expected. The store's gains are what an archive can't do: read any version alone in about 0.1 ms,
+    check every read, forget one item, keep scopes apart.
+  - **Deduplication does not help small notes** (dedup ratio 1.01). A zstd dictionary does: +27 points.
+    Notes under 1 KB still take more room stored than raw (-54%, or -36% with a dictionary).
+  - **Ingest is limited by the disk, not the chunker:** each stored version is one durable transaction,
+    about 15 ms on this laptop, so many small items store at under 1 MB/s while the chunker alone runs at
+    about 14 MB/s.
+  - 17 of the 33 measured expectations held and 16 did not; the report lists each one. The 3 search
+    expectations wait for step 4.
+  - **Defaults:** the fixed rule chose 2 KiB average pieces (512 B min, 16 KiB max), zstd level 19, with a
+    dictionary. zstd 19 ingests only 1.16 times slower than level 3 here, because the disk wait dominates;
+    on a faster disk the gap would be bigger. The store now uses the 2 KiB pieces and level 19
+    (`STORE_CHUNKER`, `STORE_LEVEL`; a test keeps them equal to the results file). The dictionary is not
+    on by default yet, because the store doesn't train one by itself; that needs automatic training,
+    proposed for later.
 
 ## Exit test
 
