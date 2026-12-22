@@ -337,6 +337,8 @@ Project-Orbis/
 │   ├── verify_worker.py     # pattern and schema checks in a separate, time-limited process (M2)
 │   ├── errors.py
 │   ├── cli.py               # the `orbis` command (also `python -m orbis`)
+│   ├── memory/              # the memory store (M3, being built)
+│   │   └── chunker.py       # content-defined chunking (FastCDC)
 │   └── models/
 │       ├── base.py          # ModelAdapter interface + normalized types
 │       ├── scripted.py      # offline, deterministic adapter
@@ -351,5 +353,4 @@ Project-Orbis/
 ├── LICENSE, NOTICE
 ```
 
-Folders for memory, society, evolution and interfaces are **not created** until the milestone that needs
-them.
+Folders for society, evolution and interfaces are **not created** until the milestone that needs them.

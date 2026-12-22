@@ -223,6 +223,17 @@ do badly on the second kind. That result is the evidence for (or against) adding
 The same standards as before: tests for the failure paths, docs in the same change, no test spends money
 or uses the network, CI green on Linux and Windows. **No package other than `backports.zstd`.**
 
+**As built so far:**
+
+- **Step 1, the chunker** (built first, at the owner's request; step 0 comes next):
+  [src/orbis/memory/chunker.py](../src/orbis/memory/chunker.py). FastCDC with a 64-bit gear hash, cut-point
+  skipping and normalized chunking (level 2); a cut happens when the *top* bits of the hash are zero, so each
+  decision depends on the last 64 bytes. The gear table comes from SHA-256 of a fixed label. Streaming
+  input gives exactly the same pieces as in-memory input. Tests (`tests/test_memory_chunker.py`) pin fixed
+  test vectors, compare the fast loop with a plain reference version written from the definition, and
+  check sizes, exact joining, and that an insertion or deletion changes at most 3 pieces where fixed-size
+  pieces change almost all. Its speed is measured in step 3.
+
 ## Exit test
 
 1. **Exact rebuild is 100%** on every benchmark corpus, and the first results file is committed, showing

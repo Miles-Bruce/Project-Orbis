@@ -7,8 +7,12 @@ file formats, commands or the library API.
 
 ## [Unreleased]
 
-Nothing yet. The next milestone, the memory store, is planned in
-[docs/milestone-3.md](docs/milestone-3.md) and waiting for approval.
+Milestone 3, the memory store ([plan](docs/milestone-3.md), approved), is being built.
+
+### Added
+
+- `orbis.memory.chunker`: content-defined chunking (FastCDC-style), the first piece of the memory store.
+  Not yet used by anything else.
 
 ## [0.3.0] - 2026-12-22
 
