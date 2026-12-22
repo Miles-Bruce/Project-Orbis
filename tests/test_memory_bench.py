@@ -223,18 +223,21 @@ def test_items_with_key_shapes_are_left_out_and_counted() -> None:
     assert kept == [("ok", b"plain text")] and dropped == 1
 
 
+@pytest.mark.usefixtures("history")
 def test_the_store_defaults_are_the_ones_the_committed_results_chose() -> None:
+    """The newest full benchmark (measured on the newest commit, not the last file name) sets the
+    store's defaults."""
     from orbis.memory.store import STORE_CHUNKER, STORE_LEVEL
 
     results_dir = REPO_ROOT / "evaluations" / "memory" / "results"
-    full = [
-        json.loads(p.read_text(encoding="utf-8"))
-        for p in sorted(results_dir.glob("*.json"))
-        if json.loads(p.read_text(encoding="utf-8"))["context"]["scale"] == "full"
-    ]
+    every = [json.loads(p.read_text(encoding="utf-8")) for p in results_dir.glob("*.json")]
+    full = [r for r in every if r["schema"] == "orbis-memory-benchmark/1" and r["context"]["scale"] == "full"]
     assert full, "no full results file is committed"
+    latest = max(
+        full, key=lambda r: int(corpora.git(REPO_ROOT, "rev-list", "--count", r["context"]["orbis_commit"]))
+    )
     chosen = Setting(
-        **{k: full[-1]["default_choice"]["chosen"][k] for k in ("chunking", "size", "level", "dictionary")}
+        **{k: latest["default_choice"]["chosen"][k] for k in ("chunking", "size", "level", "dictionary")}
     )
     assert chosen.chunker() == STORE_CHUNKER
     assert chosen.level == STORE_LEVEL
