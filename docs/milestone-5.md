@@ -76,7 +76,7 @@ Windows. An editable install, which the tests use, can't show that the demo's fi
 
 | # | Exit test | Status | Shown by |
 |---|---|---|---|
-| 1 | From a clean environment, the installed package runs `orbis demo` in an empty folder without an API key, on Linux and Windows | see the CI job "Clean install and demo" | `tests/clean_install.py` |
+| 1 | From a clean environment, the installed package runs `orbis demo` in an empty folder without an API key, on Linux and Windows | **Met** | the CI job "Clean install and demo", which runs `tests/clean_install.py` |
 | 2 | The numbers in the view's last frame are the ones in the trace | **Met** | `test_the_numbers_are_the_traces_own` |
 | 3 | Someone new understands it without help | **Waiting for the owner** to try it | |
 
