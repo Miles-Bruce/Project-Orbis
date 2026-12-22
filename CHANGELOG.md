@@ -7,7 +7,14 @@ file formats, commands or the library API.
 
 ## [Unreleased]
 
-Nothing yet.
+Milestone 4, agent teams ([plan](docs/milestone-4.md)), on the branch `m4-agent-teams`.
+
+### Added
+
+- Policy `team:` section: the agents that can be used as helpers or reviewers, who may use whom, and caps on
+  the number and depth of child runs. Every agent file is loaded and checked before a run starts.
+- `agent_review` in a task's `verification`: another agent judges named files against criteria. It can't be the
+  only check. Until the reviewer is built, such a task fails instead of passing unreviewed.
 
 ## [0.4.0] - 2026-12-23
 

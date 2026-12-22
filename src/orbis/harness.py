@@ -90,6 +90,7 @@ from .project import (
 )
 from .redaction import Redactor
 from .store import Checkpoint, Event, RunRecord, Store, new_run_id
+from .team import AgentRegistry
 from .tools import Tool, ToolContext, ToolRegistry, ToolTimeout, call_with_timeout, default_registry
 from .trace import safe
 from .verify import CheckResult, run_verifiers
@@ -191,9 +192,11 @@ class Harness:
         state_dir: str | Path | None = None,
         policy: HarnessPolicy | None = None,
         registry: ToolRegistry | None = None,
+        agents: AgentRegistry | None = None,
     ) -> None:
         self.state_dir = Path(state_dir) if state_dir is not None else default_state_dir()
         self.policy = policy or HarnessPolicy()
+        self.agents = agents or AgentRegistry()  # the team's agents (see AgentRegistry.load)
         # Operator-approved MCP tools join the registry; their servers start only when a run uses them.
         self.registry = with_memory_tools(
             with_mcp_tools(registry or default_registry(), self.policy), self.policy
@@ -208,7 +211,7 @@ class Harness:
         sd = Path(state_dir) if state_dir is not None else default_state_dir()
         path = Path(policy_path) if policy_path is not None else sd / "policy.yaml"
         policy = load_policy(path) if policy_path is not None or path.exists() else HarnessPolicy()
-        return cls(state_dir=sd, policy=policy)
+        return cls(state_dir=sd, policy=policy, agents=AgentRegistry.load(policy, path.parent))
 
     def close(self) -> None:
         self.store.close()
@@ -671,6 +674,7 @@ class _Run:
                 self.h.registry,
                 provider=self.provider,
                 model=self.model,
+                agents=self.h.agents,
             )
             workspace = self.open_workspace()
             project: dict[str, Any] | None = None
@@ -1106,7 +1110,13 @@ class _Run:
             )
         try:
             plan = resolve_plan(
-                self.task, self.genome, self.policy, self.h.registry, provider=self.provider, model=self.model
+                self.task,
+                self.genome,
+                self.policy,
+                self.h.registry,
+                provider=self.provider,
+                model=self.model,
+                agents=self.h.agents,
             )
         except PolicyViolation as exc:
             raise ResumeRefused(f"the run would no longer be allowed: {exc}") from None

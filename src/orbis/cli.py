@@ -37,6 +37,7 @@ from .project import ApplyRefused
 from .redaction import Redactor
 from .serve import TaskService, load_serve_config
 from .store import Event, RunRecord, Store
+from .team import AgentRegistry
 from .trace import render, safe, summarize, to_jsonl
 
 
@@ -49,8 +50,11 @@ def _safe(exc: object) -> str:
     return Redactor.from_env(HarnessPolicy().secret_names()).text(str(exc))
 
 
-def _harness(args: argparse.Namespace) -> Harness:
-    return Harness(state_dir=args.state_dir or default_state_dir(), policy=_load_policy(args))
+def _harness(args: argparse.Namespace, *, agents: bool = False) -> Harness:
+    """``agents=True`` for commands that run agents: only they need the team's agent files to be there."""
+    policy = _load_policy(args)
+    registry = AgentRegistry.load(policy, _policy_path(args).parent) if agents else None
+    return Harness(state_dir=args.state_dir or default_state_dir(), policy=policy, agents=registry)
 
 
 # ------------------------------------------------------------------------------------- commands
@@ -66,7 +70,7 @@ def cmd_run(args: argparse.Namespace) -> int:
         adapter = ScriptedAdapter.from_file(args.script)
     elif args.replay:
         adapter = ReplayAdapter.from_file(args.replay, mode="lenient" if args.lenient else "strict")
-    with _harness(args) as harness:
+    with _harness(args, agents=True) as harness:
         start = time.time()
 
         def show(event: Event) -> None:
@@ -101,7 +105,7 @@ def cmd_run(args: argparse.Namespace) -> int:
 
 def cmd_resume(args: argparse.Namespace) -> int:
     adapter: ModelAdapter | None = ScriptedAdapter.from_file(args.script) if args.script else None
-    with _harness(args) as harness:
+    with _harness(args, agents=True) as harness:
         start = time.time()
 
         def show(event: Event) -> None:
@@ -325,10 +329,15 @@ def cmd_schema(args: argparse.Namespace) -> int:
     return 0
 
 
+def _policy_path(args: argparse.Namespace) -> Path:
+    given: Path | None = getattr(args, "policy", None)
+    return given or Path(args.state_dir or default_state_dir()) / "policy.yaml"
+
+
 def _load_policy(args: argparse.Namespace) -> HarnessPolicy:
     """--policy, else <state-dir>/policy.yaml if it exists, else the defaults; then any --project-root."""
-    given = getattr(args, "policy", None)
-    path = given or Path(args.state_dir or default_state_dir()) / "policy.yaml"
+    path = _policy_path(args)
+    given = getattr(args, "policy", None) is not None
     policy = load_policy(path) if given or path.exists() else HarnessPolicy()
     roots = getattr(args, "project_root", None) or []
     return with_project_roots(policy, roots) if roots else policy
