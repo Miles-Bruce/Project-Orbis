@@ -39,6 +39,7 @@ from .harness import Harness, RunResult
 from .mcp import with_mcp_tools
 from .mcp_server import Progress, tool_result
 from .models import ScriptedAdapter
+from .redaction import Redactor
 from .store import Event, new_run_id
 from .tools import default_registry
 from .trace import safe
@@ -168,7 +169,8 @@ class TaskService:
         try:
             agent_name, genome, task = self._check_arguments(arguments)
         except ContractError as exc:
-            return tool_result(f"ORBIS did not run the task: {exc}", is_error=True)
+            redactor = Redactor.from_env(self.config.policy.secret_names())
+            return tool_result(f"ORBIS did not run the task: {redactor.text(str(exc))}", is_error=True)
         settings = self.config.settings
         with self.session.lock:
             if self.session.runs >= settings.max_runs:

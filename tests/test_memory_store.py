@@ -21,6 +21,8 @@ from orbis.memory.chunker import ChunkerParams
 from orbis.memory.guard import find_secrets
 from orbis.memory.store import MemoryStore
 
+from .fake_keys import FAKE_KEYS
+
 SOURCE = {"by": "owner", "via": "test"}
 SMALL = ChunkerParams(min_size=256, avg_size=1024, max_size=4096)
 
@@ -290,22 +292,6 @@ def test_the_scope_limit_holds_and_a_refused_store_leaves_nothing(tmp_path: Path
 
 
 # ------------------------------------------------------------------------------ secrets (T44)
-
-# Made-up keys, assembled at runtime so the repository never contains a key-shaped string.
-FAKE_KEYS = {
-    "an Anthropic API key": "sk-" + "ant-" + "api03-" + "A1b2" * 10,
-    "an OpenAI API key": "sk-" + "proj-" + "Z9y8" * 10,
-    "a GitHub token": "gh" + "p_" + "aB3d" * 9,
-    "a GitHub fine-grained token": "github" + "_pat_" + "11AB" * 12,
-    "a GitLab token": "gl" + "pat-" + "xY7z" * 6,
-    "a Slack token": "xo" + "xb-" + "1234-5678-abcd",
-    "a Stripe secret key": "sk" + "_live_" + "Qw3r" * 6,
-    "a Hugging Face token": "h" + "f_" + "AbCd" * 9,
-    "an AWS access key ID": "AK" + "IA" + "ABCDEFGH12345678",
-    "a Google API key": "AI" + "za" + "Sy" + "B1c2" * 8 + "d3e",
-    "a JSON Web Token": "ey" + "JhbGciOiJIUzI1NiJ9." + "ey" + "JzdWIiOiIxMjM0NTY3ODkwIn0." + "abcDEF123456",
-    "a private key": "-----BEGIN " + "RSA PRIVATE" + " KEY-----",
-}
 
 
 @pytest.mark.parametrize("kind", sorted(FAKE_KEYS))

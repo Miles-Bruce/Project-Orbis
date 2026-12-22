@@ -27,6 +27,7 @@ from .checkpoint import file_sha256
 from .contracts import hash_document
 from .errors import OrbisError
 from .paths import normalize_relative_path
+from .redaction import Redactor
 from .store import GENESIS_HASH, Event, _canonical, event_hash
 from .trace import to_jsonl
 
@@ -155,8 +156,15 @@ def export_bundle(
     diff_text: str | None,
     include_files: bool,
     as_zip: bool,
+    redactor: Redactor | None = None,
 ) -> Path:
-    """Write a bundle for one run. ``out`` is a new folder (or, with ``as_zip``, a new .zip file)."""
+    """Write a bundle for one run. ``out`` is a new folder (or, with ``as_zip``, a new .zip file).
+
+    The trace, documents and recording were redacted when they were stored. The diff is redacted here. The
+    final files (``include_files``) can't be redacted without breaking their recorded hashes, so a bundle
+    that would include a file holding a secret or a key shape is refused instead.
+    """
+    redactor = redactor or Redactor()
     if not events or events[0].type != "run.created":
         raise BundleError("the run's trace does not start with run.created")
     run_id = events[0].run_id
@@ -184,7 +192,7 @@ def export_bundle(
         for name, data in derived.items():
             (folder / name).write_text(_json(data), encoding="utf-8", newline="\n")
         if diff_text is not None:
-            (folder / "changes.diff").write_text(diff_text, encoding="utf-8", newline="\n")
+            (folder / "changes.diff").write_text(redactor.text(diff_text), encoding="utf-8", newline="\n")
         if recording is not None and recording.is_file():
             shutil.copyfile(recording, folder / "recording.jsonl")
         if include_files and final:
@@ -197,6 +205,12 @@ def export_bundle(
                     raise BundleError(
                         f"{rel} in the run's workspace is not the file the run finished with; "
                         "export without --include-files"
+                    )
+                found = redactor.found(source.read_bytes().decode("utf-8", errors="replace"))
+                if found:
+                    raise BundleError(
+                        f"{rel} contains {', '.join(found)}, and final files can't be redacted without "
+                        "breaking their hashes; export without --include-files"
                     )
                 dest = folder / "workspace" / rel
                 dest.parent.mkdir(parents=True, exist_ok=True)

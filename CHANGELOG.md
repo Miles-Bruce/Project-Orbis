@@ -9,6 +9,16 @@ file formats, commands or the library API.
 
 Milestone 3, the memory store ([plan](docs/milestone-3.md), approved), is being built.
 
+### Security
+
+- **Many API-key shapes were not hidden.** Traces, checkpoints and recordings hid only Anthropic- and
+  OpenAI-shaped keys, so a GitHub, GitLab, Slack, Stripe, Hugging Face, AWS or Google key, a JSON Web Token
+  or a private key that reached a prompt, a tool result or an error was stored in the clear. One shared list
+  of credential shapes is now used for traces, checkpoints, recordings, evidence bundles (including the
+  diff), errors shown on screen or returned to an MCP caller, and the memory store. `orbis export
+  --include-files` refuses a file that holds a secret or a key shape. Traces written before the fix are
+  not changed.
+
 ### Added
 
 - `orbis.memory.chunker`: content-defined chunking (FastCDC-style), the first piece of the memory store.

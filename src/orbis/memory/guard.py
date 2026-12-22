@@ -20,28 +20,12 @@ import re
 from collections.abc import Mapping
 
 from ..errors import SecretRefused
+from ..secret_shapes import BYTES_PATTERNS
 
 MIN_SECRET_LENGTH = 8  # the same rule as trace redaction: shorter values would match too much
 
-# (description, pattern). Each pattern is anchored on a prefix the issuer documents, plus enough characters
-# that ordinary words don't match.
-CREDENTIAL_SHAPES: tuple[tuple[str, re.Pattern[bytes]], ...] = (
-    ("an Anthropic API key", re.compile(rb"sk-ant-[A-Za-z0-9_\-]{20,}")),
-    ("an OpenAI API key", re.compile(rb"\bsk-(?!ant-)(?:proj-|svcacct-|admin-)?[A-Za-z0-9_\-]{20,}")),
-    ("a GitHub token", re.compile(rb"\b(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{36,}")),
-    ("a GitHub fine-grained token", re.compile(rb"\bgithub_pat_[A-Za-z0-9_]{40,}")),
-    ("a GitLab token", re.compile(rb"\bglpat-[A-Za-z0-9_\-]{20,}")),
-    ("a Slack token", re.compile(rb"\bxox[abposr]-[A-Za-z0-9\-]{10,}")),
-    ("a Stripe secret key", re.compile(rb"\b(?:sk|rk)_(?:live|test)_[A-Za-z0-9]{16,}")),
-    ("a Hugging Face token", re.compile(rb"\bhf_[A-Za-z0-9]{30,}")),
-    ("an AWS access key ID", re.compile(rb"\b(?:AKIA|ASIA)[0-9A-Z]{16}\b")),
-    ("a Google API key", re.compile(rb"\bAIza[0-9A-Za-z_\-]{35}")),
-    (
-        "a JSON Web Token",
-        re.compile(rb"\beyJ[A-Za-z0-9_\-]{10,}\.eyJ[A-Za-z0-9_\-]{10,}\.[A-Za-z0-9_\-]{10,}"),
-    ),
-    ("a private key", re.compile(rb"-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY-----")),
-)
+# The same list traces and on-screen errors use (orbis.secret_shapes), on raw bytes.
+CREDENTIAL_SHAPES: tuple[tuple[str, re.Pattern[bytes]], ...] = BYTES_PATTERNS
 
 
 def find_secrets(data: bytes, named: Mapping[str, str] | None = None) -> list[str]:

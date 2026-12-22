@@ -305,6 +305,7 @@ class Harness:
             diff_text=diff_text,
             include_files=include_files,
             as_zip=as_zip,
+            redactor=self.store.redactor,
         )
 
     def apply(self, plan: ApplyPlan) -> list[str]:

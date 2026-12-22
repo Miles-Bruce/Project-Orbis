@@ -478,7 +478,7 @@ def test_tool_output_is_labelled_untrusted(tmp_path: Path) -> None:
 
 
 def test_secrets_never_reach_the_store(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    secret = "sk-test-not-a-real-key-0123456789"
+    secret = "not-a-real-key-0123456789-test"  # redacted by value; deliberately not key-shaped
     monkeypatch.setenv("ANTHROPIC_API_KEY", secret)
     result, _, _ = _run(
         tmp_path,

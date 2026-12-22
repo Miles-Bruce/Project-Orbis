@@ -28,6 +28,7 @@ from typing import IO, Any, Protocol
 
 from . import __version__
 from .mcp import LEGACY_VERSIONS, MAX_MESSAGE_BYTES, MODERN_VERSION, UNSUPPORTED_VERSION_CODE
+from .redaction import Redactor
 
 SERVER_INFO = {"name": "orbis", "version": __version__}
 SUPPORTED_VERSIONS = (MODERN_VERSION, *LEGACY_VERSIONS)
@@ -250,7 +251,8 @@ class McpServerSession:
                     params.get("arguments"), client=self.client, progress=progress, cancelled=active.cancelled
                 )
             except Exception as exc:  # a bug must not kill the session; the caller gets a clear error
-                result = tool_result(f"ORBIS failed internally: {type(exc).__name__}: {exc}", is_error=True)
+                message = Redactor().text(f"{type(exc).__name__}: {exc}")
+                result = tool_result(f"ORBIS failed internally: {message}", is_error=True)
             with self._state_lock:
                 self._active = None
             if not active.cancelled.is_set():
