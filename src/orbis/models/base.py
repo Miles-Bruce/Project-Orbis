@@ -110,3 +110,8 @@ class ModelAdapter(ABC):
         provider-side refusal fallback). The harness budgets for the most expensive of them before each
         call. A name missing from the price table is budgeted at the provider's highest known rate."""
         return ()
+
+    def for_child(self, agent: str) -> ModelAdapter | None:
+        """The adapter for a child run of ``agent`` started by this adapter's run (M4). None: the child uses
+        the model its own agent file names. Scripts and recordings answer from their own content."""
+        return None

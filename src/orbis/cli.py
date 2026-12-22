@@ -8,7 +8,7 @@ import os
 import sqlite3
 import sys
 import time
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -57,6 +57,18 @@ def _harness(args: argparse.Namespace, *, agents: bool = False) -> Harness:
     return Harness(state_dir=args.state_dir or default_state_dir(), policy=policy, agents=registry)
 
 
+def _who() -> Callable[[Event], str]:
+    """Names the agent in front of a child run's events, so a team's lines can be told apart."""
+    children: dict[str, str] = {}
+
+    def label(event: Event) -> str:
+        if event.type == "run.created" and event.payload.get("parent"):
+            children[event.run_id] = f"[{safe(str(event.payload.get('agent')).split('@')[0], 20)}] "
+        return children.get(event.run_id, "")
+
+    return label
+
+
 # ------------------------------------------------------------------------------------- commands
 
 
@@ -72,11 +84,12 @@ def cmd_run(args: argparse.Namespace) -> int:
         adapter = ReplayAdapter.from_file(args.replay, mode="lenient" if args.lenient else "strict")
     with _harness(args, agents=True) as harness:
         start = time.time()
+        who = _who()
 
         def show(event: Event) -> None:
             if args.quiet or args.json:
                 return
-            _print(f"{event.ts - start:7.2f}s  {event.type:<20} {summarize(event)}")
+            _print(f"{event.ts - start:7.2f}s  {who(event)}{event.type:<20} {summarize(event)}")
 
         if not (args.quiet or args.json):
             model = f"{genome.model.provider}/{genome.model.model}"
@@ -107,10 +120,11 @@ def cmd_resume(args: argparse.Namespace) -> int:
     adapter: ModelAdapter | None = ScriptedAdapter.from_file(args.script) if args.script else None
     with _harness(args, agents=True) as harness:
         start = time.time()
+        who = _who()
 
         def show(event: Event) -> None:
             if not (args.quiet or args.json):
-                _print(f"{event.ts - start:7.2f}s  {event.type:<20} {summarize(event)}")
+                _print(f"{event.ts - start:7.2f}s  {who(event)}{event.type:<20} {summarize(event)}")
 
         if not (args.quiet or args.json):
             _print(f"ORBIS {__version__}: resuming run {args.run}")

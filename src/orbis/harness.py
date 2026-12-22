@@ -40,6 +40,7 @@ from .checkpoint import (
 from .context import build_system_prompt, build_task_message, verification_feedback, wrap_tool_output
 from .contracts import (
     AgentGenome,
+    AgentReview,
     HarnessPolicy,
     ResolvedLimits,
     TaskContract,
@@ -47,6 +48,7 @@ from .contracts import (
     hash_document,
     load_policy,
 )
+from .delegation import DelegateTool, Refused, Tree, run_delegate, with_delegate
 from .errors import (
     ContractError,
     McpError,
@@ -90,7 +92,7 @@ from .project import (
 )
 from .redaction import Redactor
 from .store import Checkpoint, Event, RunRecord, Store, new_run_id
-from .team import AgentRegistry
+from .team import AgentRegistry, Lineage
 from .tools import Tool, ToolContext, ToolRegistry, ToolTimeout, call_with_timeout, default_registry
 from .trace import safe
 from .verify import CheckResult, run_verifiers
@@ -198,8 +200,8 @@ class Harness:
         self.policy = policy or HarnessPolicy()
         self.agents = agents or AgentRegistry()  # the team's agents (see AgentRegistry.load)
         # Operator-approved MCP tools join the registry; their servers start only when a run uses them.
-        self.registry = with_memory_tools(
-            with_mcp_tools(registry or default_registry(), self.policy), self.policy
+        self.registry = with_delegate(
+            with_memory_tools(with_mcp_tools(registry or default_registry(), self.policy), self.policy)
         )
         self.store = Store(self.state_dir, Redactor.from_env(self.policy.secret_names()))
 
@@ -538,6 +540,15 @@ class _Run:
         self.approver: Approver | None = None
         self.origin: dict[str, Any] | None = None
         self.approvals = 0
+        self.lineage: Lineage | None = None  # set for a child run: who started it, and who is above
+        self.parent: _Run | None = None
+        self.tree = Tree(workers={genome.name})  # shared by every run under one root task
+        self.children: list[dict[str, Any]] = []  # what each child run used (see charge_child)
+        self.must_end_by = float("inf")  # a child's share of its parent's remaining time
+        self.waited = 0.0  # seconds spent waiting for a person
+        self.status = "failed"  # how the run ended, once finish() has run
+        self.reason = ""
+        self.last_words = ""  # the agent's latest claim that it is done
         self.time_limit = 0.0  # the run's timeout_seconds, set when the loop starts
         # Tools whose next call needs a person's yes even if low risk: a call of theirs was interrupted
         # with an unknown result (T30). Saved in checkpoints.
@@ -585,6 +596,8 @@ class _Run:
                 "cost_usd": round(self.cost, 6),
                 "cost_conservative": self.cost_conservative,
                 "models_used": self.models_used,
+                # Child runs' use is included in the totals above.
+                **({"children": self.children} if self.children else {}),
             },
         )
         self.store.update_run(
@@ -603,6 +616,7 @@ class _Run:
             },
         )
         record = self.store.get_run(self.run_id)
+        self.status, self.reason = status, record.error or ""
         return RunResult(
             run_id=self.run_id,
             status=status,
@@ -657,6 +671,7 @@ class _Run:
                 "document_hashes": hashes,
                 "documents": documents,
                 **({"origin": self.origin} if self.origin else {}),
+                **self.describe_lineage(),
                 **(
                     {"replayed_from": self.adapter.header.get("run_id")}
                     if isinstance(self.adapter, ReplayAdapter)
@@ -675,6 +690,7 @@ class _Run:
                 provider=self.provider,
                 model=self.model,
                 agents=self.h.agents,
+                lineage=self.lineage,
             )
             workspace = self.open_workspace()
             project: dict[str, Any] | None = None
@@ -714,10 +730,11 @@ class _Run:
                 "start_files": self.start_files,
                 "project": project,
                 "price_per_mtok": lookup_price(self.policy.price_table(), self.provider, self.model),
+                **({"team": self.team_hashes(plan)} if self.team_hashes(plan) else {}),
             },
         )
-        self.deadline = time.monotonic() + plan.limits.timeout_seconds
-        first = UserMessage(build_task_message(self.task, plan.tools, input_sizes, plan.memory))
+        self.deadline = min(time.monotonic() + plan.limits.timeout_seconds, self.must_end_by)
+        first = UserMessage(build_task_message(self.task, plan.tools, input_sizes, plan.memory, plan.team))
         return self.drive(plan, workspace, _LoopState([first]))
 
     def drive(self, plan: RunPlan, workspace: Workspace, state: _LoopState) -> RunResult:
@@ -742,6 +759,94 @@ class _Run:
                 self.mcp.close()
             if self.memory is not None:
                 self.memory.close()
+
+    # ------------------------------------------------------------------------------------- teams (M4)
+
+    def describe_lineage(self) -> dict[str, Any]:
+        """For a child's first event: who started it and why. The run ids are kept apart, because they are
+        the only part that differs in a replay."""
+        if self.lineage is None:
+            return {}
+        line = self.lineage
+        return {
+            "parent": {
+                "kind": line.kind,
+                "depth": line.depth,
+                "agents_above": list(line.agents),
+                "reason": line.reason,
+            },
+            "lineage": {"parent_run": line.run_id, "root_run": line.root_run_id},
+        }
+
+    def team_hashes(self, plan: RunPlan) -> dict[str, str]:
+        """The agent files this run may use, by hash, so a resume can tell whether one changed."""
+        names = set(plan.team.names()) if plan.team is not None else set()
+        names |= {v.agent for v in self.task.verification if isinstance(v, AgentReview)}
+        found = {name: self.h.agents.get(name) for name in sorted(names)}
+        return {name: hash_document(document_data(g)) for name, g in found.items() if g is not None}
+
+    def seconds_left(self) -> float:
+        return max(0.0, self.deadline - time.monotonic())
+
+    def make_child(self, genome: AgentGenome, task: TaskContract, lineage: Lineage, seconds: float) -> _Run:
+        assert self.adapter is not None
+        child = _Run(
+            self.h,
+            task,
+            genome,
+            self.adapter.for_child(genome.name),
+            self.on_event,
+            new_run_id(),
+            record=isinstance(self.adapter, RecordingAdapter),
+        )
+        child.parent, child.lineage, child.tree = self, lineage, self.tree
+        child.approver = self.approver
+        child.must_end_by = time.monotonic() + seconds
+        return child
+
+    def run_child(self, child: _Run) -> None:
+        """Run a child to its end, in this thread. However it ends, its status says so; only Ctrl+C goes on
+        to stop the parent too."""
+        try:
+            child.execute()
+        except Exception as exc:  # an internal error: finish() has already recorded it in the child's trace
+            child.reason = child.reason or f"internal error: {type(exc).__name__}"
+        finally:
+            self.deadline += child.waited  # waiting for a person is nobody's working time
+            self.waited += child.waited
+
+    def charge_child(self, agent: str, kind: str, status: str, used: dict[str, Any]) -> None:
+        """Count what a child used as this run's own use, so this run's limits hold for both together."""
+        self.steps += used["steps"]
+        self.tool_calls += used["tool_calls"]
+        self.input_tokens += used["input_tokens"]
+        self.output_tokens += used["output_tokens"]
+        self.cost += used["cost_usd"]
+        self.cost_conservative = self.cost_conservative or used["cost_conservative"]
+        for model, tokens in used["models_used"].items():
+            entry = self.models_used.setdefault(model, {"input_tokens": 0, "output_tokens": 0})
+            entry["input_tokens"] += tokens["input_tokens"]
+            entry["output_tokens"] += tokens["output_tokens"]
+        self.children.append(
+            {
+                "agent": agent,
+                "kind": kind,
+                "status": status,
+                "steps": used["steps"],
+                "tool_calls": used["tool_calls"],
+                "total_tokens": used["input_tokens"] + used["output_tokens"],
+                "cost_usd": round(used["cost_usd"], 6),
+            }
+        )
+
+    def cancel_requested(self) -> bool:
+        """Cancelling a run cancels every run below it."""
+        run: _Run | None = self
+        while run is not None:
+            if self.store.is_cancel_requested(run.run_id):
+                return True
+            run = run.parent
+        return False
 
     def connect_memory(self, plan: RunPlan) -> None:
         """Prepare the memory store for a run granted memory tools (it is opened at the first call). A
@@ -806,7 +911,7 @@ class _Run:
         return time.monotonic() >= self.deadline - CLOCK_SLACK_SECONDS
 
     def check_before_step(self, plan: RunPlan) -> None:
-        if self.store.is_cancel_requested(self.run_id):
+        if self.cancel_requested():
             self.emit("run.cancelled", "harness", {"reason": "cancel requested"})
             raise _Stop("cancelled", "cancel requested")
         if time.monotonic() >= self.deadline:
@@ -828,7 +933,10 @@ class _Run:
             for t in (self.h.registry.get(n) for n in plan.tools)
         )
         system = build_system_prompt(
-            self.genome, external_tools=self.mcp is not None, memory=self.memory is not None
+            self.genome,
+            external_tools=self.mcp is not None,
+            memory=self.memory is not None,
+            team=plan.team is not None,
         )
         messages = state.messages
         pending = state.pending
@@ -943,6 +1051,7 @@ class _Run:
 
             # The agent claims it is done. Only the verifiers decide.
             self.attempts += 1
+            self.last_words = reply.text
             self.emit("agent.claimed_done", "agent", {"attempt": self.attempts, "text": _preview(reply.text)})
             self.store.update_run(self.run_id, status="verifying")
             self.emit("verification.started", "verifier", {"checks": len(self.task.verification)})
@@ -1398,11 +1507,13 @@ class _Run:
         try:
             while worker.is_alive() and time.monotonic() - started < timeout:
                 worker.join(APPROVAL_POLL_SECONDS)
-                if self.store.is_cancel_requested(self.run_id):
+                if self.cancel_requested():
                     self.emit("run.cancelled", "harness", {"reason": "cancel requested"})
                     raise _Stop("cancelled", "cancel requested")
         finally:
-            self.deadline += time.monotonic() - started  # waiting for a person is not the agent's time
+            waited = time.monotonic() - started
+            self.deadline += waited  # waiting for a person is not the agent's time
+            self.waited += waited
             self.store.update_run(self.run_id, status="running")
         if not answer:
             return ApprovalDecision(False, f"no answer within {timeout:g}s")
@@ -1465,7 +1576,15 @@ class _Run:
         ctx = dataclasses.replace(ctx, deadline=self.deadline)
         wait = timeout + (TOOL_TIMEOUT_GRACE_SECONDS if tool.manages_own_timeout else 0.0)
         try:
-            outcome = call_with_timeout(lambda: tool.run(args, ctx), wait)
+            if isinstance(tool, DelegateTool):  # a whole run: it has its own limits and stays in this thread
+                outcome = run_delegate(self, call.id, args, plan, ctx)
+            else:
+                outcome = call_with_timeout(lambda: tool.run(args, ctx), wait)
+        except Refused as exc:
+            self.emit(
+                "tool.denied", "governance", {"call_id": call.id, "name": call.name, "reason": str(exc)}
+            )
+            return ToolResult(call.id, f"Refused by the ORBIS harness: {exc}", is_error=True)
         except ToolTimeout as exc:
             self.emit("tool.failed", "tool", {"call_id": call.id, "name": call.name, "error": str(exc)})
             if self.out_of_time():

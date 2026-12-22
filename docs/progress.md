@@ -10,7 +10,7 @@ Where the build stands and how to continue. Updated with every working step.
 | 2 | Finish M3 (step 6, docs): [acceptance status](milestone-3.md#acceptance-status-2026-12-23) | done | same branch |
 | 3 | Prepare v0.4.0 (no tag, not published): [notes](releases/v0.4.0.md) | done; publishing waits for the owner | same branch |
 | 4 | Plan M4: [milestone-4.md](milestone-4.md) | done; waits for the owner's review | same branch |
-| 5 | Build M4 with scripted models: step 0 of 5 done (settings, registry, rules on who may use whom) | in progress | branch `m4-agent-teams`, made from the branch above |
+| 5 | Build M4 with scripted models: steps 0 and 1 of 5 done (settings and rules; the `delegate` tool). Next: step 2, record, replay, resume | in progress | branch `m4-agent-teams`, made from the branch above |
 | 6 | Plan M5, build the parts that need no approval | not started | branch `m5-demo`, made from `m4-agent-teams` |
 
 What needs the owner's yes: [pending-approvals.md](pending-approvals.md).

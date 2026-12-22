@@ -48,7 +48,7 @@ from .base import (
 
 FORMAT = "1"
 MAX_RECORDING_BYTES = 50_000_000
-EXTRA_KINDS = ("mcp_server", "mcp_call", "memory_call", "approval")
+EXTRA_KINDS = ("mcp_server", "mcp_call", "memory_call", "approval", "child_run")
 
 
 # --------------------------------------------------------------------------------- serialisation
@@ -210,6 +210,9 @@ class RecordingAdapter(ModelAdapter):
 
     def fallback_models(self) -> tuple[str, ...]:
         return self.inner.fallback_models()
+
+    def for_child(self, agent: str) -> ModelAdapter | None:
+        return self.inner.for_child(agent)  # the harness records the child, then embeds that recording
 
     def complete(self, request: ModelRequest, *, timeout: float) -> ModelResponse:
         self.turn += 1

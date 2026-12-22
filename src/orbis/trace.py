@@ -45,7 +45,7 @@ def summarize(event: Event) -> str:
     t = event.type
     if t == "run.created":
         text = f"task={p.get('task_id')} agent={p.get('agent')} model={p.get('provider')}/{p.get('model')}"
-        return text + _origin_summary(p.get("origin"))
+        return text + _origin_summary(p.get("origin")) + _parent_summary(p.get("parent"))
     if t == "run.started":
         lim = p.get("limits", {})
         return (
@@ -113,6 +113,19 @@ def summarize(event: Event) -> str:
         return f"{safe(p.get('name'), 40)} -> {safe(p.get('summary'), 120)}"
     if t == "tool.failed":
         return f"{safe(p.get('name'), 40)} FAILED: {safe(p.get('error'), 200)}"
+    if t == "delegation.started":
+        return (
+            f"{safe(p.get('kind'), 12)} -> {safe(p.get('agent_ref'), 60)} "
+            f"run {safe(p.get('child_run'), 40)}: {safe(p.get('reason'), 120)}"
+        )
+    if t == "delegation.finished":
+        found = p.get("used")
+        used: dict[str, Any] = found if isinstance(found, dict) else {}
+        return (
+            f"{safe(p.get('agent'), 40)} {safe(p.get('status'), 20)}: steps={used.get('steps')} "
+            f"tokens={used.get('input_tokens', 0) + used.get('output_tokens', 0)} "
+            f"cost=${used.get('cost_usd', 0):.4f} files={len(p.get('files') or {})}"
+        )
     if t == "limit.exceeded":
         return f"{p.get('limit')}: {p.get('used')} / {p.get('allowed')}"
     if t == "agent.claimed_done":
@@ -172,7 +185,18 @@ def to_jsonl(events: Iterable[Event]) -> str:
 
 # Payload keys that legitimately differ between a run and its replay: the replay marker, wall-clock time
 # used (which also feeds the checkpoint's hash), and the machine's versions (a replay may run elsewhere).
-REPLAY_VOLATILE_KEYS = frozenset({"replayed_from", "elapsed_seconds", "checkpoint_sha256", "environment"})
+# Child runs (M4) get new run ids, and so other hashes.
+REPLAY_VOLATILE_KEYS = frozenset(
+    {
+        "replayed_from",
+        "elapsed_seconds",
+        "checkpoint_sha256",
+        "environment",
+        "lineage",
+        "child_run",
+        "child_hash",
+    }
+)
 
 
 def comparable(events: list[Event]) -> list[tuple[str, str, Any]]:
@@ -194,6 +218,14 @@ def _project_summary(project: Any) -> str:
         f"({project.get('bytes')} bytes, listed by {safe(project.get('listed_by'), 12)})"
         + (f", skipped {', '.join(parts)}" if parts else "")
     )
+
+
+def _parent_summary(parent: Any) -> str:
+    if not isinstance(parent, dict):
+        return ""
+    above = parent.get("agents_above")
+    chain = " > ".join(safe(a, 40) for a in above) if isinstance(above, list) else "?"
+    return f"; child run ({safe(parent.get('kind'), 12)}) started by {chain}"
 
 
 def _origin_summary(origin: Any) -> str:

@@ -13,6 +13,12 @@ Milestone 4, agent teams ([plan](docs/milestone-4.md)), on the branch `m4-agent-
 
 - Policy `team:` section: the agents that can be used as helpers or reviewers, who may use whom, and caps on
   the number and depth of child runs. Every agent file is loaded and checked before a run starts.
+- `delegate`: an agent hands a piece of its task to a helper as a form (objective, reason, files, deliverables,
+  checks, tools, limits). The helper runs in its own workspace with its own trace, on a slice of what its caller
+  has left; everything it uses counts against the caller's limits. Its files come back only if its checks pass.
+  Work can't go in circles, be asked twice, go deeper or start more runs than the policy allows, or give a
+  helper a tool its caller's task doesn't allow.
+- `children:` in script files: the turns of each child run, so a team runs offline.
 - `agent_review` in a task's `verification`: another agent judges named files against criteria. It can't be the
   only check. Until the reviewer is built, such a task fails instead of passing unreviewed.
 
