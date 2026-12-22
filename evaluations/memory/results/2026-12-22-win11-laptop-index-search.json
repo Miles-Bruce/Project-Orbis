@@ -1,0 +1,869 @@
+{
+ "beats_rule": "a higher top-5 share, or the same share and a higher mean reciprocal rank",
+ "context": {
+  "cpu_count": 16,
+  "date": "2026-12-22",
+  "machine": "win11-laptop-index",
+  "orbis_commit": "ca4d028514ac228094642ac469bf033d2820a9fe",
+  "orbis_tree_clean": true,
+  "orbis_version": "0.4.0.dev0",
+  "os": "Windows 11",
+  "os_version": "10.0.26300",
+  "parallel_workers": 1,
+  "processor": "Intel64 Family 6 Model 154 Stepping 3, GenuineIntel",
+  "python": "3.13.2",
+  "python_implementation": "CPython",
+  "scale": "full",
+  "sqlite": "3.45.3",
+  "timed_runs_durable": true,
+  "timing_repeats": 1,
+  "zstd": "1.6.0"
+ },
+ "corpus_tag": "v0.3.0",
+ "docs": {
+  "CONTRIBUTING.md": 3254,
+  "README.md": 29492,
+  "SECURITY.md": 2658,
+  "docs/README.md": 2367,
+  "docs/architecture.md": 18131,
+  "docs/decisions.md": 12260,
+  "docs/memory-store.md": 11024,
+  "docs/milestone-1.md": 13792,
+  "docs/milestone-2-5.md": 13225,
+  "docs/milestone-2.md": 41751,
+  "docs/milestone-3.md": 19919,
+  "docs/positioning.md": 14752,
+  "docs/roadmap.md": 8469,
+  "docs/tech-stack.md": 9954,
+  "docs/threat-model.md": 17489,
+  "docs/vision.md": 10481
+ },
+ "docs_goal": {
+  "goal": "the search index adds at most 50% to the docs' store file",
+  "held": {
+   "reading": true,
+   "stored_index": true
+  },
+  "measured": {
+   "reading": 0.0,
+   "stored_index": 0.462962962962963
+  }
+ },
+ "expectations": [
+  {
+   "expectation": "Same-words questions: the answer is in the top 5 for at least 70% of them",
+   "held": true,
+   "measured": 0.9333333333333333
+  },
+  {
+   "expectation": "Different-words questions: at most 40% (the expected weakness of keyword search)",
+   "held": false,
+   "measured": 0.4666666666666667
+  },
+  {
+   "expectation": "Keyword ranking (BM25) beats the naive word-count baseline on both kinds",
+   "held": true,
+   "measured": {
+    "different": [
+     7,
+     5
+    ],
+    "same": [
+     14,
+     10
+    ]
+   }
+  }
+ ],
+ "index_bytes": {
+  "reading": 221184,
+  "stored_index": 323584,
+  "without_index": 221184
+ },
+ "questions": [
+  {
+   "bm25": {
+    "rank": 1,
+    "top": [
+     "README.md:5003-5109",
+     "README.md:4386-4619",
+     "README.md:4711-4944",
+     "README.md:4945-5002",
+     "README.md:4620-4710"
+    ]
+   },
+   "count": {
+    "rank": 11,
+    "top": [
+     "docs/tech-stack.md:9145-9954",
+     "docs/positioning.md:5551-8044",
+     "docs/architecture.md:15056-18019",
+     "docs/milestone-1.md:648-2473",
+     "docs/architecture.md:12072-13194"
+    ]
+   },
+   "id": "q01",
+   "question": "How do I install ORBIS?",
+   "wording": "same"
+  },
+  {
+   "bm25": {
+    "rank": 2,
+    "top": [
+     "docs/architecture.md:9017-9512",
+     "README.md:17795-17829",
+     "README.md:18990-19098",
+     "docs/milestone-2.md:19043-19817",
+     "README.md:17961-18989"
+    ]
+   },
+   "count": {
+    "rank": 22,
+    "top": [
+     "docs/threat-model.md:10763-14760",
+     "docs/milestone-2.md:16866-19042",
+     "docs/architecture.md:9017-9512",
+     "docs/milestone-2.md:35794-38431",
+     "docs/milestone-1.md:6180-8761"
+    ]
+   },
+   "id": "q02",
+   "question": "How do I resume an interrupted run?",
+   "wording": "same"
+  },
+  {
+   "bm25": {
+    "rank": 1,
+    "top": [
+     "README.md:11013-11326",
+     "README.md:11718-11924",
+     "README.md:11925-12212",
+     "docs/positioning.md:4427-4728",
+     "README.md:11327-11717"
+    ]
+   },
+   "count": {
+    "rank": 14,
+    "top": [
+     "docs/milestone-2.md:7612-9060",
+     "docs/milestone-2.md:9777-13358",
+     "docs/roadmap.md:1727-3355",
+     "docs/threat-model.md:10763-14760",
+     "docs/milestone-2.md:9061-9776"
+    ]
+   },
+   "id": "q03",
+   "question": "How do I record a run and replay it for free?",
+   "wording": "same"
+  },
+  {
+   "bm25": {
+    "rank": 1,
+    "top": [
+     "README.md:21931-22162",
+     "docs/milestone-2.md:481-788",
+     "README.md:22163-22439",
+     "README.md:22803-23159",
+     "docs/milestone-2.md:26185-26371"
+    ]
+   },
+   "count": {
+    "rank": 3,
+    "top": [
+     "docs/milestone-2.md:26777-28663",
+     "README.md:26986-28569",
+     "README.md:23181-23677",
+     "docs/architecture.md:4433-6147",
+     "docs/milestone-2.md:25274-26184"
+    ]
+   },
+   "id": "q04",
+   "question": "What is an evidence bundle and how do I check one?",
+   "wording": "same"
+  },
+  {
+   "bm25": {
+    "rank": 4,
+    "top": [
+     "README.md:12892-14130",
+     "docs/milestone-2.md:16151-16865",
+     "README.md:6871-8081",
+     "README.md:16285-16908",
+     "README.md:17427-17607"
+    ]
+   },
+   "count": {
+    "rank": 9,
+    "top": [
+     "docs/milestone-2.md:9777-13358",
+     "docs/threat-model.md:10763-14760",
+     "docs/threat-model.md:2930-7014",
+     "docs/milestone-2-5.md:2405-4696",
+     "README.md:12892-14130"
+    ]
+   },
+   "id": "q05",
+   "question": "How do I approve sensitive tool calls?",
+   "wording": "same"
+  },
+  {
+   "bm25": {
+    "rank": 1,
+    "top": [
+     "README.md:9402-9605",
+     "README.md:9606-9728",
+     "README.md:9729-9761",
+     "README.md:9762-11012",
+     "README.md:9126-9401"
+    ]
+   },
+   "count": {
+    "rank": 2,
+    "top": [
+     "docs/threat-model.md:10763-14760",
+     "README.md:9762-11012",
+     "docs/milestone-2.md:7612-9060",
+     "docs/roadmap.md:1727-3355",
+     "docs/threat-model.md:2930-7014"
+    ]
+   },
+   "id": "q06",
+   "question": "How do I run ORBIS on a free local model with Ollama?",
+   "wording": "same"
+  },
+  {
+   "bm25": {
+    "rank": 3,
+    "top": [
+     "SECURITY.md:2037-2197",
+     "docs/threat-model.md:2758-2929",
+     "README.md:26986-28569",
+     "docs/memory-store.md:6686-7122",
+     "docs/positioning.md:9761-10370"
+    ]
+   },
+   "count": {
+    "rank": 2,
+    "top": [
+     "SECURITY.md:2037-2197",
+     "README.md:26986-28569",
+     "docs/memory-store.md:6686-7122",
+     "docs/milestone-2.md:7612-9060",
+     "docs/milestone-2.md:9777-13358"
+    ]
+   },
+   "id": "q07",
+   "question": "What are the known limitations?",
+   "wording": "same"
+  },
+  {
+   "bm25": {
+    "rank": 1,
+    "top": [
+     "SECURITY.md:268-432",
+     "SECURITY.md:747-831",
+     "CONTRIBUTING.md:2953-3138",
+     "SECURITY.md:148-267",
+     "docs/decisions.md:2420-3258"
+    ]
+   },
+   "count": {
+    "rank": 1,
+    "top": [
+     "SECURITY.md:268-432",
+     "docs/decisions.md:2420-3258",
+     "CONTRIBUTING.md:2953-3138",
+     "SECURITY.md:148-267",
+     "SECURITY.md:747-831"
+    ]
+   },
+   "id": "q08",
+   "question": "How do I report a vulnerability?",
+   "wording": "same"
+  },
+  {
+   "bm25": {
+    "rank": 1,
+    "top": [
+     "CONTRIBUTING.md:1493-1846",
+     "CONTRIBUTING.md:1847-1909",
+     "CONTRIBUTING.md:1910-2052",
+     "docs/tech-stack.md:8787-9042",
+     "docs/decisions.md:10582-12260"
+    ]
+   },
+   "count": {
+    "rank": 1,
+    "top": [
+     "CONTRIBUTING.md:1493-1846",
+     "CONTRIBUTING.md:1847-1909",
+     "CONTRIBUTING.md:1910-2052",
+     "docs/decisions.md:10582-12260",
+     "docs/tech-stack.md:8787-9042"
+    ]
+   },
+   "id": "q09",
+   "question": "What is the Developer Certificate of Origin sign-off?",
+   "wording": "same"
+  },
+  {
+   "bm25": {
+    "rank": 2,
+    "top": [
+     "docs/vision.md:5128-5356",
+     "docs/architecture.md:3383-4432",
+     "docs/architecture.md:4433-6147",
+     "docs/architecture.md:15056-18019",
+     "docs/memory-store.md:7670-7954"
+    ]
+   },
+   "count": {
+    "rank": 3,
+    "top": [
+     "docs/architecture.md:1141-2123",
+     "docs/architecture.md:15056-18019",
+     "docs/architecture.md:4433-6147",
+     "docs/architecture.md:3383-4432",
+     "docs/vision.md:5128-5356"
+    ]
+   },
+   "id": "q10",
+   "question": "What are the seven harness layers?",
+   "wording": "same"
+  },
+  {
+   "bm25": {
+    "rank": 1,
+    "top": [
+     "docs/tech-stack.md:5417-5969",
+     "docs/tech-stack.md:5970-6089",
+     "docs/memory-store.md:5711-5914",
+     "docs/memory-store.md:8377-9140",
+     "docs/milestone-3.md:18940-19919"
+    ]
+   },
+   "count": {
+    "rank": 1,
+    "top": [
+     "docs/tech-stack.md:5417-5969",
+     "docs/milestone-3.md:18940-19919",
+     "docs/tech-stack.md:5970-6089",
+     "docs/memory-store.md:5711-5914",
+     "docs/memory-store.md:8377-9140"
+    ]
+   },
+   "id": "q11",
+   "question": "Why SQLite now and PostgreSQL only later?",
+   "wording": "same"
+  },
+  {
+   "bm25": {
+    "rank": 1,
+    "top": [
+     "docs/vision.md:8270-8340",
+     "docs/vision.md:8341-8734",
+     "docs/vision.md:8735-9057",
+     "docs/vision.md:5357-6159",
+     "docs/vision.md:4206-5127"
+    ]
+   },
+   "count": {
+    "rank": 1,
+    "top": [
+     "docs/vision.md:8270-8340",
+     "docs/vision.md:8341-8734",
+     "docs/architecture.md:3383-4432",
+     "docs/architecture.md:4433-6147",
+     "docs/architecture.md:6266-7295"
+    ]
+   },
+   "id": "q12",
+   "question": "What autonomy modes are there?",
+   "wording": "same"
+  },
+  {
+   "bm25": {
+    "rank": 1,
+    "top": [
+     "docs/milestone-2.md:878-995",
+     "docs/milestone-2.md:996-1094",
+     "docs/milestone-2.md:2102-2127",
+     "docs/milestone-2.md:2498-2961",
+     "docs/decisions.md:9323-9754"
+    ]
+   },
+   "count": {
+    "rank": 5,
+    "top": [
+     "docs/milestone-1.md:10245-12521",
+     "docs/milestone-2.md:28971-30830",
+     "docs/milestone-2.md:35794-38431",
+     "docs/milestone-2.md:3134-4452",
+     "docs/milestone-2.md:2498-2961"
+    ]
+   },
+   "id": "q13",
+   "question": "What is the useful job in the exit test?",
+   "wording": "same"
+  },
+  {
+   "bm25": {
+    "rank": 1,
+    "top": [
+     "docs/tech-stack.md:8497-8786",
+     "docs/tech-stack.md:7972-8496",
+     "docs/tech-stack.md:9043-9144",
+     "docs/tech-stack.md:8787-9042",
+     "README.md:29407-29492"
+    ]
+   },
+   "count": {
+    "rank": 1,
+    "top": [
+     "docs/tech-stack.md:8497-8786",
+     "docs/milestone-2.md:31283-32189",
+     "docs/milestone-1.md:3982-4986",
+     "docs/tech-stack.md:7972-8496",
+     "docs/decisions.md:92-1137"
+    ]
+   },
+   "id": "q14",
+   "question": "Why the Apache-2.0 license and not MIT?",
+   "wording": "same"
+  },
+  {
+   "bm25": {
+    "rank": 6,
+    "top": [
+     "docs/milestone-2-5.md:11967-12147",
+     "docs/milestone-2.md:35226-35655",
+     "docs/milestone-2-5.md:355-725",
+     "docs/milestone-2-5.md:726-956",
+     "docs/milestone-2-5.md:4697-5632"
+    ]
+   },
+   "count": {
+    "rank": 6,
+    "top": [
+     "docs/milestone-2.md:9777-13358",
+     "docs/threat-model.md:10763-14760",
+     "docs/milestone-2.md:13455-14921",
+     "README.md:6871-8081",
+     "docs/milestone-2-5.md:2405-4696"
+    ]
+   },
+   "id": "q15",
+   "question": "How do tools from MCP servers work?",
+   "wording": "same"
+  },
+  {
+   "bm25": {
+    "rank": 3,
+    "top": [
+     "docs/milestone-2-5.md:355-725",
+     "docs/architecture.md:218-951",
+     "README.md:14262-14694",
+     "docs/milestone-2-5.md:8680-9363",
+     "docs/roadmap.md:3792-4340"
+    ]
+   },
+   "count": {
+    "rank": 9,
+    "top": [
+     "docs/positioning.md:5551-8044",
+     "docs/architecture.md:218-951",
+     "docs/milestone-2-5.md:8680-9363",
+     "docs/milestone-2-5.md:355-725",
+     "docs/tech-stack.md:2050-3066"
+    ]
+   },
+   "id": "q16",
+   "question": "Can Claude Code hand work over to it?",
+   "wording": "different"
+  },
+  {
+   "bm25": {
+    "rank": 5,
+    "top": [
+     "README.md:19298-19465",
+     "README.md:25558-26096",
+     "README.md:9762-11012",
+     "docs/milestone-2.md:34235-34903",
+     "README.md:17608-17794"
+    ]
+   },
+   "count": {
+    "rank": 26,
+    "top": [
+     "README.md:9762-11012",
+     "docs/milestone-2.md:28971-30830",
+     "docs/milestone-2.md:35794-38431",
+     "docs/roadmap.md:1727-3355",
+     "docs/decisions.md:5026-5756"
+    ]
+   },
+   "id": "q17",
+   "question": "My computer crashed in the middle of a job. Can it pick up where it stopped?",
+   "wording": "different"
+  },
+  {
+   "bm25": {
+    "rank": 1,
+    "top": [
+     "README.md:21931-22162",
+     "docs/positioning.md:1326-2937",
+     "README.md:23160-23180",
+     "README.md:22803-23159",
+     "README.md:22163-22439"
+    ]
+   },
+   "count": {
+    "rank": 19,
+    "top": [
+     "docs/positioning.md:1326-2937",
+     "docs/positioning.md:5551-8044",
+     "docs/threat-model.md:7014-10763",
+     "docs/threat-model.md:10763-14760",
+     "docs/positioning.md:13696-14752"
+    ]
+   },
+   "id": "q18",
+   "question": "How can someone else check what the agent did without having to trust me?",
+   "wording": "different"
+  },
+  {
+   "bm25": {
+    "rank": 2,
+    "top": [
+     "docs/milestone-2.md:22081-22852",
+     "README.md:20958-21373",
+     "docs/positioning.md:12139-13695",
+     "README.md:6505-6650",
+     "docs/milestone-2.md:1095-2101"
+    ]
+   },
+   "count": {
+    "rank": 35,
+    "top": [
+     "docs/milestone-2.md:22853-25170",
+     "README.md:24810-25557",
+     "docs/threat-model.md:2930-7014",
+     "docs/milestone-1.md:3982-4986",
+     "docs/positioning.md:5551-8044"
+    ]
+   },
+   "id": "q19",
+   "question": "Will the agent change my actual files directly?",
+   "wording": "different"
+  },
+  {
+   "bm25": {
+    "rank": 17,
+    "top": [
+     "README.md:25558-26096",
+     "docs/milestone-2.md:31283-32189",
+     "CONTRIBUTING.md:231-418",
+     "CONTRIBUTING.md:419-1492",
+     "README.md:24504-24809"
+    ]
+   },
+   "count": {
+    "rank": 2,
+    "top": [
+     "docs/milestone-2.md:31283-32189",
+     "docs/threat-model.md:2930-7014",
+     "CONTRIBUTING.md:231-418",
+     "CONTRIBUTING.md:419-1492",
+     "README.md:9762-11012"
+    ]
+   },
+   "id": "q20",
+   "question": "What could go wrong, and what is done about each danger?",
+   "wording": "different"
+  },
+  {
+   "bm25": {
+    "rank": null,
+    "top": [
+     "docs/roadmap.md:7602-8144",
+     "README.md:9762-11012",
+     "docs/milestone-3.md:4056-4389",
+     "README.md:4620-4710",
+     "README.md:11013-11326"
+    ]
+   },
+   "count": {
+    "rank": null,
+    "top": [
+     "README.md:9762-11012",
+     "docs/threat-model.md:7014-10763",
+     "README.md:11013-11326",
+     "SECURITY.md:1311-2036",
+     "docs/architecture.md:9017-9512"
+    ]
+   },
+   "id": "q21",
+   "question": "Can I try it without paying or signing up for anything?",
+   "wording": "different"
+  },
+  {
+   "bm25": {
+    "rank": null,
+    "top": [
+     "docs/vision.md:8735-9057",
+     "docs/threat-model.md:1368-2016",
+     "docs/vision.md:4206-5127",
+     "README.md:12870-12891",
+     "README.md:9729-9761"
+    ]
+   },
+   "count": {
+    "rank": null,
+    "top": [
+     "docs/milestone-2.md:22853-25170",
+     "docs/milestone-2.md:13455-14921",
+     "docs/threat-model.md:1368-2016",
+     "docs/threat-model.md:2930-7014",
+     "docs/threat-model.md:10763-14760"
+    ]
+   },
+   "id": "q22",
+   "question": "How is spending kept under control?",
+   "wording": "different"
+  },
+  {
+   "bm25": {
+    "rank": 4,
+    "top": [
+     "docs/architecture.md:13195-13407",
+     "docs/architecture.md:127-217",
+     "docs/memory-store.md:941-977",
+     "docs/tech-stack.md:1255-1654",
+     "docs/tech-stack.md:5417-5969"
+    ]
+   },
+   "count": {
+    "rank": 1,
+    "top": [
+     "docs/tech-stack.md:1255-1654",
+     "README.md:24225-24503",
+     "docs/README.md:403-1916",
+     "docs/architecture.md:127-217",
+     "docs/architecture.md:218-951"
+    ]
+   },
+   "id": "q23",
+   "question": "Why was this programming language chosen?",
+   "wording": "different"
+  },
+  {
+   "bm25": {
+    "rank": 8,
+    "top": [
+     "docs/vision.md:9487-9552",
+     "docs/threat-model.md:16311-17489",
+     "docs/milestone-3.md:7101-7222",
+     "docs/architecture.md:2480-2648",
+     "docs/positioning.md:808-983"
+    ]
+   },
+   "count": {
+    "rank": 204,
+    "top": [
+     "docs/threat-model.md:10763-14760",
+     "docs/milestone-2.md:22853-25170",
+     "docs/architecture.md:9513-11064",
+     "docs/milestone-1.md:6180-8761",
+     "docs/milestone-2-5.md:9364-10752"
+    ]
+   },
+   "id": "q24",
+   "question": "What should it become in the long run?",
+   "wording": "different"
+  },
+  {
+   "bm25": {
+    "rank": null,
+    "top": [
+     "README.md:528-1043"
+    ]
+   },
+   "count": {
+    "rank": null,
+    "top": [
+     "README.md:528-1043"
+    ]
+   },
+   "id": "q25",
+   "question": "Who is this aimed at?",
+   "wording": "different"
+  },
+  {
+   "bm25": {
+    "rank": 14,
+    "top": [
+     "CONTRIBUTING.md:419-1492",
+     "docs/positioning.md:984-1325",
+     "docs/vision.md:951-1435",
+     "docs/milestone-3.md:12736-13989",
+     "README.md:15184-16156"
+    ]
+   },
+   "count": {
+    "rank": 4,
+    "top": [
+     "docs/milestone-2.md:22853-25170",
+     "README.md:24810-25557",
+     "docs/milestone-1.md:3982-4986",
+     "docs/threat-model.md:2930-7014",
+     "docs/positioning.md:5551-8044"
+    ]
+   },
+   "id": "q26",
+   "question": "Can a booby-trapped file trick the agent into doing something bad?",
+   "wording": "different"
+  },
+  {
+   "bm25": {
+    "rank": null,
+    "top": [
+     "docs/milestone-2.md:16151-16865",
+     "README.md:16285-16908",
+     "README.md:16909-17057",
+     "README.md:12892-14130",
+     "SECURITY.md:2198-2556"
+    ]
+   },
+   "count": {
+    "rank": null,
+    "top": [
+     "docs/threat-model.md:10763-14760",
+     "docs/milestone-2.md:9777-13358",
+     "docs/milestone-2.md:16866-19042",
+     "docs/threat-model.md:2930-7014",
+     "README.md:12892-14130"
+    ]
+   },
+   "id": "q27",
+   "question": "How do I call it from my own program instead of the terminal?",
+   "wording": "different"
+  },
+  {
+   "bm25": {
+    "rank": 4,
+    "top": [
+     "docs/tech-stack.md:7972-8496",
+     "docs/positioning.md:13696-14752",
+     "docs/vision.md:723-950",
+     "docs/positioning.md:5551-8044",
+     "README.md:14262-14694"
+    ]
+   },
+   "count": {
+    "rank": 1,
+    "top": [
+     "docs/positioning.md:5551-8044",
+     "docs/positioning.md:13696-14752",
+     "docs/positioning.md:1326-2937",
+     "docs/roadmap.md:5550-6201",
+     "docs/architecture.md:12072-13194"
+    ]
+   },
+   "id": "q28",
+   "question": "How does it stack up against other agent frameworks?",
+   "wording": "different"
+  },
+  {
+   "bm25": {
+    "rank": 2,
+    "top": [
+     "docs/roadmap.md:8145-8469",
+     "docs/memory-store.md:6686-7122",
+     "docs/milestone-3.md:307-849",
+     "docs/milestone-3.md:17416-18618",
+     "CONTRIBUTING.md:419-1492"
+    ]
+   },
+   "count": {
+    "rank": 2,
+    "top": [
+     "CONTRIBUTING.md:419-1492",
+     "docs/memory-store.md:6686-7122",
+     "docs/milestone-3.md:307-849",
+     "docs/milestone-3.md:1742-3134",
+     "docs/milestone-3.md:17416-18618"
+    ]
+   },
+   "id": "q29",
+   "question": "If something is deleted from the shared storage, is it really gone?",
+   "wording": "different"
+  },
+  {
+   "bm25": {
+    "rank": null,
+    "top": [
+     "docs/tech-stack.md:7972-8496",
+     "README.md:5319-5511",
+     "README.md:20958-21373",
+     "docs/milestone-3.md:8757-9057",
+     "SECURITY.md:450-746"
+    ]
+   },
+   "count": {
+    "rank": null,
+    "top": [
+     "docs/milestone-2.md:28971-30830",
+     "README.md:5319-5511",
+     "docs/decisions.md:2420-3258",
+     "docs/milestone-3.md:7571-8756",
+     "docs/milestone-3.md:8757-9057"
+    ]
+   },
+   "id": "q30",
+   "question": "Would anyone notice if the history of what happened were secretly edited?",
+   "wording": "different"
+  }
+ ],
+ "questions_file": "evaluations/memory/search-questions.yaml",
+ "same_results_both_ways": true,
+ "schema": "orbis-memory-search/1",
+ "summary": {
+  "bm25": {
+   "different": {
+    "mean_rank_when_found": 6.0,
+    "mrr": 0.2192390289449113,
+    "not_found": 5,
+    "questions": 15,
+    "top5": 7,
+    "top5_share": 0.4666666666666667
+   },
+   "same": {
+    "mean_rank_when_found": 1.8,
+    "mrr": 0.7833333333333333,
+    "not_found": 0,
+    "questions": 15,
+    "top5": 14,
+    "top5_share": 0.9333333333333333
+   }
+  },
+  "count": {
+   "different": {
+    "mean_rank_when_found": 30.3,
+    "mrr": 0.23237850785838401,
+    "not_found": 5,
+    "questions": 15,
+    "top5": 5,
+    "top5_share": 0.3333333333333333
+   },
+   "same": {
+    "mean_rank_when_found": 5.466666666666667,
+    "mrr": 0.4901491101491101,
+    "not_found": 0,
+    "questions": 15,
+    "top5": 10,
+    "top5_share": 0.6666666666666666
+   }
+  }
+ },
+ "top": 5
+}
