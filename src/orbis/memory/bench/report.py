@@ -292,7 +292,15 @@ def _table(header: list[str], rows: list[list[str]]) -> Iterator[str]:
         yield "| " + " | ".join(row) + " |"
 
 
-def render(results: dict[str, Any], json_name: str) -> str:
+def shipped_label(results: dict[str, Any]) -> str:
+    """The setting the store ships with. Older results files don't record it: there it is the chosen
+    default without a dictionary (the store couldn't train one by itself yet)."""
+    if "shipped" in results:
+        return str(results["shipped"]["label"])
+    return str(results["default_choice"]["chosen"]["label"]).removesuffix("-dict")
+
+
+def render(results: dict[str, Any], json_name: str, note: str | None = None) -> str:
     ctx = results["context"]
     default = results["pre_sweep_default"]["label"]
     lines: list[str] = [
@@ -302,6 +310,7 @@ def render(results: dict[str, Any], json_name: str) -> str:
         "[milestone-3.md](../../../docs/milestone-3.md). Expectations, written before this run: "
         "[expectations.md](../expectations.md). Timings are true only for this machine.",
         "",
+        *([f"> **Note:** {note}", ""] if note else []),
         f"- **Machine:** {ctx['machine']} ({ctx['os']}, {ctx['processor']}, {ctx['cpu_count']} logical CPUs)",
         f"- **Python** {ctx['python']}, **zstd** {ctx['zstd']}, **SQLite** {ctx['sqlite']}",
         f"- **ORBIS** {ctx['orbis_version']}, commit `{ctx['orbis_commit'][:7]}`"
@@ -344,45 +353,17 @@ def render(results: dict[str, Any], json_name: str) -> str:
         "zstd 3)",
         "",
     ]
-    rows = []
-    for c in ALL_CORPORA:
-        r = find(results, c, default, timed=True) or find(results, c, default)
-        info = results["corpora"][c]
-        if r is None:
-            continue
-        rows.append(
-            [
-                f"`{c}`",
-                f"{info['versions']:,}",
-                mb(r["logical_bytes"]),
-                mb(r["file_bytes"]),
-                f"**{pct(r['savings'])}**",
-                num(r["dedup_ratio"]),
-                num(r["compression_ratio"]),
-                num(mbps(r, "ingest_seconds")),
-                num(mbps(r, "chunk_seconds")),
-                num(mbps(r, "rebuild_seconds")),
-                f"{num(r['read_median_ms'], 2)} / {num(r['read_p95_ms'], 2)}",
-            ]
-        )
-    lines += list(
-        _table(
-            [
-                "Corpus",
-                "Versions",
-                "Logical MB",
-                "Stored MB",
-                "Savings",
-                "Dedup",
-                "Compression",
-                "Ingest MB/s",
-                "Chunker alone MB/s",
-                "Rebuild MB/s",
-                "One read ms (median / p95)",
-            ],
-            rows,
-        )
-    )
+    lines += _corpus_table(results, default)
+    shipped = shipped_label(results)
+    lines += [
+        "",
+        f"## Per corpus, the settings the store ships with ({shipped})",
+        "",
+        "These are the defaults `orbis memory` uses after this run's sweep. Where this run didn't measure a "
+        "corpus or a timing at these settings, the table says so; the numbers above are unchanged.",
+        "",
+    ]
+    lines += _corpus_table(results, shipped)
     lines += [
         "",
         "Ingest is the whole store, as an agent or the owner would see it: the secret check, chunking, "
@@ -417,7 +398,8 @@ def render(results: dict[str, Any], json_name: str) -> str:
         )
     lines += list(_table(["Corpus", "Store", *BASELINE_ORDER, "Store loses to"], rows))
     lines += ["", "Baselines:", ""]
-    lines += [f"- `{n}`: {d}" for n, d in results["baseline_descriptions"].items() if n != "raw"]
+    described = results["baseline_descriptions"]
+    lines += [f"- `{n}`: {described[n]}" for n in BASELINE_ORDER if n in described]
     lines += ["", "## What each part adds (savings)", ""]
     rows = []
     for c in ALL_CORPORA:
@@ -473,6 +455,67 @@ def render(results: dict[str, Any], json_name: str) -> str:
     return "\n".join(lines)
 
 
+CORPUS_HEADER = [
+    "Corpus",
+    "Versions",
+    "Logical MB",
+    "Stored MB",
+    "Savings",
+    "Dedup",
+    "Compression",
+    "Ingest MB/s",
+    "Chunker alone MB/s",
+    "Rebuild MB/s",
+    "One read ms (median / p95)",
+]
+
+
+def _corpus_table(results: dict[str, Any], label: str) -> list[str]:
+    """One row per corpus at ``label``. Timings come only from timed runs; size-only runs' timings were
+    measured under parallel load without disk syncing, so they are shown as not timed."""
+    rows = []
+    untimed = "not timed in this run"
+    for c in ALL_CORPORA:
+        info = results["corpora"][c]
+        timed = find(results, c, label, timed=True)
+        r = timed or find(results, c, label)
+        if r is None:
+            rows.append([f"`{c}`", f"{info['versions']:,}", "not measured in this run", *[""] * 8])
+            continue
+        speed = [
+            num(mbps(r, "ingest_seconds")),
+            num(mbps(r, "chunk_seconds")),
+            num(mbps(r, "rebuild_seconds")),
+            f"{num(r['read_median_ms'], 2)} / {num(r['read_p95_ms'], 2)}",
+        ]
+        rows.append(
+            [
+                f"`{c}`",
+                f"{info['versions']:,}",
+                mb(r["logical_bytes"]),
+                mb(r["file_bytes"]),
+                f"**{pct(r['savings'])}**",
+                num(r["dedup_ratio"]),
+                num(r["compression_ratio"]),
+                *(speed if timed else [untimed, "", "", ""]),
+            ]
+        )
+    return list(_table(CORPUS_HEADER, rows))
+
+
+def _dedup_sentence(results: dict[str, Any], label: str, what: str) -> str | None:
+    r = find(results, "notes", label)
+    if r is None or not r["dedup_ratio"]:
+        return None
+    dedup = float(r["dedup_ratio"])
+    shared = 100 * (1 - 1 / dedup)
+    verdict = "deduplication does not help small notes" if dedup < 1.15 else "deduplication helps small notes"
+    return (
+        f"At {what} (`{label}`), {verdict}: the dedup ratio is {dedup:.3f}, so {shared:.1f}% of the bytes "
+        f"were repeats the store could share, and the savings are {pct(r['savings'])}."
+    )
+
+
 def _notes_section(results: dict[str, Any]) -> list[str]:
     default = results["pre_sweep_default"]["label"]
     groups = results["note_groups"]
@@ -480,21 +523,17 @@ def _notes_section(results: dict[str, Any]) -> list[str]:
     lines = ["", "## Small notes (`notes`), reported separately", ""]
     if r is None:
         return lines
-    dedup = r["dedup_ratio"] or 1.0
-    if dedup < 1.15:
-        sentence = (
-            "**Deduplication does not help small notes:** at default settings the dedup ratio is "
-            f"{dedup:.3f}, "
-            f"so only {100 * (1 - 1 / dedup):.1f}% of the bytes were repeats the store could share. "
-            "Almost all "
-            "of the savings come from compression."
-        )
-    else:
-        sentence = (
-            f"Deduplication helps small notes somewhat: the dedup ratio at default settings is {dedup:.3f}, "
-            f"so {100 * (1 - 1 / dedup):.1f}% of the bytes were shared."
-        )
-    lines += [sentence, ""]
+    shipped = shipped_label(results)
+    sentences = [_dedup_sentence(results, default, "the default before the sweep, 8 KiB pieces")]
+    if shipped != default:
+        sentences.append(_dedup_sentence(results, shipped, "the settings the store ships with"))
+    lines += [
+        "**Whether deduplication helps small notes depends on the piece size.** "
+        + " ".join(x for x in sentences if x)
+        + " A note smaller than one piece is stored whole again each time it changes; smaller pieces let "
+        "the unchanged parts of an edited note be shared.",
+        "",
+    ]
     per = (r["file_bytes"] - r["piece_bytes"]) / r["versions"] if r["versions"] else 0
     lines += [
         f"All overhead is counted: the file is {mb(r['file_bytes'])} MB for {r['versions']:,} stored "

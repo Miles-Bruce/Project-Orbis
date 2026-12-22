@@ -18,8 +18,9 @@ reported in the trace and the recorded response is served anyway, which keeps ol
 an intentional prompt change.
 
 Opaque provider data (for example Claude's thinking blocks) is not recorded: replay never sends anything to
-a provider, so it is not needed. Recordings contain prompts and file contents: they stay on your computer
-unless you share them. Values of configured secret environment variables are redacted before writing.
+a provider, so it is not needed. Recordings contain prompts and file contents: the recording file stays on
+your computer unless you share it, but those prompts were sent to the model provider when the run was
+recorded. Values of configured secret environment variables are redacted before writing.
 """
 
 from __future__ import annotations

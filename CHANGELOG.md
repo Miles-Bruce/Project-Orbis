@@ -48,7 +48,8 @@ work above). Release notes: [docs/releases/v0.3.1.md](docs/releases/v0.3.1.md).
   of credential shapes is now used for traces, checkpoints, recordings, evidence bundles (including the
   diff), and errors shown on screen or returned to an MCP caller; on `main` the memory store uses it too.
   `orbis export --include-files` refuses a file that holds a secret or a key shape. Traces written before
-  the fix are not changed.
+  the fix are not changed. Prompts, including any key an agent read, are still sent to the model provider
+  the run uses; this fix covers ORBIS's own records, not what was sent.
 
 ## [0.3.0] - 2026-12-22
 

@@ -326,8 +326,10 @@ or uses the network, CI green on Linux and Windows. **No package other than `bac
     per piece in SQLite's 4 KiB pages, which is why random data grows by 7.5% instead of the 0 to 2%
     expected. The store's gains are what an archive can't do: read any version alone in about 0.1 ms,
     check every read, forget one item, keep scopes apart.
-  - **Deduplication does not help small notes** (dedup ratio 1.01). A zstd dictionary does: +27 points.
-    Notes under 1 KB still take more room stored than raw (-54%, or -36% with a dictionary).
+  - **For small notes, deduplication depends on the piece size:** with 8 KiB pieces it doesn't help (dedup
+    ratio 1.01, savings 11.3%); with the 2 KiB pieces the store now ships with, 25% of the bytes are shared
+    (ratio 1.34, savings 29.7%). A zstd dictionary adds about 27 points at 8 KiB. Notes under 1 KB still take
+    more room stored than raw at every setting (-54% at 8 KiB, about -36% at best with a dictionary).
   - **Ingest is limited by the disk, not the chunker:** each stored version is one durable transaction,
     about 15 ms on this laptop, so many small items store at under 1 MB/s while the chunker alone runs at
     about 14 MB/s.

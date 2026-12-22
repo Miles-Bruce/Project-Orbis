@@ -112,7 +112,10 @@ def test_the_smoke_report_is_complete(smoke: tuple[dict[str, Any], str, bool]) -
     for check in checks:
         assert check["expectation"] in report
     # The notes section always carries a plain sentence about deduplication.
-    assert "Deduplication does not help small notes" in report or "Deduplication helps small notes" in report
+    assert "Whether deduplication helps small notes depends on the piece size" in report
+    assert "## Per corpus, the settings the store ships with" in report
+    assert results["shipped"]["label"] == "cdc-2k-z19"
+    assert {(c, "cdc-2k-z19") for c in corpora.ALL_CORPORA} <= timed
 
 
 def test_the_results_name_no_host_user_folder_or_path(smoke: tuple[dict[str, Any], str, bool]) -> None:

@@ -20,6 +20,7 @@ from typing import Any
 
 from ... import __version__
 from .. import codec
+from ..store import STORE_CHUNKER, STORE_LEVEL
 from . import corpora as corpora_mod
 from .baselines import DESCRIPTIONS, baselines
 from .corpora import ALL_CORPORA, FULL, NOTE_GROUPS, SMOKE, TEXT_CORPORA, Corpus, git
@@ -40,6 +41,8 @@ from .runner import (
 )
 
 SCHEMA = "orbis-memory-benchmark/1"
+# What the store ships with (its defaults when the suite runs), measured on every corpus.
+SHIPPED = Setting("cdc", STORE_CHUNKER.avg_size, STORE_LEVEL)
 
 
 def _git_out(repo: Path, *args: str) -> str:
@@ -174,6 +177,8 @@ def run_suite(
         size_jobs += [Job("notes", s, group=g) for g, _, _ in NOTE_GROUPS for s in settings]
         size_jobs += [Job(c, v) for c in ALL_CORPORA for v in VARIANTS]
         size_jobs += [Job("notes", v, group=g) for g, _, _ in NOTE_GROUPS for v in VARIANTS]
+        size_jobs += [Job(c, SHIPPED) for c in ALL_CORPORA]
+        size_jobs += [Job("notes", SHIPPED, group=g) for g, _, _ in NOTE_GROUPS]
         log(f"size runs: {len(set(size_jobs))} jobs on {workers} workers")
         sized = run_parallel(size_jobs, files, workers)
 
@@ -181,6 +186,7 @@ def run_suite(
         ranked = sorted(totals.values(), key=lambda t: (t["file_bytes"], t["setting"]["label"]))
         top = [_setting_from(t["setting"]) for t in ranked[:2]]
         timed_jobs = [Job(c, PRE_SWEEP_DEFAULT, timed=True) for c in ALL_CORPORA]
+        timed_jobs += [Job(c, SHIPPED, timed=True) for c in ALL_CORPORA]
         compare = [Setting("cdc", 8 * KIB, level) for level in grid.levels]
         timed_jobs += [Job(c, s, timed=True) for c in TEXT_CORPORA for s in {*compare, *top}]
         log(f"timed runs: {len(set(timed_jobs))} jobs, {repeats} times each, one at a time")
@@ -210,6 +216,7 @@ def run_suite(
             "dictionaries": list(grid.dictionaries),
         },
         "pre_sweep_default": PRE_SWEEP_DEFAULT.describe(),
+        "shipped": SHIPPED.describe(),
         "corpora": {n: c.summary() for n, c in corpora.items()},
         "note_groups": [g for g, _, _ in NOTE_GROUPS],
         "baseline_descriptions": DESCRIPTIONS,
