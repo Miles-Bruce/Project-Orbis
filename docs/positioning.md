@@ -1,7 +1,7 @@
 # ORBIS positioning: who it is for, and why they would choose it
 
 > Status: **reviewed 2026-12-12.** §7 items 1 to 3 were adopted for Milestone 2 ([decisions.md](decisions.md), D-009);
-> §7 item 4 (moving "ORBIS as an MCP server" earlier) is **waiting for the owner's decision**.
+> §7 item 4 (moving "ORBIS as an MCP server" earlier) was **adopted on 2026-12-22** (D-017): it becomes M2.5.
 > Written 2026-12-11, after Milestone 1 was built. Competitor facts were checked on 2026-12-10 and 2026-12-11 (sources at the end).
 > Comparison articles go out of date fast, so check them again before quoting them publicly.
 
@@ -153,8 +153,8 @@ clear order** so M2 delivers usefulness and the evidence story, not just feature
    trace, verifier results and final hash, ready to hand to a reviewer. It's small, and it directly serves ranked users 1 to 3.
 4. **Consider moving "ORBIS as an MCP server" from M6 into late M2 or M3.** A single `run_task_contract`
    tool would let Claude Code, IDEs and other agents use ORBIS without switching frameworks. That is the
-   cheapest way to lower switching cost. *This is an owner decision, still open*, because it changes the
-   roadmap order. Until decided, it stays in M6.
+   cheapest way to lower switching cost. *Adopted (D-017, 2026-12-22):* it becomes Milestone 2.5,
+   before the memory store.
 5. **Keep the memory store at M3.** It's the signature feature, but it only matters once ORBIS is
    doing real jobs worth remembering.
 

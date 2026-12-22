@@ -9,6 +9,8 @@
 flowchart LR
     M0["M0<br/>Planning +<br/>repo foundation"] --> M1["M1<br/>Single-agent<br/>secure harness"]
     M1 --> M2["M2<br/>Provider independence,<br/>MCP tools, approvals,<br/>resume, record/replay"]
+    M2 --> M25["M2.5<br/>ORBIS as an<br/>MCP server"]
+    M25 --> M3
     M1 --> M3["M3<br/>Tiny-pieces<br/>memory store"]
     M2 --> M4["M4<br/>Bounded<br/>multi-agent teams"]
     M3 --> M5
@@ -59,8 +61,16 @@ Planned in detail and approved (D-010): [milestone-2.md](milestone-2.md). Follow
 positioning review ([positioning.md](positioning.md) §7, decision D-009), M2 adds a **useful-job exit
 test**, a fixed **build order**, and an **`orbis export` evidence bundle**.
 
-> **Decided (D-010, O1):** "ORBIS as an MCP server" (one `run_task_contract` tool) stays in M6 for now and is
-> revisited after M2.
+> **Decided (D-010, O1):** "ORBIS as an MCP server" stayed in M6 until after M2. **Revisited (D-017):** its
+> local `run_task_contract` part moves to M2.5, before M3.
+
+## M2.5: ORBIS as an MCP server (proposed, D-017)
+
+- `orbis mcp serve`: other tools (Claude Code, IDEs, other agents) hand ORBIS a Task Contract through one
+  MCP tool, `run_task_contract`, and get back the checked result. The caller is untrusted: it can pick only
+  the operator's agents, and a whole-session budget stops runaway spending.
+- Moved here from M6 by the owner (D-017, resolving O1). M6 keeps A2A, HTTP and `recall_memory`.
+- Plan: [milestone-2-5.md](milestone-2-5.md), waiting for approval.
 
 ## M3: Tiny-pieces memory store
 
@@ -107,7 +117,8 @@ Design: [memory-store.md](memory-store.md).
 
 - **A2A v1.0:** generate Agent Cards from genomes; accept A2A tasks (mapped onto Task Contracts so the same
   governance applies); delegate to external A2A agents as governed, high-risk tools.
-- **ORBIS as an MCP server:** expose "run task contract" and "recall memory" to other agents.
+- **ORBIS as an MCP server, continued:** "recall memory", and remote access over HTTP (the local
+  `run_task_contract` server comes earlier, in M2.5).
 - HTTP API (FastAPI) as the transport for the above.
 - **Exit:** an external A2A agent and an MCP client each complete a task through ORBIS under full
   governance and tracing.

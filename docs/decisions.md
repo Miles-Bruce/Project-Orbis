@@ -2,6 +2,15 @@
 
 Each entry records what was decided, by whom, when, and why. Newest first.
 
+## D-017: ORBIS as an MCP server comes next, before the memory store (owner, 2026-12-22)
+
+Resolves O1 (D-010). After Milestone 2, the owner chose to build the local `run_task_contract` MCP server
+first, as Milestone 2.5, and then Milestone 3 (the memory store). Reason: it is the cheapest way to let
+people use ORBIS from the tools they already have ([positioning.md](positioning.md) §7 item 4). The plan,
+[milestone-2-5.md](milestone-2-5.md), waits for the owner's approval before anything is built. The other
+settings chosen when the repository went public: first-time contributors' pull requests still need the
+owner's approval before tests run.
+
 ## D-016: planning material removed before going public (owner, 2026-12-18)
 
 1. The original vision brief (a PDF written as instructions for an AI coding assistant) is replaced by
