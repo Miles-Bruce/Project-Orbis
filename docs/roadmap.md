@@ -64,13 +64,13 @@ test**, a fixed **build order**, and an **`orbis export` evidence bundle**.
 > **Decided (D-010, O1):** "ORBIS as an MCP server" stayed in M6 until after M2. **Revisited (D-017):** its
 > local `run_task_contract` part moves to M2.5, before M3.
 
-## M2.5: ORBIS as an MCP server (proposed, D-017)
+## M2.5: ORBIS as an MCP server (approved D-018, being built)
 
 - `orbis mcp serve`: other tools (Claude Code, IDEs, other agents) hand ORBIS a Task Contract through one
   MCP tool, `run_task_contract`, and get back the checked result. The caller is untrusted: it can pick only
   the operator's agents, and a whole-session budget stops runaway spending.
 - Moved here from M6 by the owner (D-017, resolving O1). M6 keeps A2A, HTTP and `recall_memory`.
-- Plan: [milestone-2-5.md](milestone-2-5.md), waiting for approval.
+- Plan: [milestone-2-5.md](milestone-2-5.md), approved with three changes (D-018).
 
 ## M3: Tiny-pieces memory store
 

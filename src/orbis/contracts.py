@@ -459,6 +459,40 @@ class McpServer(_Strict):
     )
 
 
+class McpServeSettings(_Strict):
+    """``orbis mcp serve`` (M2.5): what a caller of ORBIS's own MCP server may use. The caller is untrusted:
+    it picks one of these agents by name and sends a Task Contract; everything else stays the operator's."""
+
+    agents: dict[Slug, str] = Field(
+        min_length=1,
+        description="The only agents a caller can choose: name -> agent genome file (relative paths are "
+        "relative to the policy file's folder).",
+    )
+    project_roots: list[Slug] = Field(
+        default_factory=list,
+        description="Names from project_roots that a caller may start from. Default: none, because what a "
+        "run reads can come back to the caller in its deliverables.",
+    )
+    max_runs: int = Field(20, ge=1, le=10_000, description="Most runs per server session.")
+    max_total_cost_usd: float = Field(
+        1.0,
+        ge=0,
+        description="Most estimated cost per server session, across all runs. Each run's worst-case budget "
+        "is checked against what is left before it starts.",
+    )
+    max_result_chars: int = Field(
+        50_000, ge=0, le=1_000_000, description="Most characters of deliverables returned to the caller."
+    )
+
+    @field_validator("agents")
+    @classmethod
+    def _paths_given(cls, value: dict[str, str]) -> dict[str, str]:
+        for name, path in value.items():
+            if not path.strip():
+                raise ValueError(f"agent {name!r} needs a genome file path")
+        return value
+
+
 def _default_prices() -> dict[str, Price]:
     return {k: Price(input_per_mtok=i, output_per_mtok=o) for k, (i, o) in DEFAULT_PRICES.items()}
 
@@ -505,6 +539,11 @@ class HarnessPolicy(_Strict):
         ge=1,
         exclude_if=lambda v: v == DEFAULT_PROJECT_MAX_FILES,
         description="Most files a project copy may have.",
+    )
+    mcp_server: McpServeSettings | None = Field(
+        None,
+        exclude_if=_is_none,
+        description="Settings for `orbis mcp serve`, ORBIS's own MCP server. Without them it won't start.",
     )
     secret_env_vars: list[str] = Field(
         default_factory=lambda: [
@@ -562,6 +601,10 @@ class HarnessPolicy(_Strict):
         for name in LIMIT_FIELDS:
             if getattr(self.defaults, name) > getattr(self.ceilings, name):
                 raise ValueError(f"defaults.{name} is above ceilings.{name}")
+        if self.mcp_server is not None:
+            unknown = sorted(set(self.mcp_server.project_roots) - set(self.project_roots))
+            if unknown:
+                raise ValueError(f"mcp_server.project_roots names {unknown}, which are not in project_roots")
         return self
 
     def price_table(self) -> dict[str, tuple[float, float]]:

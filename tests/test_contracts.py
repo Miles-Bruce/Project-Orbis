@@ -152,3 +152,48 @@ def test_local_example_files_are_valid() -> None:
     assert genome.model.provider in policy.endpoints
     assert policy.endpoints["ollama"].base_url == "http://localhost:11434/v1"
     assert policy.price_table()["ollama/*"] == (0.0, 0.0)
+
+
+# ------------------------------------------------------------------- mcp_server section (M2.5 step 0)
+
+
+def test_mcp_server_section_is_optional_and_leaves_existing_policy_hashes_alone() -> None:
+    policy = HarnessPolicy()
+    assert policy.mcp_server is None
+    assert "mcp_server" not in policy.model_dump(mode="json")
+
+
+def test_mcp_server_defaults_are_the_owners_choice() -> None:
+    policy = HarnessPolicy.model_validate({"mcp_server": {"agents": {"writer": "agents/writer.yaml"}}})
+    settings = policy.mcp_server
+    assert settings is not None
+    assert (settings.max_runs, settings.max_total_cost_usd) == (20, 1.0)  # D-018
+    assert settings.project_roots == []  # no project folder for callers unless listed
+    assert settings.max_result_chars == 50_000
+
+
+@pytest.mark.parametrize(
+    ("section", "message"),
+    [
+        ({"agents": {}}, "at least 1"),
+        ({"agents": {"writer": "  "}}, "needs a genome file path"),
+        ({"agents": {"Bad Name": "a.yaml"}}, "pattern"),
+        ({"agents": {"writer": "a.yaml"}, "max_runs": 0}, "greater than or equal to 1"),
+        ({"agents": {"writer": "a.yaml"}, "max_total_cost_usd": -1}, "greater than or equal to 0"),
+        ({"agents": {"writer": "a.yaml"}, "allow_apply": True}, "Extra inputs"),
+        ({"agents": {"writer": "a.yaml"}, "project_roots": ["docs"]}, "not in project_roots"),
+    ],
+)
+def test_bad_mcp_server_settings_are_refused(section: dict[str, object], message: str) -> None:
+    with pytest.raises(ContractError, match=message):
+        parse_document({"orbis_policy": "1", "mcp_server": section})
+
+
+def test_mcp_server_may_list_a_configured_project_root(tmp_path: Path) -> None:
+    policy = HarnessPolicy.model_validate(
+        {
+            "project_roots": {"docs": str(tmp_path)},
+            "mcp_server": {"agents": {"writer": "a.yaml"}, "project_roots": ["docs"]},
+        }
+    )
+    assert policy.mcp_server is not None and policy.mcp_server.project_roots == ["docs"]

@@ -1,7 +1,7 @@
 # Milestone 2.5: ORBIS as an MCP server
 
-> Status: **proposed, waiting for the owner's approval.** Nothing here is built yet. The owner chose on
-> 2026-12-22 to build this before Milestone 3 (D-017). Last reviewed: 2026-12-22.
+> Status: **approved 2026-12-22 with three changes (D-018), being built.** The owner chose on 2026-12-22 to
+> build this before Milestone 3 (D-017). Last reviewed: 2026-12-22.
 
 ## Goal
 
@@ -52,19 +52,30 @@ the author of a task file. It can ask, but it cannot widen anything.
 - **Sensitive tool calls are refused.** Approvals need a person at a terminal, and the server's terminal is
   the protocol itself. Asking the person through the calling tool (MCP "elicitation") is possible later,
   but the calling tool might approve automatically, so it is out of scope for now.
+- **Project folders only if you list them for the server.** A caller can start from a project folder only
+  if it is listed under `mcp_server.project_roots` in the policy. The default is none, because whatever a
+  run reads can come back to the caller in its deliverables (T39).
 - **A project-folder task never changes your real folder.** It works on a copy, as always. There is no
   `apply` tool: you review with `orbis diff` and apply yourself with `orbis apply`.
 - **A whole-session budget:** besides each task's own limits, `orbis mcp serve` stops accepting runs once
   the session's total estimated cost or number of runs reaches the operator's limit. This stops a caller
   stuck in a loop (or tricked into one) from spending without end.
 - **One run at a time.** A second call while one is running gets a clear "busy" answer.
+- **Progress updates.** If the calling tool asks for them (an MCP progress token), ORBIS sends a short
+  update as the run goes: each model step, each tool call, verification, the end.
 - **Cancelling works.** If the calling tool cancels the request, ORBIS cancels the run, which ends
-  `cancelled` in the trace.
+  `cancelled` in the trace. **A caller's timeout counts as a cancel:** when the calling tool gives up
+  waiting it sends a cancel, so the run stops at its next step and is recorded as `cancelled`; if the
+  calling tool simply closes the connection, ORBIS cancels the run the same way. A model call already
+  under way finishes first (and is paid for), because ORBIS checks for a cancel between steps.
 
 ## What the caller gets back
 
 - The status (`succeeded`, `failed`, `budget_exceeded`, ...) and each verifier's result. The caller wrote
   the verifiers, so it may see them; the agent doing the work still never does.
+- **A plain statement that the caller wrote the verifiers**, so `succeeded` means the caller's own checks
+  passed, not that ORBIS or the operator judged the work. The same statement is in the run's trace, so it
+  travels with `orbis trace` and evidence bundles.
 - Steps, tool calls, tokens, estimated cost, the run id and the final trace hash.
 - The deliverable files' contents, capped in size and labelled as model output, and for a project task the
   list of changed files.
@@ -84,6 +95,7 @@ mcp_server:
   max_runs: 20                    # per server session
   max_total_cost_usd: 1.00        # per server session, across all runs
   max_result_chars: 50000         # deliverables returned to the caller
+  project_roots: []               # project_roots names a caller may use (default: none)
 ```
 
 Started by the calling tool, for example in Claude Code:
@@ -133,7 +145,11 @@ docs in the same change, no test spends money or uses the network, CI green on L
 9. Every served run is in the normal run history, with the MCP origin and the caller's self-reported
     name recorded.
 10. No real folder is ever changed by the server.
-11. The README and the threat model describe all of this, including what isn't protected.
+11. A caller can use only the project folders listed under `mcp_server.project_roots`; none by default.
+12. Every result and every served run's trace says the verifiers were written by the caller.
+13. Progress updates are sent when asked for; a cancel, a caller's timeout or a closed connection cancels
+    the run and the trace records it.
+14. The README and the threat model describe all of this, including what isn't protected.
 
 ## Threat model additions (proposed)
 
@@ -143,6 +159,7 @@ docs in the same change, no test spends money or uses the network, CI green on L
 | T36 | **Spending in a loop:** a caller calls again and again | Session limits on runs and on total worst-case cost; one run at a time |
 | T37 | **Protocol confusion:** stray output on stdout, huge or malformed messages | Only protocol messages on stdout; per-message size cap; strict parsing; unknown methods get standard errors |
 | T38 | **A caller fakes its identity** | The caller's name is recorded but labelled unverified and never used for a decision |
+| T39 | **Data leaves through returned deliverables:** a caller asks a task to read files from a project folder and copy them into a deliverable, which is sent back to it (and from there possibly to wherever the calling tool sends things) | No project folder unless the operator lists it under `mcp_server.project_roots` (none by default); files named like secrets are never copied into a workspace; returned text is capped by `max_result_chars`; every returned file is in the trace |
 
 What it **cannot** protect: whatever the calling tool does with the answer, and anything the calling tool
 can do on its own outside ORBIS. ORBIS governs only the work it is given.
@@ -155,11 +172,13 @@ can do on its own outside ORBIS. ORBIS governs only the work it is given.
 - Approvals through the calling tool (elicitation), running several tasks at once, and asynchronous "tasks".
 - Applying changes to a real folder.
 
-## Owner decisions needed
+## Owner decisions (answered 2026-12-22, D-018)
 
-1. **Approve this plan** (or change it) before I build anything.
-2. **The default session limits** when the policy doesn't set them. Proposed: 20 runs and $1.00 per session.
-   A real model can still only be used if the policy prices it, as today.
+1. **Approved,** with three changes, all included above: project folders only when listed under
+   `mcp_server.project_roots` (none by default, T39); every result and trace says the caller wrote the
+   verifiers; progress updates, with a caller's timeout cancelling and recording the run.
+2. **Default session limits:** 20 runs and $1.00 per session. A real model can still only be used if the
+   policy prices it, as today.
 
 Sources: the protocol version was checked on 2026-12-22 against the MCP specification's changelog
 (<https://modelcontextprotocol.io/specification/latest/changelog>) and the 2026-07-28 release post

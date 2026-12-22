@@ -2,6 +2,18 @@
 
 Each entry records what was decided, by whom, when, and why. Newest first.
 
+## D-018: Milestone 2.5 approved with three changes (owner, 2026-12-22)
+
+[milestone-2-5.md](milestone-2-5.md) is approved, with:
+
+1. A caller can use only project folders listed under `mcp_server.project_roots` in the policy; the default
+   is none. New threat-model row T39: data leaving through returned deliverables.
+2. Every result and every served run's trace says the verifiers were written by the caller, so
+   "succeeded" means the caller's own checks passed.
+3. MCP progress updates during a run; a caller's timeout cancels the run and is recorded.
+
+Default session limits: 20 runs and $1.00. Everything else as written.
+
 ## D-017: ORBIS as an MCP server comes next, before the memory store (owner, 2026-12-22)
 
 Resolves O1 (D-010). After Milestone 2, the owner chose to build the local `run_task_contract` MCP server
