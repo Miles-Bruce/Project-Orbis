@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING, Any
 from .contracts import REVIEW_FOLDER, AgentReview, TaskContract, parse_document
 from .delegation import DelegateLimits, Refused, end_child, slice_limits, start_child
 from .errors import ContractError, WorkspaceError
+from .redaction import valid_unicode
 from .team import REVIEW_TOOLS, Lineage
 from .verify import CheckResult
 
@@ -148,11 +149,22 @@ def run_review(run: _Run, plan: RunPlan, spec: AgentReview, workspace: Workspace
     return check
 
 
+def _no_repeats(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    """``{"verdict": "fail", "verdict": "pass"}`` would otherwise count as a pass: the last one wins."""
+    found = dict(pairs)
+    if len(found) != len(pairs):
+        raise ValueError("a key is given twice")
+    return found
+
+
 def read_verdict(child: _Run, name: str, paths: list[str], criteria: int) -> CheckResult:
     if child.status != "succeeded":
         return CheckResult(name, False, f"the reviewer gave no valid verdict (its run ended {child.status})")
     text = child.open_workspace().read_bytes(VERDICT)[0].decode("utf-8")
-    verdict = json.loads(text)  # the schema check has just passed on this file
+    try:  # the schema check has just passed on this file, but it can't see a key that was given twice
+        verdict = valid_unicode(json.loads(text, object_pairs_hook=_no_repeats))
+    except ValueError as exc:
+        return CheckResult(name, False, f"the reviewer gave no clear verdict ({exc})")
     if verdict["verdict"] != "pass":
         findings = tuple(
             f"({f['criterion']}) {f['problem']}" if f["criterion"] <= criteria else str(f["problem"])

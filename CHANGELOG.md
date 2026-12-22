@@ -37,6 +37,18 @@ Milestone 4, agent teams ([plan](docs/milestone-4.md)), on the branch `m4-agent-
   words are pre-written, and it says so.
 - `orbis run --live` and `orbis resume --live`: one view that changes in place, for one agent or a team.
 
+### Fixed
+
+Found by trying to break the code (branch `night-review`); the first two affect earlier versions too:
+
+- Text that isn't valid Unicode (half of a surrogate pair, which JSON can carry) in a model's reply, a tool's
+  output or a path stopped a run with an internal error. It is now replaced, or refused in a path.
+- Unusual line separators (such as U+2028) in a model's text made a recording unreadable.
+- Secrets are redacted in dictionary keys too, not only in values.
+- A reviewer's verdict that gives a key twice ("fail" and "pass") no longer counts as a pass.
+- A damaged recording without a provider or model is refused with a clear message.
+- The text of `orbis demo` breaks at spaces in a narrow terminal.
+
 ## [0.4.0] - 2026-12-23
 
 Prepared, not published yet. Release notes: [docs/releases/v0.4.0.md](docs/releases/v0.4.0.md).

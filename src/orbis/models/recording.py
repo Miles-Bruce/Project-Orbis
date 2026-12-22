@@ -278,7 +278,7 @@ class ReplayAdapter(ModelAdapter):
         try:
             if p.stat().st_size > MAX_RECORDING_BYTES:
                 raise ContractError(f"recording {p} is larger than {MAX_RECORDING_BYTES} bytes")
-            lines = [ln for ln in p.read_text(encoding="utf-8").splitlines() if ln.strip()]
+            lines = [ln for ln in p.read_text(encoding="utf-8").split("\n") if ln.strip()]
         except OSError as exc:
             raise ContractError(f"cannot read recording {p}: {exc.strerror or exc}") from None
         try:
@@ -295,6 +295,8 @@ class ReplayAdapter(ModelAdapter):
         if not records or not isinstance(records[0], dict) or records[0].get("orbis_recording") != FORMAT:
             raise ContractError(f"{p} is not an ORBIS recording (format {FORMAT})")
         header, turns = records[0], []
+        if "provider" not in header or "model" not in header:
+            raise ContractError(f"recording {p} is damaged: the first line has no provider or model")
         extras: dict[str, list[dict[str, Any]]] = {kind: [] for kind in EXTRA_KINDS}
         for line_no, rec in enumerate(records[1:], start=2):
             kind = next(iter(rec)) if isinstance(rec, dict) and len(rec) == 1 else None

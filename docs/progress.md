@@ -12,6 +12,9 @@ Where the build stands and how to continue. Updated with every working step.
 | 4 | Plan M4: [milestone-4.md](milestone-4.md) | done; waits for the owner's review | same branch |
 | 5 | Build M4 with scripted models: [status](milestone-4.md#acceptance-status-2026-12-23) | done, except the comparison on real models, which waits for the owner | branch `m4-agent-teams`, made from the branch above |
 | 6 | Plan M5: [milestone-5.md](milestone-5.md); build the parts that need no approval | built, waiting for review | branch `m5-demo`, made from `m4-agent-teams` |
+| 7 | Try to break the night's code; fix what breaks; random team test | done | branch `night-review`, made from `m5-demo` |
+| 8 | Plan M6 (connections with other agents) | in progress | same branch |
+| 9 | Build M6's safe parts | not started | branch `m6-interop`, to be made from `night-review` |
 
 What needs the owner's yes: [pending-approvals.md](pending-approvals.md).
 
