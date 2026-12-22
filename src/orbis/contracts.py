@@ -299,6 +299,14 @@ class TaskContract(_Strict):
         description="If set, the agent may write only these folders ('docs/') and files ('CHANGELOG.md'). "
         "Required with project.",
     )
+    memory_scope: list[ScopeGrant] | None = Field(
+        None,
+        exclude_if=_is_none,
+        min_length=1,
+        max_length=20,
+        description="If set, the run may use only these of the agent's memory scopes ('private', "
+        "'project:<name>'). It can narrow the agent's scopes, never add to them.",
+    )
     allowed_tools: list[ToolName] = Field(default_factory=list)
     autonomy: Autonomy = "supervised"
     limits: Limits = Limits()
@@ -316,6 +324,8 @@ class TaskContract(_Strict):
         paths = [i.path for i in self.inputs]
         if len(paths) != len(set(paths)):
             raise ValueError("inputs contain the same path more than once")
+        if self.memory_scope is not None and len(set(self.memory_scope)) != len(self.memory_scope):
+            raise ValueError("memory_scope lists the same scope more than once")
         return self
 
     @model_validator(mode="after")

@@ -30,6 +30,7 @@ class ToolContext:
     workspace: Workspace
     policy: HarnessPolicy
     mcp: Any = None  # the run's McpBackend when MCP tools are granted (see orbis.mcp)
+    memory: Any = None  # the run's MemoryBackend when memory tools are granted (see orbis.memory.agent_tools)
     deadline: float | None = None  # time.monotonic() value when the run's time is up
 
 

@@ -1,0 +1,10 @@
+# Harness policy for the memory demo. Memory lives in ORBIS's state folder (.orbis/memory.db by default),
+# the same store `orbis memory list project:demo` shows.
+orbis_policy: "1"
+approval_timeout_seconds: 300   # no answer within 5 minutes means no
+memory:
+  # store_risk is not set, so it is 'sensitive': a person approves each memory_store.
+  agents:
+    note-keeper:
+      read: ["project:demo"]
+      write: ["project:demo"]

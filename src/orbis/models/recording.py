@@ -48,7 +48,7 @@ from .base import (
 
 FORMAT = "1"
 MAX_RECORDING_BYTES = 50_000_000
-EXTRA_KINDS = ("mcp_server", "mcp_call", "approval")
+EXTRA_KINDS = ("mcp_server", "mcp_call", "memory_call", "approval")
 
 
 # --------------------------------------------------------------------------------- serialisation

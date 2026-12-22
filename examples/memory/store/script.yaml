@@ -1,0 +1,21 @@
+# Pre-written "model" turns for run 1 (free and offline). The memory_store call is real: approve it and
+# the note is stored in .orbis/memory.db; refuse it and nothing is stored (run 2 then finds nothing).
+orbis_script: "1"
+turns:
+  - text: I'll store the note.
+    tool_calls:
+      - name: memory_store
+        arguments:
+          scope: project:demo
+          name: notes/launch.md
+          content: |
+            # Launch plan
+
+            The launch budget is 42,000 euros.
+
+            The launch is in the small hall on 12 March.
+  - text: Writing the report.
+    tool_calls:
+      - name: write_file
+        arguments: {path: stored.txt, content: "I asked to store project:demo notes/launch.md.\n"}
+  - text: stored.txt is written.

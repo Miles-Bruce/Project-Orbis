@@ -21,6 +21,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from pydantic import BaseModel
+
 from . import __version__
 from .approvals import ApprovalDecision, ApprovalRequest, Approver
 from .bundle import BundleError, export_bundle
@@ -58,6 +60,7 @@ from .errors import (
 )
 from .governance import RunPlan, authorize, resolve_plan
 from .mcp import McpBackend, McpReplay, McpSessions, McpTool, with_mcp_tools
+from .memory.agent_tools import MemoryBackend, MemoryLive, MemoryReplay, with_memory_tools
 from .models import (
     ModelAdapter,
     ModelRequest,
@@ -192,7 +195,9 @@ class Harness:
         self.state_dir = Path(state_dir) if state_dir is not None else default_state_dir()
         self.policy = policy or HarnessPolicy()
         # Operator-approved MCP tools join the registry; their servers start only when a run uses them.
-        self.registry = with_mcp_tools(registry or default_registry(), self.policy)
+        self.registry = with_memory_tools(
+            with_mcp_tools(registry or default_registry(), self.policy), self.policy
+        )
         self.store = Store(self.state_dir, Redactor.from_env(self.policy.secret_names()))
 
     @classmethod
@@ -526,6 +531,7 @@ class _Run:
         self.deadline = 0.0
         self.reported_divergences = 0
         self.mcp: McpBackend | None = None
+        self.memory: MemoryBackend | None = None
         self.approver: Approver | None = None
         self.origin: dict[str, Any] | None = None
         self.approvals = 0
@@ -680,6 +686,7 @@ class _Run:
             self.start_files = workspace_hashes(workspace.root)
             save_originals(self.start_files, workspace, self.task.write_paths, self.originals_dir)
             self.connect_mcp(plan)
+            self.connect_memory(plan)
         except (PolicyViolation, WorkspaceError, McpError) as exc:
             reason = str(exc) if not isinstance(exc, McpError) else f"run rejected: {exc}"
             self.emit("run.rejected", "governance", {"reason": reason})
@@ -706,7 +713,7 @@ class _Run:
             },
         )
         self.deadline = time.monotonic() + plan.limits.timeout_seconds
-        first = UserMessage(build_task_message(self.task, plan.tools, input_sizes))
+        first = UserMessage(build_task_message(self.task, plan.tools, input_sizes, plan.memory))
         return self.drive(plan, workspace, _LoopState([first]))
 
     def drive(self, plan: RunPlan, workspace: Workspace, state: _LoopState) -> RunResult:
@@ -729,6 +736,46 @@ class _Run:
         finally:
             if self.mcp is not None:
                 self.mcp.close()
+            if self.memory is not None:
+                self.memory.close()
+
+    def connect_memory(self, plan: RunPlan) -> None:
+        """Prepare the memory store for a run granted memory tools (it is opened at the first call). A
+        replay serves memory results from the recording and never opens the store."""
+        access = plan.memory
+        if access is None or self.policy.memory is None:
+            return
+        if isinstance(self.adapter, ReplayAdapter):
+            self.memory = MemoryReplay(
+                self.adapter.extras["memory_call"],
+                strict=self.adapter.mode == "strict",
+                divergences=self.adapter.divergences,
+            )
+        else:
+            recorder = self.adapter.record_extra if isinstance(self.adapter, RecordingAdapter) else None
+            self.memory = MemoryLive(
+                self.h.state_dir / "memory.db",
+                self.policy.memory,
+                access,
+                source={
+                    "by": f"agent:{self.genome.ref}",
+                    "via": "memory_store",
+                    "run": self.run_id,
+                    "task": self.task.task_id,
+                },
+                secret_names=self.policy.secret_names(),
+                recorder=recorder,
+            )
+        self.emit(
+            "memory.opened",
+            "harness",
+            {
+                "read": list(access.read),
+                "write": list(access.write),
+                "stored_as": {s: access.stored_as(s) for s in access.read},
+                "replay": isinstance(self.memory, MemoryReplay),
+            },
+        )
 
     def connect_mcp(self, plan: RunPlan) -> None:
         """Start the MCP servers whose tools this run was granted, and check each tool is exactly the one
@@ -771,12 +818,14 @@ class _Run:
     def loop(self, plan: RunPlan, workspace: Workspace, state: _LoopState) -> RunResult:
         assert self.adapter is not None
         limits = plan.limits
-        ctx = ToolContext(workspace=workspace, policy=self.policy, mcp=self.mcp)
+        ctx = ToolContext(workspace=workspace, policy=self.policy, mcp=self.mcp, memory=self.memory)
         specs = tuple(
             ToolSpec(t.name, t.description, t.input_schema())
             for t in (self.h.registry.get(n) for n in plan.tools)
         )
-        system = build_system_prompt(self.genome, external_tools=self.mcp is not None)
+        system = build_system_prompt(
+            self.genome, external_tools=self.mcp is not None, memory=self.memory is not None
+        )
         messages = state.messages
         pending = state.pending
         prices = self.policy.price_table()
@@ -1165,6 +1214,7 @@ class _Run:
         self.save_checkpoint(stage, messages, context, pending)  # what resume decided is now durable
         try:
             self.connect_mcp(plan)
+            self.connect_memory(plan)
         except (McpError, PolicyViolation) as exc:
             if self.mcp is not None:
                 self.mcp.close()
@@ -1282,6 +1332,8 @@ class _Run:
         Time spent waiting is added back to the run's deadline. Decisions are recorded for replay."""
         n = self.approvals
         self.approvals += 1
+        if isinstance(args, BaseModel):  # a built-in tool's validated input
+            args = args.model_dump(mode="json", exclude_none=True)
         server = getattr(tool, "server", None)
         source = f"MCP server '{server}'" if server else "built-in tool"
         risk = str(tool.risk)

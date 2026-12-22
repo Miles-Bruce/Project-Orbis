@@ -1,0 +1,17 @@
+# Pre-written "model" turns for run 2 (free and offline). The search and read are real: they find the
+# note only if run 1 stored it.
+orbis_script: "1"
+turns:
+  - text: Searching memory.
+    tool_calls:
+      - name: memory_search
+        arguments: {query: launch budget}
+  - text: Reading the note.
+    tool_calls:
+      - name: memory_read
+        arguments: {scope: "project:demo", name: notes/launch.md}
+  - text: Writing the answer.
+    tool_calls:
+      - name: write_file
+        arguments: {path: budget.txt, content: "42,000 euros\n"}
+  - text: budget.txt is written.

@@ -9,6 +9,8 @@ Rules:
   the harness asks; see approvals.py). A bounded run granted a sensitive tool is rejected.
 - MCP tools exist only if the operator approved them in the policy, and are sensitive unless the operator
   marked them low risk. A server's own claims about its tools never lower the risk.
+- Memory scopes = genome.memory_scope ∩ task.memory_scope (if set) ∩ policy.memory.agents[agent]. A run
+  granted a memory tool with no scope to use it on (or memory_store with no writable scope) is rejected.
 """
 
 from __future__ import annotations
@@ -17,6 +19,7 @@ from dataclasses import dataclass
 
 from .contracts import LIMIT_FIELDS, AgentGenome, HarnessPolicy, ResolvedLimits, TaskContract
 from .errors import PolicyViolation
+from .memory.agent_tools import MEMORY_TOOLS, MemoryAccess, memory_problems, resolve_access
 from .pricing import lookup_price, price_key
 from .tools import ToolRegistry
 
@@ -27,6 +30,7 @@ class RunPlan:
     limits: ResolvedLimits
     autonomy: str
     notes: tuple[str, ...] = ()
+    memory: MemoryAccess | None = None  # the memory scopes the run may use (None: no memory)
 
 
 def resolve_plan(
@@ -97,10 +101,19 @@ def resolve_plan(
             "enforced; add a price to the harness policy"
         )
 
+    memory, memory_notes = resolve_access(task, genome, policy)
+    errors += memory_problems(effective, memory, policy)
+    if not any(name in MEMORY_TOOLS for name in effective):
+        memory = None  # scopes without a memory tool to use them grant nothing
+    else:
+        notes += memory_notes
+
     if errors:
         raise PolicyViolation("run rejected:\n  - " + "\n  - ".join(errors))
 
-    return RunPlan(tools=tuple(effective), limits=limits, autonomy=autonomy, notes=tuple(notes))
+    return RunPlan(
+        tools=tuple(effective), limits=limits, autonomy=autonomy, notes=tuple(notes), memory=memory
+    )
 
 
 def authorize(name: str, plan: RunPlan) -> str | None:

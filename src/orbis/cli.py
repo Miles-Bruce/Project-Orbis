@@ -481,6 +481,33 @@ def cmd_memory_add(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_memory_copy(args: argparse.Namespace) -> int:
+    """Copy one version of an item into another scope: the only way content moves between scopes. The
+    copy records where it came from, and the secret check runs again as for any store."""
+    store, policy = _memory(args)
+    named = {name: os.environ.get(name, "") for name in policy.secret_names()}
+    with store:
+        info = store.info(args.scope, args.name, args.version)
+        data = store.read(args.scope, args.name, info.version)
+        source = {
+            "by": "owner",
+            "via": "orbis memory copy",
+            "from": f"{info.scope} {info.name} version {info.version}",
+            "from_sha256": info.sha256,
+        }
+        name = args.as_name or args.name
+        result = store.add(args.to_scope, name, data, source=source, named_secrets=named)
+    item = result.item
+    if result.already_stored:
+        _print(f"already stored: {item.scope} {item.name} version {item.version} has exactly this content")
+    else:
+        _print(
+            f"copied {info.scope} {info.name} version {info.version} to {item.scope} {item.name} version "
+            f"{item.version} ({_size(item.size)}, {_size(result.new_stored_bytes)} added)"
+        )
+    return 0
+
+
 def cmd_memory_get(args: argparse.Namespace) -> int:
     store, _policy = _memory(args)
     with store:
@@ -761,7 +788,7 @@ def build_parser() -> argparse.ArgumentParser:
     q.set_defaults(func=cmd_mcp_serve)
 
     p = sub.add_parser(
-        "memory", help="the memory store: add, get, list, search, forget, verify, stats (owner)"
+        "memory", help="the memory store: add, get, list, search, copy, forget, verify, stats (owner)"
     )
     p.add_argument(
         "--policy", type=Path, help="harness policy for memory limits (default: <state-dir>/policy.yaml)"
@@ -789,6 +816,13 @@ def build_parser() -> argparse.ArgumentParser:
     q.add_argument("--limit", type=int, default=10, help="how many results (default 10)")
     q.add_argument("--json", action="store_true")
     q.set_defaults(func=cmd_memory_search)
+    q = mem.add_parser("copy", help="copy one version of an item into another scope (records where from)")
+    q.add_argument("scope", help="the scope to copy from")
+    q.add_argument("name")
+    q.add_argument("to_scope", help="the scope to copy into")
+    q.add_argument("--as", dest="as_name", help="a new name in the target scope (default: the same name)")
+    q.add_argument("--version", type=int, help="a specific version (default: the latest)")
+    q.set_defaults(func=cmd_memory_copy)
     q = mem.add_parser("forget", help="delete an item (one version or all) and compact the file")
     q.add_argument("scope")
     q.add_argument("name")

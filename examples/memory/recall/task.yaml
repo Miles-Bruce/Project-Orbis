@@ -1,0 +1,18 @@
+# Run 2, a separate run: find the launch budget in memory and write it down. The verifier checks it.
+orbis_task: "1"
+task_id: memory-demo-recall
+objective: >-
+  Find the launch budget in memory (scope project:demo) and write budget.txt containing just the
+  amount, like "42,000 euros".
+deliverables: [budget.txt]
+allowed_tools: [memory_search, memory_read, write_file]
+memory_scope: ["project:demo"]
+limits:
+  max_steps: 6
+  max_tool_calls: 5
+  max_cost_usd: 0.10
+  timeout_seconds: 120
+verification:
+  - type: file_contains
+    path: budget.txt
+    text: 42,000 euros

@@ -358,3 +358,17 @@ def test_the_shipped_example_serves_as_its_readme_says(tmp_path: Path) -> None:
     settings = load_policy(policy).mcp_server
     assert settings is not None and (settings.max_runs, settings.max_total_cost_usd) == (20, 1.0)
     assert settings.project_roots == []
+
+
+def test_callers_get_no_memory_even_from_an_agent_the_policy_grants_memory(tmp_path: Path) -> None:
+    folder = EXAMPLES / "memory"
+    memory_policy = yaml.safe_load((folder / "policy.yaml").read_text(encoding="utf-8"))["memory"]
+    data = {"mcp_server": {"agents": {"keeper": str(folder / "agent.yaml")}}, "memory": memory_policy}
+    config = load_serve_config(
+        HarnessPolicy.model_validate(data), tmp_path, tmp_path / "state", folder / "store" / "script.yaml"
+    )
+    assert config.policy.memory is not None and config.policy.memory.agents == {}
+    task = yaml.safe_load((folder / "store" / "task.yaml").read_text(encoding="utf-8"))
+    text, _ = _call(TaskService(config), {"agent": "keeper", "task": task})
+    assert "rejected" in text and "no memory scope is" in text
+    assert not (tmp_path / "state" / "memory.db").exists()

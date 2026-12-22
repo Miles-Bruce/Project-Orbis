@@ -315,6 +315,7 @@ class MemoryStore:
         use_dictionary: bool = False,
         index_text: bool = True,
         index_above: int = INDEX_ABOVE_BYTES,
+        shared: bool = False,
     ) -> None:
         if level is not None and (type(level) is not int or not 1 <= level <= codec.MAX_LEVEL):
             raise MemoryStoreError(f"zstd level must be 1 to {codec.MAX_LEVEL} (or None), got {level!r}")
@@ -328,7 +329,11 @@ class MemoryStore:
         self.index_below = index_above // 2
         self._settings_ids: dict[str, int] = {}
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        self._conn = sqlite3.connect(self.path, timeout=10, isolation_level=None)
+        # shared=True: the caller uses this store from more than one thread, one call at a time (agent tools
+        # run each call in a thread of its own; MemoryLive holds a lock around every call).
+        self._conn = sqlite3.connect(
+            self.path, timeout=10, isolation_level=None, check_same_thread=not shared
+        )
         self._conn.execute("PRAGMA journal_mode=DELETE")  # no write-ahead log keeping deleted data
         self._conn.execute("PRAGMA secure_delete=ON")  # deleted content is overwritten with zeros
         self._conn.execute("PRAGMA foreign_keys=ON")

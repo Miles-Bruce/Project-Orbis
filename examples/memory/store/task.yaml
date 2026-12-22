@@ -1,0 +1,19 @@
+# Run 1: store a note in memory (a person approves the store), then report.
+orbis_task: "1"
+task_id: memory-demo-store
+objective: >-
+  Store this note in the memory scope project:demo as notes/launch.md, then write stored.txt naming
+  the item you stored. The note: "# Launch plan. The launch budget is 42,000 euros. The launch is in the
+  small hall on 12 March."
+deliverables: [stored.txt]
+allowed_tools: [memory_store, write_file]
+memory_scope: ["project:demo"]
+limits:
+  max_steps: 5
+  max_tool_calls: 4
+  max_cost_usd: 0.10
+  timeout_seconds: 120
+verification:
+  - type: file_contains
+    path: stored.txt
+    text: notes/launch.md

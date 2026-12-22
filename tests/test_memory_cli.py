@@ -148,3 +148,42 @@ def test_a_file_whose_name_holds_a_key_is_refused(tmp_path: Path, capsys: pytest
     assert run(state, "add", "project:docs", "note", str(f)) == 1  # the file name goes into the source
     err = capsys.readouterr().err
     assert "the source information contains a GitHub token" in err and key not in err
+
+
+def test_copy_moves_one_version_to_another_scope_and_records_where_from(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from orbis.memory.store import MemoryStore
+
+    state = tmp_path / ".orbis"
+    note = tmp_path / "plan.md"
+    note.write_bytes(b"first\n")
+    assert run(state, "add", "private:helper", "plan.md", str(note)) == 0
+    note.write_bytes(b"second\n")
+    assert run(state, "add", "private:helper", "plan.md", str(note)) == 0
+    capsys.readouterr()
+
+    assert (
+        run(state, "copy", "private:helper", "plan.md", "project:docs", "--version", "1", "--as", "old.md")
+        == 0
+    )
+    assert (
+        "copied private:helper plan.md version 1 to project:docs old.md version 1" in capsys.readouterr().out
+    )
+    assert (
+        run(state, "copy", "private:helper", "plan.md", "project:docs", "--version", "1", "--as", "old.md")
+        == 0
+    )
+    assert "already stored" in capsys.readouterr().out
+    with MemoryStore(state / "memory.db") as s:
+        assert s.read("project:docs", "old.md") == b"first\n"
+        info = s.info("project:docs", "old.md")
+        assert info.source["via"] == "orbis memory copy"
+        assert info.source["from"] == "private:helper plan.md version 1"
+        assert info.source["from_sha256"] == s.info("private:helper", "plan.md", 1).sha256
+        assert [i.name for i in s.list_items("private:helper")] == ["plan.md"]  # the original stays
+
+    assert run(state, "copy", "private:helper", "missing.md", "project:docs") == 1
+    assert "no item" in capsys.readouterr().err
+    assert run(state, "copy", "private:helper", "plan.md", "Project:docs") == 1
+    assert "invalid memory scope" in capsys.readouterr().err

@@ -58,7 +58,7 @@ _COST_SLACK = 1e-9
 
 @dataclass
 class ServeConfig:
-    policy: HarnessPolicy  # as narrowed for callers: only the project roots listed under mcp_server
+    policy: HarnessPolicy  # as narrowed for callers: only the roots listed under mcp_server, no memory
     settings: McpServeSettings
     agents: dict[str, AgentGenome]
     state_dir: Path
@@ -84,7 +84,11 @@ def load_serve_config(
         except ContractError as exc:
             raise ContractError(f"mcp_server agent {name!r}: {exc}") from None
     allowed = {root: policy.project_roots[root] for root in settings.project_roots}
-    narrowed = policy.model_copy(update={"project_roots": allowed})
+    # Callers get no memory in M3: what an agent recalls would go back to an untrusted caller, and what it
+    # stores would reach later runs (T40, T41). The grants are removed, so a run asking for memory tools
+    # is rejected before it starts.
+    memory = policy.memory.model_copy(update={"agents": {}}) if policy.memory is not None else None
+    narrowed = policy.model_copy(update={"project_roots": allowed, "memory": memory})
     return ServeConfig(narrowed, settings, agents, state_dir, script)
 
 
