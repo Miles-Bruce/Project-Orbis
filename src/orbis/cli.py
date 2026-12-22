@@ -38,6 +38,7 @@ from .redaction import Redactor
 from .serve import TaskService, load_serve_config
 from .store import Event, RunRecord, Store
 from .team import AgentRegistry
+from .team_view import load_tree, render_tree, tree_problems
 from .trace import render, safe, summarize, to_jsonl
 
 
@@ -240,6 +241,7 @@ def _report(result: RunResult, as_json: bool) -> None:
                     "checks": [
                         {"check": c.check, "passed": c.passed, "detail": c.detail} for c in result.checks
                     ],
+                    **({"children": result.children} if result.children else {}),
                     "final_hash": result.final_hash,
                     "workspace": str(result.workspace),
                 },
@@ -259,7 +261,10 @@ def _report(result: RunResult, as_json: bool) -> None:
     _print(f"run id: {result.run_id}")
     _print(f"workspace: {result.workspace}")
     _print(f"final trace hash: {result.final_hash}")
-    _print(f"inspect: orbis trace {result.run_id}")
+    if result.children:
+        kinds = ", ".join(f"{safe(c['kind'], 12)} {safe(c['agent'], 30)}" for c in result.children)
+        _print(f"child runs: {len(result.children)} ({kinds}); their use is included above")
+    _print(f"inspect: orbis trace {result.run_id}{' --tree' if result.children else ''}")
 
 
 def _run_line(r: RunRecord) -> str:
@@ -297,6 +302,19 @@ def cmd_status(args: argparse.Namespace) -> int:
 def cmd_trace(args: argparse.Namespace) -> int:
     with Store(args.state_dir or default_state_dir()) as store:
         r = store.find_run(args.run)
+        if args.tree:
+            if args.json:
+                raise ContractError("use either --tree or --json, not both")
+            node = load_tree(store, r.run_id)
+            _print(render_tree(node))
+            if not args.verify:
+                return 0
+            problems = tree_problems(store, node)
+            for problem in problems:
+                _print(f"TRACE TAMPERED: {problem}")
+            if not problems:
+                _print("all traces intact, and linked to each other")
+            return 1 if problems else 0
         events = store.events(r.run_id)
         if args.verify:
             report = store.verify_chain(r.run_id)
@@ -814,6 +832,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("run", help="run id (or a unique part of it)")
     p.add_argument("--json", action="store_true", help="export events as JSON Lines")
     p.add_argument("--verify", action="store_true", help="check the trace's hash chain for tampering")
+    p.add_argument("--tree", action="store_true", help="show the run and its child runs: who, why, what used")
     p.set_defaults(func=cmd_trace)
 
     p = sub.add_parser("cancel", help="ask a running run to stop")

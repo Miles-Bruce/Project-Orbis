@@ -124,7 +124,12 @@ def summarize(event: Event) -> str:
         return (
             f"{safe(p.get('agent'), 40)} {safe(p.get('status'), 20)}: steps={used.get('steps')} "
             f"tokens={used.get('input_tokens', 0) + used.get('output_tokens', 0)} "
-            f"cost=${used.get('cost_usd', 0):.4f} files={len(p.get('files') or {})}"
+            f"cost=${used.get('cost_usd', 0):.4f} "
+            + (
+                f"review {'passed' if (p.get('result') or {}).get('passed') else 'NOT passed'}"
+                if p.get("kind") == "review"
+                else f"files={len(p.get('files') or {})}"
+            )
         )
     if t == "limit.exceeded":
         return f"{p.get('limit')}: {p.get('used')} / {p.get('allowed')}"

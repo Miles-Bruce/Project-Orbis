@@ -27,6 +27,10 @@ Milestone 4, agent teams ([plan](docs/milestone-4.md)), on the branch `m4-agent-
   judge named files against criteria. It sees only those files and the criteria, writes a verdict in a fixed
   form, can't have worked on the task, and can't be the only check. Only a clear pass, from a reviewer that read
   every file, passes. Findings go back to the working agent as untrusted data.
+- `orbis trace <run> --tree`: every run of a team, with who, why, checks and use; with `--verify` it checks
+  every trace and the links between them.
+- [examples/team/](examples/team/README.md): a coordinator, a builder and a reviewer, offline and free.
+- `orbis.AgentRegistry` in the library: `Harness(policy=..., agents=AgentRegistry.load(policy, folder))`.
 
 ## [0.4.0] - 2026-12-23
 

@@ -35,9 +35,11 @@ from .errors import (
 )
 from .harness import Harness, RunResult
 from .models import ModelAdapter, ReplayAdapter, ScriptedAdapter
+from .team import AgentRegistry
 
 __all__ = [
     "AgentGenome",
+    "AgentRegistry",
     "ApprovalDecision",
     "ApprovalRequest",
     "ContractError",

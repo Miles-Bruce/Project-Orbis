@@ -1,0 +1,9 @@
+orbis_genome: "1"
+name: builder
+version: 0.1.0
+purpose: Writes short, exact documents from data files.
+model:
+  provider: anthropic
+  model: claude-opus-5-5
+  max_output_tokens: 4000
+tools: [read_file, write_file]

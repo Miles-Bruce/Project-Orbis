@@ -140,6 +140,7 @@ ORBIS does before you pay for, or download, a real model. Run them from the repo
 | [local](examples/local/) | Agent and policy files for a free local model through Ollama | needs Ollama; see [below](#running-on-a-free-local-model-ollama) |
 | [mcp-server](examples/mcp-server/) | Other AI tools hand ORBIS a task through its own MCP server | see [its README](examples/mcp-server/README.md) |
 | [memory](examples/memory/) | One run stores a note in memory (a person approves), a later run finds it | see [its README](examples/memory/README.md) |
+| [team](examples/team/) | A coordinator, a builder and a reviewer make one report on one budget | see [its README](examples/team/README.md) |
 
 To run the same task on a real model, leave out `--script` (see the next two sections).
 

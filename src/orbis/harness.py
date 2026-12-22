@@ -181,6 +181,7 @@ class RunResult:
     workspace: Path
     _store: Store = field(repr=False)
     recording: Path | None = None  # set when the run was recorded (record=True)
+    children: list[dict[str, Any]] = field(default_factory=list)  # what each child run used (included above)
 
     @property
     def succeeded(self) -> bool:
@@ -651,6 +652,7 @@ class _Run:
             workspace=self.workspace_dir,
             _store=self.store,
             recording=self.recording_path,
+            children=list(self.children),
         )
 
     # ---------------------------------------------------------------------------------- execute
