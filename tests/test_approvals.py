@@ -200,7 +200,14 @@ def test_decisions_are_recorded_and_replayed_without_asking(tmp_path: Path) -> N
 
 def test_terminal_approver_needs_an_explicit_yes() -> None:
     request = ApprovalRequest(
-        "run-1", "call_1", ECHO, "sensitive", "MCP server 'fake'", '{"text": "a\\u001b[2J"}', 600
+        "run-1",
+        "call_1",
+        ECHO,
+        "sensitive",
+        "MCP server 'fake'",
+        '{"text": "a\\u001b[2J"}',
+        600,
+        "bob\x1b[2J",
     )
     for typed, approved in (
         ("y", True),
@@ -214,6 +221,7 @@ def test_terminal_approver_needs_an_explicit_yes() -> None:
         decision = TerminalApprover(read_line=lambda _t, typed=typed: typed, out=out)(request)
         assert decision.approved is approved, typed
         assert "APPROVAL NEEDED" in out.getvalue() and ECHO in out.getvalue()
+        assert "agent:     bob" in out.getvalue()
         assert "\x1b" not in out.getvalue()  # control characters never reach the terminal
         assert "Denied automatically after 10 min" in out.getvalue()
     out = io.StringIO()

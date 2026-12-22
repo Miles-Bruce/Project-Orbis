@@ -589,6 +589,7 @@ def test_a_helpers_sensitive_call_asks_the_same_person(tmp_path: Path, yes: bool
     )
     child = team.child(result)
     assert [a.run_id for a in asked] == [child.run_id]
+    assert asked[0].agent == "builder (helper, working for coordinator)"
     kinds = [e.type for e in team.harness.store.events(child.run_id)]
     assert ("approval.granted" if yes else "approval.denied") in kinds
     assert result.succeeded

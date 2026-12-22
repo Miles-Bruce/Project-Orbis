@@ -7,11 +7,14 @@ import json
 import re
 import sqlite3
 from pathlib import Path
+from types import SimpleNamespace
+from typing import Any
 
 import pytest
 
 from orbis.cli import main
 from orbis.store import Store
+from orbis.team_view import load_tree, render_tree, tree_problems
 from orbis.trace import comparable
 
 from .conftest import EXAMPLES
@@ -99,3 +102,24 @@ def test_the_tree_of_a_run_without_a_team(tmp_path: Path, capsys: pytest.Capture
     assert main(["--state-dir", str(tmp_path), "trace", root, "--tree", "--verify"]) == 0
     out = capsys.readouterr().out
     assert "child run" not in out and "all traces intact" in out
+
+
+def test_a_tampered_trace_that_goes_in_circles_is_reported() -> None:
+    """Whoever can write to the database can make a run its own child. The check must say so, not hang."""
+
+    class Tampered:
+        def get_run(self, run_id: str) -> Any:
+            return SimpleNamespace(agent_ref="a@1", status="succeeded", usage={}, cost_usd=0.0, last_hash="h")
+
+        def events(self, run_id: str) -> list[Any]:
+            below = {"r1": "r2", "r2": "r1"}[run_id]
+            payload = {"child_run": below, "kind": "delegate", "reason": "x", "agent_ref": "a@1"}
+            return [SimpleNamespace(type="delegation.started", payload=payload)]
+
+        def verify_chain(self, run_id: str) -> Any:
+            return SimpleNamespace(ok=True)
+
+    store: Any = Tampered()
+    node = load_tree(store, "r1")
+    assert tree_problems(store, node) == ["run r1 is listed as its own child"]
+    assert "r2" in render_tree(node)

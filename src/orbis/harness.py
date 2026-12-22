@@ -1391,6 +1391,8 @@ class _Run:
                 "stage": stage,
                 "steps": self.steps,
                 "tool_calls": self.tool_calls,
+                "input_tokens": self.input_tokens,
+                "output_tokens": self.output_tokens,
                 "cost_usd": round(self.cost, 6),
                 "elapsed_seconds": round(elapsed, 3),
                 "lost_model_call": lost,
@@ -1568,7 +1570,11 @@ class _Run:
         elif self.approver is None:
             decision = ApprovalDecision(False, "no one was available to approve it (non-interactive run)")
         else:
-            request = ApprovalRequest(self.run_id, call.id, call.name, risk, source, shown, timeout)
+            who = self.genome.name
+            if self.lineage is not None:
+                kind = "reviewer" if self.lineage.kind == "review" else "helper"
+                who += f" ({kind}, working for {' > '.join(self.lineage.agents)})"
+            request = ApprovalRequest(self.run_id, call.id, call.name, risk, source, shown, timeout, who)
             decision = self.wait_for_approver(request, timeout)
         if isinstance(self.adapter, RecordingAdapter):
             self.adapter.record_extra(
