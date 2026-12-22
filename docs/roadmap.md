@@ -74,7 +74,10 @@ test**, a fixed **build order**, and an **`orbis export` evidence bundle**.
 
 ## M3: Tiny-pieces memory store
 
-Design: [memory-store.md](memory-store.md).
+Design: [memory-store.md](memory-store.md). **Plan (proposed, waiting for approval):**
+[milestone-3.md](milestone-3.md). It narrows the list below: keyword search instead of summaries and
+embeddings, no collective scope, local or generated benchmark corpora, and the AI-judge verifier proposed
+for M4.
 
 - **M3a, storage layer:** content-defined chunking, SHA-256 IDs, per-scope dedup, zstd compression (with
   dictionaries), manifests, exact rebuild with hash verification, forget/garbage collection, quotas.

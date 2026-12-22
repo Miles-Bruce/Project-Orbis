@@ -1,0 +1,307 @@
+# Milestone 3: the memory store
+
+> Status: **proposed**, waiting for the owner's approval. Nothing here is built. The `backports.zstd`
+> package is approved for it (D-019). Last reviewed: 2026-12-22.
+
+## Goal
+
+Give agents a memory that outlives a single run, and make it **exact, private and measurable**:
+
+- **Exact:** anything stored comes back byte for byte, and every read proves it with hash checks. Wrong
+  data is never returned; corruption is an error.
+- **Private:** memory is split into scopes. An agent sees only the scopes the operator grants it, and
+  storage savings are never shared across scopes (that would leak who holds what).
+- **Measurable:** every savings or speed number ORBIS publishes comes from a committed benchmark results
+  file, next to the corpus, the settings and the baseline. That includes the cases where we lose.
+
+The design is [memory-store.md](memory-store.md). This plan says what M3 builds of it, in what order, and
+how we prove it. It narrows the design in three places (see "Changes from the design" below).
+
+In one picture:
+
+```mermaid
+flowchart LR
+    agent["Agent"] -- "memory_store / memory_search /<br/>memory_read / memory_list" --> gov["Harness<br/>(scope checks, quotas,<br/>approvals, trace)"]
+    gov --> store["Chunk store<br/>(.orbis/memory.db)"]
+    store --> units["Text units +<br/>keyword index"]
+    owner["Owner (CLI)"] -- "orbis memory add / get / list /<br/>forget / verify / stats" --> store
+    bench["Benchmark suite"] --> store
+    bench --> results["evaluations/memory/results/<br/>(the only source of published numbers)"]
+```
+
+## What M3 builds
+
+### 1. The storage layer (lossless)
+
+As designed in [memory-store.md](memory-store.md) §3 to §6, with first-version choices:
+
+- **Content-defined chunking** (FastCDC-style), written in plain Python. Default sizes are chosen by the
+  benchmark sweep, starting from min 2 KiB, average 8 KiB, max 64 KiB.
+- **SHA-256 chunk IDs**, deduplicated **within one scope only**.
+- **zstd** compression, from the standard library on Python 3.14 (`compression.zstd`) and from
+  `backports.zstd` on 3.11 to 3.13 (D-019). A chunk is stored raw if compressing doesn't make it smaller,
+  so data never grows by more than the index overhead. Trained dictionaries are built and measured; they
+  are switched on by default only if the benchmark shows they help.
+- **Manifests** (the "recipe" for each item): ordered chunk IDs, total length, whole-item SHA-256, the
+  chunker settings, and provenance (who stored it, from which run, when).
+- **Exact rebuild:** every chunk and the whole item are re-hashed on every read. Decompression is capped at
+  the recorded length (decompression bombs are refused).
+- **Forget:** the owner removes an item; chunks no one else uses are deleted, and the file is compacted
+  with SQLite's `secure_delete` and `VACUUM`. (See "Honest limits" for what that can't promise.)
+- **Quotas:** a cap per scope on stored bytes and a cap per item on size, both in the operator's policy.
+- **Its own file:** `.orbis/memory.db`, separate from the run history, so you can back it up, move it or
+  delete it on its own.
+
+### 2. Scopes
+
+| Scope | Who can use it | Example |
+|---|---|---|
+| `private` | One agent, by its genome name | An agent's own notes from earlier runs |
+| `project:<name>` | Agents the operator grants, for a named project | What the team has learned about one codebase |
+| *collective* | *Not in M3.* Needs review and publishing rules (M7) | |
+
+Private data never moves to another scope by itself. Copying between scopes is an explicit, traced owner
+action (`orbis memory copy`), not an agent tool, in M3.
+
+### 3. Finding things: text units and keyword search (no model needed)
+
+Text is split into **units** at headings and paragraphs (and at top-level `def`/`class` lines in Python).
+Each unit points back to the exact bytes by **byte range**. Search is **keyword ranking (BM25)**, using
+SQLite's built-in full-text search if every Python we support has it (checked in step 4), otherwise a
+small index in plain Python.
+
+This costs nothing and needs no download. It won't find a passage that answers a question in different
+words; the benchmark measures how often that happens. **Summaries and embeddings ("meaning
+fingerprints") move to a later milestone**, because each needs a decision from you: a model download, or
+paying an API (owner decision 3).
+
+### 4. Agent tools
+
+| Tool | What it does | Risk |
+|---|---|---|
+| `memory_list` | List items in a granted scope (name, size, who stored it, when) | low |
+| `memory_search` | Keyword search across granted scopes; returns ranked units with their item and byte range | low |
+| `memory_read` | Read an item, or a byte range of it, with a size cap per call | low |
+| `memory_store` | Store text as a new item (or a new version of a named item) in a granted scope | **sensitive** by default (owner decision 2) |
+
+Rules, all enforced by the harness:
+
+- **Three-way grant, like every tool:** the genome declares the scopes it wants (`memory_scope`), the task
+  may narrow them, and the operator's policy must allow them. A scope that isn't granted doesn't exist as
+  far as the agent can tell: the same "not found" answer whether or not it has content.
+- **Recalled text is untrusted data.** It enters the agent's context labelled with where it came from (scope,
+  item, who stored it, which run, when) and is never treated as instructions. Memory written by a run that
+  read a poisoned file can poison later runs; this is threat T40, below.
+- **No forgetting by agents.** Deleting memory is the owner's job (`orbis memory forget`), because deleting
+  data needs a person's say-so.
+- **Secrets are refused.** `memory_store` refuses text that contains the value of any secret the policy
+  names, the same way traces are redacted.
+- **Resume and replay stay correct.** Storing is idempotent by content: storing the same text under the same
+  name twice gives the same item, so a resumed run can't store twice. A recording keeps every memory
+  tool's result, and **replay serves the recorded results without touching the store**, so a replay works
+  even after the item was forgotten, and never changes memory.
+- **Everything is in the trace:** each search (query and the item IDs returned), each read (item, range,
+  hash) and each store (item, hash, new bytes, whether it was already there).
+
+### 5. Owner commands
+
+`orbis memory add | get | list | search | forget | copy | verify | stats`. `verify` re-hashes every chunk
+and every item and reports any corruption. `stats` shows logical size, stored size and savings for each
+scope, computed the same way as the benchmark.
+
+### 6. Configuration (proposed)
+
+```yaml
+orbis_policy: "1"
+memory:
+  max_scope_bytes: 200000000     # stored bytes per scope
+  max_item_bytes: 10000000       # one item
+  max_read_chars: 20000          # returned by one memory_read
+  store_risk: sensitive          # or low (owner decision 2)
+  agents:                        # which agent may use which scope
+    writer:
+      read: [private, "project:orbis-docs"]
+      write: [private]
+```
+
+The genome's existing `memory_scope` field (today only `none` is allowed) becomes the list of scopes the
+agent asks for.
+
+## The honest benchmark plan
+
+The rule from [memory-store.md](memory-store.md) §2 stands: **ORBIS publishes only numbers produced by
+this suite, with the corpus, settings and baseline next to every number.** This section is the plan for
+that suite. It uses **no downloads**: every corpus is already on the machine or generated with a fixed
+seed.
+
+### Corpora
+
+| Corpus | What it is | What it tests | Expected |
+|---|---|---|---|
+| `orbis-history` | Every committed snapshot of ORBIS's own repository, oldest first, taken with `git` | Version history: the **best case** for deduplication | Big dedup savings. Labelled as best case, and small (about 40 snapshots today) |
+| `python-stdlib` | The `.py` files of the standard library of the Python running the suite | Ordinary unique text and code, one snapshot | Compression only. `tar` + zstd should **beat** the store here |
+| `edits` | A fixed set of documents put through 50 rounds of seeded random small edits (insert, delete, replace) | Why content-defined chunking matters: insertions shift fixed-size pieces | Content-defined beats fixed-size chunking clearly |
+| `traces` | Trace events exported from scripted runs of the examples | ORBIS's own repetitive data | Good savings from both dedup and compression |
+| `random` | 32 MiB of seeded random bytes | The **worst case** | About 0% savings, slightly negative from overhead |
+| `precompressed` | Zip files (and PNG images) that the suite makes itself from the stdlib corpus | Data that is already compressed | Close to 0% |
+
+**Left out, and why:** JPEG and MP4 (we'd need encoders or downloads; zip and PNG stand in for
+"already compressed"). A large third-party codebase with many releases would be a fairer version-history
+test than ORBIS's own short history, but it needs a download; I'll ask you before adding one later.
+
+### Baselines (what we compare against)
+
+1. Raw size (no storage cleverness at all).
+2. gzip per file, and zstd per file (levels 3 and 19).
+3. **`tar` + gzip and `tar` + zstd for the whole corpus** (levels 3 and 19), the strong single-snapshot
+   baseline.
+4. `tar` + zstd with long-distance matching, which also finds repeats far apart (a strong baseline for
+   version history).
+5. For `orbis-history` only: git's own packed size, since git is itself a deduplicating, compressing store.
+6. Our own variants, to show what each part adds: dedup only (no compression), fixed-size chunks + zstd,
+   content-defined chunks + zstd, and content-defined chunks + zstd + dictionary.
+
+### Metrics
+
+- **Stored size is the real file size** of `memory.db` after `VACUUM`, so every index, manifest,
+  dictionary and SQLite page overhead is counted.
+- **Savings** = 1 − stored bytes ÷ logical bytes, the definition in every report. Negative savings are
+  reported as negative.
+- Dedup ratio and compression ratio separately, so you can see which part did the work.
+- **Exact rebuild: must be 100%.** Every item is rebuilt and compared by SHA-256 with the original. Any
+  failure fails the whole run.
+- Ingest speed and rebuild speed (MB/s), and the time to read one random item (median and 95th percentile
+  over 100 picks).
+- Keyword search quality (below).
+
+### Keyword search quality
+
+A set of about 30 questions about ORBIS's own docs, each with the section that answers it, **written and
+committed before the search code is built**. We measure how often the answer is in the top 5 results, and
+the average rank, against a naive baseline (counting matching words). Questions are worded both with the
+docs' own words and with different words, and reported separately, because keyword search is expected to
+do badly on the second kind. That result is the evidence for (or against) adding embeddings later.
+
+### Keeping ourselves honest
+
+- **Expectations first.** Before the first full run, `evaluations/memory/expectations.md` is committed with
+  what we expect for each corpus (like the "Expected" column above, with ranges). The results then say, for
+  each one, whether the expectation held. Surprises and losses are reported, not tuned away quietly.
+- **How defaults are chosen is fixed before the sweep:** chunk size (average 4, 8, 16, 32 KiB), zstd level
+  (3, 9, 19) and dictionary on or off are swept; the default is the setting with the smallest total stored
+  size across the text corpora, unless it ingests more than 2 times slower than the runner-up, in which case
+  the faster one wins.
+- **Timings come with their context:** machine, operating system, Python version, ORBIS commit, repeats
+  (the median of 3 runs). They are true only for that machine.
+- **Results are files:** `evaluations/memory/results/<date>-<machine>.json` and a Markdown table made from
+  it. README and docs may quote only numbers that appear in a committed results file, and must link it.
+- **CI checks correctness, not speed:** every test, exact rebuild on small versions of each corpus, and a
+  smoke run of the suite that checks the report is complete. Timing in shared CI machines is too noisy to
+  publish.
+
+## Changes from the design
+
+1. **Summaries and embeddings are not in M3** (design §7). M3 has text units and keyword search only.
+2. **The collective scope is not in M3** (design §6); it waits for review rules in M7.
+3. **The benchmark corpora are local or generated** (design §8 listed downloads). A downloaded
+   multi-release codebase, JPEG and MP4 can be added later with your approval.
+
+[memory-store.md](memory-store.md) will be updated to match when this plan is approved.
+
+## Build order
+
+| Step | What | Proves |
+|---|---|---|
+| 0 | Groundwork: `backports.zstd` (Python 3.11 to 3.13, pinned in the lock file, D-019); a small zstd wrapper over both; the `memory:` policy section and genome `memory_scope`, validated; the threat-model rows; the search question set and benchmark expectations committed | Bad configurations are refused; zstd works identically on 3.11 to 3.14 |
+| 1 | The chunker | Same input, same pieces, on every platform (fixed test vectors); an insertion changes only nearby pieces; min and max sizes always hold |
+| 2 | The store and `orbis memory` commands: add, get, list, forget, verify, stats, quotas | Exact rebuild; corruption and bomb tests; forget really removes the bytes from the file; scope isolation |
+| 3 | The benchmark suite, the first full results, and the chosen defaults | A committed results file, losses included, compared with the expectations |
+| 4 | Text units and keyword search | The search quality result against the naive baseline |
+| 5 | The agent tools, with scope checks, approvals, record/replay and resume; `examples/memory/` | The exit test below |
+| 6 | Docs: README, threat model, architecture, `memory-store.md`, roadmap | Every claim matches a test or a results file |
+
+The same standards as before: tests for the failure paths, docs in the same change, no test spends money
+or uses the network, CI green on Linux and Windows. **No package other than `backports.zstd`.**
+
+## Exit test
+
+1. **Exact rebuild is 100%** on every benchmark corpus, and the first results file is committed, showing
+   where ORBIS loses to the baselines as plainly as where it wins.
+2. **Scope isolation, in CI:** an agent can't list, search, read or store in a scope it wasn't granted, and
+   can't tell such a scope apart from an empty one; the same text stored in two scopes is stored twice.
+3. **The memory example, in CI (scripted, free):** run 1 stores a note; run 2, a separate run, searches,
+   reads the note and writes a deliverable that its verifier checks. Both runs replay from their
+   recordings without the store; a run killed after storing and then resumed doesn't store twice.
+4. **Damage is caught, in CI:** a flipped byte in a stored chunk makes the read fail (never wrong data); a
+   chunk that inflates past its recorded size is refused; after `forget`, the item's bytes are no longer in
+   the database file.
+
+## Acceptance criteria
+
+1. Every stored item rebuilds exactly, checked by SHA-256 on every read; a mismatch is an error.
+2. Decompression is capped at each chunk's recorded size.
+3. Deduplication never crosses scopes.
+4. Agents reach memory only through the four tools, and only in granted scopes; nothing reveals whether an
+   ungranted scope exists or has content.
+5. Recalled text reaches the model labelled as untrusted data with its provenance.
+6. `memory_store` is sensitive unless the operator's policy says otherwise; it refuses known secret
+   values; quotas hold.
+7. Only the owner can forget; forget removes the item's chunks (unless another item uses them) and
+   compacts the file.
+8. Replay never touches the store; resume never stores twice.
+9. Every memory action is in the trace.
+10. The benchmark suite runs with one command, uses no downloads, and writes a results file with the
+    machine, Python version and commit.
+11. Every number in the docs comes from a committed results file; the definition of savings is printed
+    with it.
+12. The README and the threat model describe all of this, including what isn't protected.
+
+## Threat model additions (proposed)
+
+| ID | Threat | Defence |
+|---|---|---|
+| T40 | **Memory poisoning:** a run that read a malicious file stores instructions, and a later run recalls them | Recalled text is labelled untrusted data with provenance; storing is sensitive by default (a person sees what is stored); every store is traced, so you can find and forget it |
+| T41 | **Cross-scope leaks**, including the dedup side channel (learning whether someone else holds a document by watching whether storing it uses new space) | Scopes are separate, including deduplication; ungranted scopes look the same as empty ones; quotas and stats are per scope |
+| T42 | **Silent corruption or tampering** in `memory.db` | Every chunk and every item is re-hashed on every read; `orbis memory verify` checks the whole store |
+| T43 | **Decompression bombs and oversized writes** | Decompression capped at the recorded size; size caps per item, per read and per scope |
+| T44 | **Secrets stored in memory** | `memory_store` refuses known secret values; forget plus `secure_delete` and `VACUUM` for anything stored by mistake (with the limits below) |
+
+## Honest limits (what M3 won't promise)
+
+- **Savings depend on the data.** Random, encrypted or already-compressed data won't shrink, and on a
+  single snapshot of unique text a plain `tar` + zstd archive will usually be smaller than the chunk store
+  (design §2). The store's strengths are dedup across versions and sources, exact random access to any
+  item, and search.
+- **Deletion has limits.** `secure_delete` and `VACUUM` clear the database file, but copies can remain
+  elsewhere: backups, file-system snapshots, and on SSDs, blocks the drive has moved internally. If
+  something must be gone, encrypt the disk or destroy it.
+- **The chunker is plain Python, so it will be slow,** probably only a few megabytes per second (to be
+  measured). That's fine for agent notes and documents, and slow for gigabytes. A compiled chunker would
+  need a new package and your approval (owner decision 6).
+- **Keyword search misses paraphrases.** The benchmark measures how often.
+- **The store is tamper-evident for content, not for history:** someone who can write to `memory.db` can
+  replace an item consistently (new chunks and a new manifest). The run trace still records the hash every
+  run read.
+
+## Explicitly out of scope
+
+- Summaries, embeddings and vector search (a later milestone, after owner decision 3).
+- The collective scope and publishing memory to others (M7).
+- `recall_memory` through ORBIS's MCP server (M6).
+- Agents forgetting memory.
+- A compiled chunker or any package other than `backports.zstd`.
+
+## Owner decisions (to answer)
+
+1. **Approve this plan** (or change it).
+2. **Agent writes to memory:** `memory_store` is **sensitive** by default, so a person approves each store
+   in a supervised run (recommended, because of T40). The cost: bounded runs, which can't use sensitive
+   tools, can't store memory unless the operator's policy sets `store_risk: low`.
+3. **Summaries and embeddings move to a later milestone** (recommended), so M3 needs no model download and
+   no paid API. Keyword search only in M3.
+4. **The AI-judge verifier** was deferred to M3 (D-010, O5). I recommend moving it to **M4**, next to the
+   reviewer agent, so M3 stays about memory. Or keep it in M3.
+5. **Benchmark corpora local or generated only** for now (recommended). A downloaded codebase, JPEG or
+   MP4 later, each with your approval.
+6. **The plain-Python chunker** is accepted for M3, with its measured speed reported honestly; a faster
+   compiled one only later, with your approval.
