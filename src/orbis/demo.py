@@ -66,16 +66,22 @@ def play(
 
 def story(result: RunResult, events: list[Event]) -> list[str]:
     """What happened, in plain words, told from the trace."""
-    out = []
+    out: list[str] = []
+    helped: set[str] = set()
     for event in events:
         p = event.payload
+        if event.type == "verification.result":
+            for check in p.get("checks") or []:
+                out += [f"Its reason: {clean(f, 300)}" for f in check.get("findings") or []]
         if event.type != "delegation.finished":
             continue
         agent, given = clean(p.get("agent"), 24), p.get("result")
         answer = given if isinstance(given, dict) else {}
         if p.get("kind") != "review":
             ended = clean(answer.get("status", "unknown"), 24)
-            out.append(f"The coordinator gave the {agent} a piece of the work. It ended: {ended}.")
+            again = " again" if agent in helped else ""
+            helped.add(agent)
+            out.append(f"The coordinator gave the {agent} a piece of the work{again}. It ended: {ended}.")
         elif answer.get("passed") is True:
             out.append(f"The {agent}, who had not worked on it, checked the report and passed it.")
         else:

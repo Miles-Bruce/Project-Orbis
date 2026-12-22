@@ -41,7 +41,9 @@ def test_demo_in_an_empty_folder(
     assert "\x1b" not in out  # not a terminal: plain lines
     assert out.index("no AI model is used") < out.index("run.created")
     told = out[out.index("What happened:") :]
-    assert "The reviewer did not pass the report" in told and "passed it" in told
+    assert (
+        "The reviewer did not pass the report" in told and "Its reason: (1) " in told and "passed it" in told
+    )
     assert "3 of 3 passed. The run succeeded." in told and "| Total revenue: 12200" in told
     assert "the agents' words were pre-written" in told
     assert [p.name for p in tmp_path.iterdir()] == [".orbis"]
@@ -73,7 +75,7 @@ def test_the_users_own_policy_is_not_used(tmp_path: Path, capsys: pytest.Capture
 
 def test_the_story_follows_the_trace(tmp_path: Path) -> None:
     result, events = demo.run_demo(tmp_path, None)
-    assert result.succeeded and len(demo.story(result, events)) == 6
+    assert result.succeeded and len(demo.story(result, events)) == 7
     changed = [
         Event(**{**vars(e), "payload": {**e.payload, "result": {"passed": False, "detail": "no\x1b[2J"}}})
         if e.type == "delegation.finished"

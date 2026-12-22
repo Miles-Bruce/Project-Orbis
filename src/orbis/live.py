@@ -112,6 +112,7 @@ class LiveView:
             self.limits = p.get("limits") or {}
         elif t == "run.resumed":
             row.turns, row.cost = int(p.get("steps", 0)), float(p.get("cost_usd", 0))
+            row.tokens = int(p.get("input_tokens", 0)) + int(p.get("output_tokens", 0))
         elif t == "model.request":
             row.turns += 1
             row.state = "thinking"

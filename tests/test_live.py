@@ -98,9 +98,9 @@ def test_refusals_and_questions_stand_out() -> None:
 
 def test_a_resumed_run_keeps_its_count() -> None:
     view = LiveView("t")
-    view.update(event("run.resumed", steps=7, cost_usd=0.5))
+    view.update(event("run.resumed", steps=7, cost_usd=0.5, input_tokens=90, output_tokens=10))
     view.update(event("model.request"))
-    assert view.used() == (8, 0, 0.5)
+    assert view.used() == (8, 100, 0.5)
 
 
 def test_a_big_team_stays_on_the_screen() -> None:
