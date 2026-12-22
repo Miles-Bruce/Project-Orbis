@@ -2,7 +2,7 @@
 
 > Status: **approved** 2026-12-22 with the recommended answers (D-020), and two additions from the owner the
 > same day (D-021: a small-notes corpus with 1 and 2 KiB pieces in the sweep; refusing common API-key shapes).
-> Being built (steps 0 to 3 done). The `backports.zstd` package is approved for it (D-019). Last reviewed: 2026-12-22.
+> Being built (steps 0 to 4 done, and a shrink round after step 3). The `backports.zstd` package is approved for it (D-019). Last reviewed: 2026-12-22.
 
 ## Goal
 
@@ -52,6 +52,13 @@ As designed in [memory-store.md](memory-store.md) §3 to §6, with first-version
 - **Quotas:** a cap per scope on stored bytes and a cap per item on size, both in the operator's policy.
 - **Its own file:** `.orbis/memory.db`, separate from the run history, so you can back it up, move it or
   delete it on its own.
+- **Layout (format 2, from the shrink round after step 3):** an item that is a single piece of up to 4 KiB
+  is kept inside its own record (no piece row, no piece list). The new pieces of one store go into one
+  *pack*, so small pieces don't each leave a partly empty page; a piece is found through an index of the
+  first 8 bytes of its SHA-256 and then the full hash. A forget rewrites a pack that still holds live pieces,
+  without the dead ones, before `VACUUM`. Each dictionary records which pieces and items it learned from,
+  and a forget of any of them retires it (what used it is recompressed without it). Format-1 files are
+  refused untouched: the store has not been released, so nothing converts them.
 
 ### 2. Scopes
 
@@ -341,6 +348,44 @@ or uses the network, CI green on Linux and Windows. **No package other than `bac
     (`STORE_CHUNKER`, `STORE_LEVEL`; a test keeps them equal to the results file). The dictionary is not
     on by default yet, because the store doesn't train one by itself; that needs automatic training,
     proposed for later.
+- **Shrink round after step 3 (format 2, owner-approved parts 1 and 2; part 3, automatic dictionary
+  training, held):** see "Layout" above. **Second results**
+  ([2026-12-22-win11-laptop-format2.md](../evaluations/memory/results/2026-12-22-win11-laptop-format2.md),
+  from commit 385886a, before the search index existed). In short:
+  - **Exact rebuild held:** 785,102 of 785,102 versions.
+  - **The goal was missed, narrowly:** notes under 1 KB take 475 bytes per version against 469 raw
+    (-1.4%) at the shipped settings without a dictionary, down from 714. Notes of 200 to 300 B take 390
+    bytes against 242 (-61%); 81 bytes of that is the empty store file's 61 KB shared over only 756
+    versions. With a dictionary, notes under 1 KB save 15% (398 bytes) and 200 to 300 B notes still lose
+    48%.
+  - Random data now grows 1.4% at 8 KiB pieces (it was 7.5%), and 4.6% at the shipped 2 KiB pieces.
+  - 19 of 33 measured expectations held (17 the first time). The rule chose `cdc-2k-z19-dict` again, so
+    the defaults are unchanged.
+  - **A dictionary (part 3)** would save 20% over the text corpora (27.1 to 21.7 MB) and 35% on notes. A
+    forget that retires it took 2.1 s instead of 0.17 s here, recompressing 8 MB, and the file grew 55%
+    until a new one is trained.
+  - **The search index (step 4) now outweighs the shrink round for small notes:** measured afterwards
+    on the same notes with the index on, notes under 1 KB take 721 bytes per version and 200 to 300 B notes
+    601, against 469 and 242 raw. One index row per word and item costs a lot for items of a few hundred
+    bytes. The next full benchmark run includes the index.
+- **Step 4, text units and keyword search:** [src/orbis/memory/units.py](../src/orbis/memory/units.py),
+  `MemoryStore.search` and `orbis memory search "<words>" --scope <scope>`. Choices made while building:
+  - A unit is a heading with the paragraph under it, a paragraph, a fenced code block, or a top-level
+    `def`/`class` in Python; it never crosses a heading, and it is an exact byte range of the item. Each unit
+    is indexed with the words of the headings above it. Only the latest version of each name is searchable;
+    forgetting it makes the previous version searchable again.
+  - Word rules, fixed before the questions were run: lower-case letters and digits, a fixed list of common
+    English words left out, a final "s" dropped. No other stemming, no synonyms.
+  - **A plain-Python index, not SQLite's FTS5.** FTS5 is present here, but deleting from it without keeping
+    a second copy of the text needs SQLite 3.43 or newer, which not every supported Python has. A quick
+    measurement put FTS5 at about half the size of this index. The index is one row per word and item,
+    holding a packed list of units and counts. It belongs to one scope, counts against the scope limit, and
+    a forgotten item's words leave the file (a test checks it).
+  - **Results** ([2026-12-22-win11-laptop-search.md](../evaluations/memory/results/2026-12-22-win11-laptop-search.md),
+    from commit ffc1960): same-words questions 14 of 15 in the top 5 (93%; expected at least 70%, held);
+    different-words questions 7 of 15 (47%; expected at most 40%, so this expectation did not hold:
+    keyword search did better than expected), with 5 not found at all; BM25 beat the word-count baseline
+    on both kinds. The index roughly doubles the file for these docs (+102%).
 
 ## Exit test
 

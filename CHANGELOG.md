@@ -27,10 +27,23 @@ Milestone 3, the memory store ([plan](docs/milestone-3.md), approved), is being 
   expectation. CI runs a small smoke version for correctness only.
 - The memory store can train a zstd dictionary from a scope's own pieces (owner and benchmark only), and
   can store fixed-size or uncompressed pieces for comparison.
+- `orbis memory search`: keyword search (BM25) over the latest versions of text items, by text unit
+  (a heading and its paragraph, a paragraph, a code block, or a top-level Python function or class), each
+  an exact byte range. `python -m orbis.memory.bench --search` measures it against 30 questions committed
+  before the search was built:
+  [evaluations/memory/results/2026-12-22-win11-laptop-search.md](evaluations/memory/results/2026-12-22-win11-laptop-search.md).
 
 ### Changed
 
 - A new memory database creates its tables in one transaction (one wait for the disk instead of eight).
+- Memory store format 2 (the shrink round): small items are kept inside their own record, the new pieces
+  of one store share one pack, settings are stored once, and each dictionary records what it learned from,
+  so a forget retires a dictionary built from forgotten content. Packs are rewritten on forget so deleted
+  bytes leave the file. The scope limit still counts everything. Files of the unreleased format 1 are
+  refused, not converted. Second results:
+  [evaluations/memory/results/2026-12-22-win11-laptop-format2.md](evaluations/memory/results/2026-12-22-win11-laptop-format2.md)
+  (notes under 1 KB: 475 bytes per version against 469 raw, so the goal of "no bigger than raw" was missed
+  narrowly; the search index added later makes small notes bigger again).
 - The memory store's defaults are now 2 KiB average pieces (512 B to 16 KiB) and zstd level 19, chosen by the
   benchmark's fixed rule. First results, losses included:
   [evaluations/memory/results/2026-12-22-win11-laptop.md](evaluations/memory/results/2026-12-22-win11-laptop.md).
