@@ -1,0 +1,151 @@
+# Keyword search quality questions for the memory store (Milestone 3, docs/milestone-3.md).
+#
+# Written and committed on 2026-12-22, BEFORE any search code exists, so the search can't be tuned to them.
+# Changing a question after search is built must be recorded in the results, with the reason.
+#
+# The searched corpus is ORBIS's own Markdown docs as they are at the git tag `v0.3.0` (fixed, so later doc
+# edits don't move the answers): README.md, SECURITY.md, CONTRIBUTING.md and docs/*.md.
+#
+# Each answer is a file and a heading (exactly as written in that file at v0.3.0, without the leading #).
+# A result counts as a hit if the unit it returns lies inside one of the answer sections.
+#
+# wording:
+#   same      - the question uses the answer section's own key words
+#   different - the question avoids them (a paraphrase); keyword search is expected to do badly here
+version: 1
+corpus_tag: v0.3.0
+questions:
+  # ---- same words ----
+  - id: q01
+    wording: same
+    question: How do I install ORBIS?
+    answers: [{file: README.md, heading: Install}]
+  - id: q02
+    wording: same
+    question: How do I resume an interrupted run?
+    answers: [{file: README.md, heading: Resuming an interrupted run}]
+  - id: q03
+    wording: same
+    question: How do I record a run and replay it for free?
+    answers: [{file: README.md, heading: "Record a run, replay it for free"}]
+  - id: q04
+    wording: same
+    question: What is an evidence bundle and how do I check one?
+    answers: [{file: README.md, heading: "Evidence bundles: hand a run to someone else"}]
+  - id: q05
+    wording: same
+    question: How do I approve sensitive tool calls?
+    answers: [{file: README.md, heading: Approving sensitive tool calls}]
+  - id: q06
+    wording: same
+    question: How do I run ORBIS on a free local model with Ollama?
+    answers: [{file: README.md, heading: Running on a free local model (Ollama)}]
+  - id: q07
+    wording: same
+    question: What are the known limitations?
+    answers: [{file: README.md, heading: Known limitations}]
+  - id: q08
+    wording: same
+    question: How do I report a vulnerability?
+    answers:
+      - {file: SECURITY.md, heading: Reporting a vulnerability}
+      - {file: README.md, heading: Reporting a security problem}
+      - {file: CONTRIBUTING.md, heading: Reporting security problems}
+  - id: q09
+    wording: same
+    question: What is the Developer Certificate of Origin sign-off?
+    answers: [{file: CONTRIBUTING.md, heading: Developer Certificate of Origin (DCO)}]
+  - id: q10
+    wording: same
+    question: What are the seven harness layers?
+    answers: [{file: docs/architecture.md, heading: 4. The seven harness layers}]
+  - id: q11
+    wording: same
+    question: Why SQLite now and PostgreSQL only later?
+    answers: [{file: docs/tech-stack.md, heading: "4. Persistence: SQLite now, PostgreSQL only when needed"}]
+  - id: q12
+    wording: same
+    question: What autonomy modes are there?
+    answers: [{file: docs/vision.md, heading: Autonomy modes}]
+  - id: q13
+    wording: same
+    question: What is the useful job in the exit test?
+    answers: [{file: docs/milestone-2.md, heading: "The exit test: one useful job, end to end"}]
+  - id: q14
+    wording: same
+    question: Why the Apache-2.0 license and not MIT?
+    answers: [{file: docs/tech-stack.md, heading: "7. License: Apache-2.0 (recommended) vs MIT"}]
+  - id: q15
+    wording: same
+    question: How do tools from MCP servers work?
+    answers: [{file: README.md, heading: Tools from MCP servers}]
+
+  # ---- different words ----
+  - id: q16
+    wording: different
+    question: Can Claude Code hand work over to it?
+    answers: [{file: README.md, heading: Use ORBIS from other AI tools (MCP server)}]
+  - id: q17
+    wording: different
+    question: My computer crashed in the middle of a job. Can it pick up where it stopped?
+    answers: [{file: README.md, heading: Resuming an interrupted run}]
+  - id: q18
+    wording: different
+    question: How can someone else check what the agent did without having to trust me?
+    answers: [{file: README.md, heading: "Evidence bundles: hand a run to someone else"}]
+  - id: q19
+    wording: different
+    question: Will the agent change my actual files directly?
+    answers: [{file: README.md, heading: "Working on a real folder (copy, review, apply)"}]
+  - id: q20
+    wording: different
+    question: What could go wrong, and what is done about each danger?
+    answers: [{file: docs/threat-model.md, heading: 5. Threats and mitigations}]
+  - id: q21
+    wording: different
+    question: Can I try it without paying or signing up for anything?
+    answers: [{file: README.md, heading: "Quick start (free, offline, about 2 minutes)"}]
+  - id: q22
+    wording: different
+    question: How is spending kept under control?
+    answers:
+      - {file: README.md, heading: How ORBIS keeps an agent in bounds}
+      - {file: README.md, heading: What works today}
+  - id: q23
+    wording: different
+    question: Why was this programming language chosen?
+    answers: [{file: docs/tech-stack.md, heading: "1. Language: Python (recommended) vs TypeScript"}]
+  - id: q24
+    wording: different
+    question: What should it become in the long run?
+    answers:
+      - {file: docs/vision.md, heading: Five long-term systems}
+      - {file: docs/vision.md, heading: The central idea}
+  - id: q25
+    wording: different
+    question: Who is this aimed at?
+    answers: [{file: docs/positioning.md, heading: 2. Who we are building for (ranked)}]
+  - id: q26
+    wording: different
+    question: Can a booby-trapped file trick the agent into doing something bad?
+    answers:
+      - {file: docs/threat-model.md, heading: 5. Threats and mitigations}
+      - {file: README.md, heading: How ORBIS keeps an agent in bounds}
+  - id: q27
+    wording: different
+    question: How do I call it from my own program instead of the terminal?
+    answers: [{file: README.md, heading: Use it as a library}]
+  - id: q28
+    wording: different
+    question: How does it stack up against other agent frameworks?
+    answers: [{file: docs/positioning.md, heading: 4. Why pick ORBIS over the alternatives (an honest comparison)}]
+  - id: q29
+    wording: different
+    question: If something is deleted from the shared storage, is it really gone?
+    answers: [{file: docs/memory-store.md, heading: "6. Scopes, privacy, and the dedup side channel"}]
+  - id: q30
+    wording: different
+    question: Would anyone notice if the history of what happened were secretly edited?
+    answers:
+      - {file: README.md, heading: What works today}
+      - {file: README.md, heading: Known limitations}

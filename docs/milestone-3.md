@@ -1,7 +1,8 @@
 # Milestone 3: the memory store
 
-> Status: **approved** 2026-12-22 with the recommended answers (D-020); being built. The `backports.zstd`
-> package is approved for it (D-019). Last reviewed: 2026-12-22.
+> Status: **approved** 2026-12-22 with the recommended answers (D-020), and two additions from the owner the
+> same day (D-021: a small-notes corpus with 1 and 2 KiB pieces in the sweep; refusing common API-key shapes).
+> Being built. The `backports.zstd` package is approved for it (D-019). Last reviewed: 2026-12-22.
 
 ## Goal
 
@@ -95,7 +96,12 @@ Rules, all enforced by the harness:
 - **No forgetting by agents.** Deleting memory is the owner's job (`orbis memory forget`), because deleting
   data needs a person's say-so.
 - **Secrets are refused.** `memory_store` refuses text that contains the value of any secret the policy
-  names, the same way traces are redacted.
+  names, the same way traces are redacted, **and text that contains a common API-key or credential shape**
+  even if the policy doesn't name it (D-021): keys that start like Anthropic's, OpenAI's, GitHub's, GitLab's,
+  Slack's, Stripe's, Hugging Face's, AWS access key IDs, Google API keys, JSON Web Tokens and private-key
+  blocks. The refusal names the kind of key found, never the key itself. Honest limits: a shape check
+  can't catch every secret (a password looks like any other word), and now and then it will refuse
+  harmless text that happens to look like a key.
 - **Resume and replay stay correct.** Storing is idempotent by content: storing the same text under the same
   name twice gives the same item, so a resumed run can't store twice. A recording keeps every memory
   tool's result, and **replay serves the recorded results without touching the store**, so a replay works
@@ -144,6 +150,7 @@ seed.
 | `traces` | Trace events exported from scripted runs of the examples | ORBIS's own repetitive data | Good savings from both dedup and compression |
 | `random` | 32 MiB of seeded random bytes | The **worst case** | About 0% savings, slightly negative from overhead |
 | `precompressed` | Zip files (and PNG images) that the suite makes itself from the stdlib corpus | Data that is already compressed | Close to 0% |
+| `notes` | About 2,000 short notes, 200 bytes to 8 KB each (sizes spread evenly on a log scale), made from sentences of ORBIS's docs at tag `v0.3.0`, each then saved again in up to 5 versions with small edits (a word changed, a sentence added, a line removed) | What agent memory will mostly hold: many small items | **Dedup helps little** (most notes are one piece, and an edit makes a whole new piece); overhead per item is a large share of a small note. Reported separately (below) |
 
 **Left out, and why:** JPEG and MP4 (we'd need encoders or downloads; zip and PNG stand in for
 "already compressed"). A large third-party codebase with many releases would be a fairer version-history
@@ -174,6 +181,23 @@ test than ORBIS's own short history, but it needs a download; I'll ask you befor
   over 100 picks).
 - Keyword search quality (below).
 
+### Small notes, reported separately
+
+Agent memory will mostly be many small notes, and that is where a chunk store is weakest: a note smaller
+than the minimum piece size is a single piece, so editing one word makes a whole new piece, and the fixed
+cost of each item (its manifest, its index rows, the compression frame) is a big share of a 300-byte note.
+So the `notes` corpus gets its own table, never folded into an average with corpora that flatter the store:
+
+- **All overhead counted:** the stored size is the database file after `VACUUM`, divided over the notes,
+  so the overhead per note in bytes is shown next to the savings.
+- **Split by size:** 200 B to 1 KB, 1 to 4 KB, and 4 to 8 KB, so you can see where the store stops paying
+  for itself.
+- **Dedup shown on its own:** the dedup ratio for notes is reported separately from compression. If dedup
+  doesn't help small notes, the report says so plainly, in a sentence, not just in a number.
+- **Every chunk-size setting in the sweep**, including the 1 and 2 KiB averages, plus zstd dictionaries
+  (which are designed for small items) on and off, against the same baselines (a `tar` + zstd archive of
+  all versions, and zstd per note).
+
 ### Keyword search quality
 
 A set of about 30 questions about ORBIS's own docs, each with the section that answers it, **written and
@@ -184,13 +208,17 @@ do badly on the second kind. That result is the evidence for (or against) adding
 
 ### Keeping ourselves honest
 
-- **Expectations first.** Before the first full run, `evaluations/memory/expectations.md` is committed with
-  what we expect for each corpus (like the "Expected" column above, with ranges). The results then say, for
+- **Expectations first.** Before the first full run, [expectations.md](../evaluations/memory/expectations.md)
+  is committed with what we expect for each corpus (like the "Expected" column above, with ranges), and the
+  search questions are committed in [search-questions.yaml](../evaluations/memory/search-questions.yaml). The results then say, for
   each one, whether the expectation held. Surprises and losses are reported, not tuned away quietly.
-- **How defaults are chosen is fixed before the sweep:** chunk size (average 4, 8, 16, 32 KiB), zstd level
-  (3, 9, 19) and dictionary on or off are swept; the default is the setting with the smallest total stored
-  size across the text corpora, unless it ingests more than 2 times slower than the runner-up, in which case
-  the faster one wins.
+- **How defaults are chosen is fixed before the sweep:** chunk size, zstd level (3, 9, 19) and dictionary
+  on or off are swept. The chunk sizes are averages of **1, 2, 4, 8, 16 and 32 KiB**, each with a minimum
+  of a quarter and a maximum of 8 times the average (1 KiB: 256 B to 8 KiB; 2 KiB: 512 B to 16 KiB; 8 KiB:
+  2 to 64 KiB; 32 KiB: 8 to 256 KiB). The default is the setting with the smallest total stored size across
+  the text corpora (`orbis-history`, `python-stdlib`, `edits`, `traces` and `notes`), unless it ingests more
+  than 2 times slower than the runner-up, in which case the faster one wins. The best setting for `notes`
+  alone is reported too, even if it isn't the default.
 - **Timings come with their context:** machine, operating system, Python version, ORBIS commit, repeats
   (the median of 3 runs). They are true only for that machine.
 - **Results are files:** `evaluations/memory/results/<date>-<machine>.json` and a Markdown table made from
@@ -212,9 +240,9 @@ do badly on the second kind. That result is the evidence for (or against) adding
 
 | Step | What | Proves |
 |---|---|---|
-| 0 | Groundwork: `backports.zstd` (Python 3.11 to 3.13, pinned in the lock file, D-019); a small zstd wrapper over both; the `memory:` policy section and genome `memory_scope`, validated; the threat-model rows; the search question set and benchmark expectations committed | Bad configurations are refused; zstd works identically on 3.11 to 3.14 |
+| 0 | Groundwork: `backports.zstd` (Python 3.11 to 3.13, pinned in the lock file, D-019); a small zstd wrapper over both; the `memory:` policy section and genome `memory_scope`, validated; the threat-model rows; the search question set and benchmark expectations committed before any benchmark code | Bad configurations are refused; zstd works identically on 3.11 to 3.14 |
 | 1 | The chunker | Same input, same pieces, on every platform (fixed test vectors); an insertion changes only nearby pieces; min and max sizes always hold |
-| 2 | The store and `orbis memory` commands: add, get, list, forget, verify, stats, quotas | Exact rebuild; corruption and bomb tests; forget really removes the bytes from the file; scope isolation |
+| 2 | The store and `orbis memory` commands: add, get, list, forget, verify, stats, quotas; the secret check (named secrets and common key shapes) | Exact rebuild; corruption and bomb tests; forget really removes the bytes from the file; scope isolation; keys refused |
 | 3 | The benchmark suite, the first full results, and the chosen defaults | A committed results file, losses included, compared with the expectations |
 | 4 | Text units and keyword search | The search quality result against the naive baseline |
 | 5 | The agent tools, with scope checks, approvals, record/replay and resume; `examples/memory/` | The exit test below |
@@ -256,7 +284,7 @@ or uses the network, CI green on Linux and Windows. **No package other than `bac
    ungranted scope exists or has content.
 5. Recalled text reaches the model labelled as untrusted data with its provenance.
 6. `memory_store` is sensitive unless the operator's policy says otherwise; it refuses known secret
-   values; quotas hold.
+   values and common API-key shapes; quotas hold.
 7. Only the owner can forget; forget removes the item's chunks (unless another item uses them) and
    compacts the file.
 8. Replay never touches the store; resume never stores twice.
@@ -264,7 +292,8 @@ or uses the network, CI green on Linux and Windows. **No package other than `bac
 10. The benchmark suite runs with one command, uses no downloads, and writes a results file with the
     machine, Python version and commit.
 11. Every number in the docs comes from a committed results file; the definition of savings is printed
-    with it.
+    with it. Small notes are reported in their own table, with all overhead counted, and the report says
+    plainly whether dedup helps them.
 12. The README and the threat model describe all of this, including what isn't protected.
 
 ## Threat model additions (proposed)
@@ -275,7 +304,7 @@ or uses the network, CI green on Linux and Windows. **No package other than `bac
 | T41 | **Cross-scope leaks**, including the dedup side channel (learning whether someone else holds a document by watching whether storing it uses new space) | Scopes are separate, including deduplication; ungranted scopes look the same as empty ones; quotas and stats are per scope |
 | T42 | **Silent corruption or tampering** in `memory.db` | Every chunk and every item is re-hashed on every read; `orbis memory verify` checks the whole store |
 | T43 | **Decompression bombs and oversized writes** | Decompression capped at the recorded size; size caps per item, per read and per scope |
-| T44 | **Secrets stored in memory** | `memory_store` refuses known secret values; forget plus `secure_delete` and `VACUUM` for anything stored by mistake (with the limits below) |
+| T44 | **Secrets stored in memory** | `memory_store` refuses known secret values and common API-key shapes; forget plus `secure_delete` and `VACUUM` for anything stored by mistake (with the limits below) |
 
 ## Honest limits (what M3 won't promise)
 

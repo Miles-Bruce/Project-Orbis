@@ -2,6 +2,18 @@
 
 Each entry records what was decided, by whom, when, and why. Newest first.
 
+## D-021: two additions to Milestone 3; step 0 before step 2 (owner, 2026-12-22)
+
+1. **Small notes:** the benchmark gets a `notes` corpus (many short notes, 200 bytes to 8 KB, with small
+   edits), and the chunk-size sweep adds 1 KiB and 2 KiB averages (minimum a quarter, maximum 8 times the
+   average). Small-note results are reported in their own table with all overhead counted, and the report
+   says plainly if dedup doesn't help them.
+2. **API-key shapes:** `memory_store` also refuses text containing common API-key or credential shapes, not
+   only the secrets the policy names.
+3. **Order:** step 0 is built now, before step 2. The search questions and the expected results are
+   committed before any benchmark code or run.
+4. `backports.zstd` stays approved for Python 3.11 to 3.13 only (D-019).
+
 ## D-020: Milestone 3 approved with the recommended answers; v0.3.0 published (owner, 2026-12-22)
 
 [milestone-3.md](milestone-3.md) is approved, with these answers to its owner decisions:
