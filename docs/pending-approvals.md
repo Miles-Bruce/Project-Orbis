@@ -11,3 +11,7 @@ Things that need the owner's own yes. Nothing on this list has been done. Each i
 | 5 | **Compare a team with one agent on a real model** (M4's last exit test). Needs an API key that costs money, or a large local model | Later. Start small: `python -m orbis.team_bench` prints the most it can cost before it does anything |
 | 6 | **Review the M5 plan**, [milestone-5.md](milestone-5.md), and its six open decisions | Yes to all the recommendations. None costs anything |
 | 7 | **Try `orbis demo` and merge M5 into `main`.** It is on the branch `m5-demo`, which also contains M4 | Yes, after item 4. Look at it once as if you had never seen ORBIS: is it clear what happens? |
+| 8 | **Merge the review fixes into `main`** (branch `night-review`): text from a model could stop a run or break a recording | Yes, after item 7 |
+| 9 | **Publish v0.4.0 with or without two of those fixes?** They repair bugs that v0.3.1 has too. The branch for item 1 doesn't have them | Include them: say yes, and I put just those two on the branch for item 1 before you publish |
+| 10 | **Review the M6 plan**, [milestone-6.md](milestone-6.md), and its eight open decisions. It is the first time ORBIS would listen for other programs | Yes to all the recommendations. Nothing listens unless you set it up and start it |
+| 11 | **Download the official A2A client library** into a separate environment, to test M6 with software that isn't ours | Yes, when M6 is ready to try |
