@@ -43,6 +43,11 @@ Milestone 3, the memory store ([plan](docs/milestone-3.md), approved), is being 
 
 ### Changed
 
+- `orbis memory forget` says, before it asks and again afterwards, that it cleans `memory.db` only and that
+  copies can remain in `.orbis/runs/` and `.orbis/orbis.db`; it lists the runs whose trace shows they stored
+  or read the item, and deletes none of their files. It now reports how much content was removed, also for
+  small notes (before: "0 piece(s) deleted (0 bytes)"), and says when pieces stay because other items use
+  them.
 - Tasks sent through `orbis mcp serve` get no memory: the memory grants are removed from the policy the
   server runs with.
 - The approval prompt now shows a built-in sensitive tool's arguments (before, only MCP tools had any).

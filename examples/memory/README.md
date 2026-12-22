@@ -38,7 +38,8 @@ runs pass their verifiers even if you answer no, or run them without a terminal 
 and the store is refused). `orbis memory list` and `orbis trace` show what really happened. The tests check
 what memory returned in every call: [tests/test_memory_tools.py](../../tests/test_memory_tools.py).
 
-To remove the note afterwards: `orbis memory forget project:demo notes/launch.md`.
+To remove the note afterwards: `orbis memory forget project:demo notes/launch.md`. That cleans the memory
+file only; it lists the runs above, whose own files and history still hold copies of the note.
 
 ## Replay
 

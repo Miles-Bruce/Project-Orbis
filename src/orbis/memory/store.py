@@ -207,9 +207,11 @@ class ForgetResult:
     scope: str
     name: str
     versions: list[int]
-    pieces_deleted: int
-    bytes_freed: int
+    pieces_deleted: int  # pieces of larger items; a small item is kept inside its own record instead
+    bytes_freed: int  # the deleted pieces, as stored
     dictionaries_retired: int = 0
+    size: int = 0  # the forgotten versions' content, added up
+    pieces_kept: int = 0  # pieces of the forgotten versions that other stored versions still use
 
 
 @dataclass(frozen=True)
@@ -786,6 +788,11 @@ class MemoryStore:
                 params += (version,)
             rows = conn.execute(sql, params).fetchall()
             item_ids = {int(r[0]) for r in rows}
+            used_ids = {
+                int(r[0])
+                for item_id in item_ids
+                for r in conn.execute("SELECT chunk_id FROM item_chunks WHERE item_id = ?", (item_id,))
+            }
             for item_id in item_ids:
                 conn.execute(
                     "UPDATE chunks SET refcount = refcount - "
@@ -888,6 +895,8 @@ class MemoryStore:
             len(dead),
             sum(int(r[2]) for r in dead),
             len(retired),
+            size=sum(int(r[2]) for r in rows),
+            pieces_kept=len(used_ids - dead_ids),
         )
 
     # ------------------------------------------------------------------------------------- search
@@ -1106,6 +1115,17 @@ class MemoryStore:
         ).fetchall():
             result.append(self._info(scope, name, self._item_row(scope, name, None), int(versions)))
         return result
+
+    def versions(self, scope: str, name: str) -> list[int]:
+        """The version numbers stored under ``name``, oldest first (empty if there are none)."""
+        scope_id = self._scope_id(check_scope(scope))
+        return [
+            int(r[0])
+            for r in self._conn.execute(
+                "SELECT version FROM items WHERE scope_id = ? AND name = ? ORDER BY version",
+                (scope_id, check_name(name)),
+            )
+        ]
 
     def scopes(self) -> list[str]:
         """Every scope that holds something. For the owner; agents never see this list."""

@@ -433,8 +433,14 @@ orbis memory forget project:docs notes/plan.md        # delete it and compact th
 Items are cut into pieces, each piece is kept once per scope and compressed with zstd, and every read
 re-checks every piece and the whole item, so damaged data is an error, never a wrong answer. Content that
 contains an API-key shape (or a secret your policy names) is refused. Memory lives in its own file,
-`.orbis/memory.db`. Forgetting removes the data from that file; copies in backups or snapshots are out of
-its reach.
+`.orbis/memory.db`.
+
+**Forgetting removes the data from `memory.db` only.** A run that stored or read the item keeps its own
+copies: recordings and workspace files in `.orbis/runs/`, and the saved conversation and the start of what
+was stored in `.orbis/orbis.db`. `orbis memory forget` says so before you answer, and lists the runs whose
+trace shows they stored or read the item, but deletes none of their files. The list can miss copies (a run
+that saw the same text in a file, or a store that was refused). Exported bundles, backups and snapshots are
+out of its reach too.
 
 For agents: `memory_list`, `memory_search`, `memory_read` and `memory_store`, in scopes that the agent file
 asks for, the task allows and the policy's `memory.agents` grants (a scope outside that looks empty). Each

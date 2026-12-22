@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import sqlite3
 import sys
 import time
 from collections.abc import Sequence
@@ -30,6 +31,7 @@ from .harness import Harness, RunResult, default_state_dir
 from .mcp import inspect_server, tool_pin
 from .mcp_server import McpServerSession
 from .memory.store import MemoryStore
+from .memory.usage import RunUse, runs_that_used
 from .models import ModelAdapter, ReplayAdapter, ScriptedAdapter
 from .project import ApplyRefused
 from .redaction import Redactor
@@ -588,28 +590,57 @@ def cmd_memory_search(args: argparse.Namespace) -> int:
 
 def cmd_memory_forget(args: argparse.Namespace) -> int:
     store, _policy = _memory(args)
+    state_dir = Path(args.state_dir or default_state_dir())
+    copies = f"{state_dir / 'runs'} (recordings, workspace files) and {state_dir / 'orbis.db'} (run history)"
     with store:
         store.info(args.scope, args.name, args.version)  # fails clearly if there is nothing to forget
         if args.version is None:
-            versions = next(i.versions for i in store.list_items(args.scope) if i.name == args.name)
-            which = f"all {versions} version(s)"
+            count = next(i.versions for i in store.list_items(args.scope) if i.name == args.name)
+            which = f"all {count} version(s)"
+            versions = store.versions(args.scope, args.name)
         else:
             which = f"version {args.version}"
+            versions = [args.version]
+        uses: list[RunUse] | None
+        try:
+            uses = runs_that_used(state_dir, args.scope, args.name, versions)
+        except (sqlite3.Error, ValueError):
+            uses = None  # forgetting must not depend on a readable run history
         if not args.yes:
             if not (sys.stdin.isatty() and sys.stderr.isatty()):
                 print("cannot forget: no one to confirm; run in a terminal, or add --yes", file=sys.stderr)
                 return 2
-            sys.stderr.write(f"Forget {which} of {args.scope} {args.name}? This can't be undone. Type y: ")
+            known = "" if uses is None else f" {len(uses)} run(s) are known to have stored or read it."
+            sys.stderr.write(
+                f"This deletes it from memory.db only. Copies can remain in {copies}.{known}\n"
+                f"Forget {which} of {args.scope} {args.name}? This can't be undone. Type y: "
+            )
             sys.stderr.flush()
             if sys.stdin.readline().strip().lower() not in ("y", "yes"):
                 _print("cancelled; nothing was deleted")
                 return 1
         result = store.forget(args.scope, args.name, args.version)
+    what = f"{_size(result.size)} of content"
+    if result.pieces_kept:
+        what += (
+            f" forgotten, {result.pieces_deleted} piece(s) deleted; {result.pieces_kept} piece(s) stay in "
+            "memory.db because other items still use them"
+        )
+    else:
+        what += " removed from memory.db"
     _print(
-        f"forgot {args.scope} {args.name} version(s) {', '.join(map(str, result.versions))}: "
-        f"{result.pieces_deleted} piece(s) deleted ({_size(result.bytes_freed)}), and the file compacted. "
-        "Copies outside memory.db (backups, snapshots) are not affected."
+        f"forgot {args.scope} {args.name} version(s) {', '.join(map(str, result.versions))}: {what}. "
+        "The file was compacted."
     )
+    _print(f"This does not reach copies in {copies}, exported bundles, backups or snapshots.")
+    if uses is None:
+        _print("The run history could not be read, so the runs that used it can't be listed.")
+    elif uses:
+        _print("Runs that stored or read it, whose files and history may hold copies (nothing was deleted):")
+        for use in uses:
+            did = " and ".join(w for w, yes in (("stored", use.stored), ("read", use.read)) if yes)
+            folder = state_dir / "runs" / use.run_id
+            _print(f"  {use.run_id} {did} it  {folder if folder.is_dir() else '(its folder is gone)'}")
     return 0
 
 

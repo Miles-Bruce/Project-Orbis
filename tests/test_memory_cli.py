@@ -187,3 +187,143 @@ def test_copy_moves_one_version_to_another_scope_and_records_where_from(
     assert "no item" in capsys.readouterr().err
     assert run(state, "copy", "private:helper", "plan.md", "Project:docs") == 1
     assert "invalid memory scope" in capsys.readouterr().err
+
+
+# ---------------------------------------------------------------- what forgetting can't reach
+
+
+class _Terminal(io.StringIO):
+    def isatty(self) -> bool:
+        return True
+
+
+def _store_and_recall(tmp_path: Path) -> tuple[Path, list[str]]:
+    """Two recorded runs that store and read project:docs launch.md, and one that uses no memory."""
+    from .test_memory_tools import NOTE, call
+    from .test_memory_tools import run as agent_run
+
+    turns: list[list[dict[str, object]]] = [
+        [call("memory_store", scope="project:docs", name="launch.md", content=NOTE)],
+        [
+            call("memory_search", query="budget"),
+            call("memory_read", scope="project:docs", name="launch.md"),
+        ],
+        [],
+    ]
+    ids = []
+    for t in turns:
+        result, _ = agent_run(tmp_path, t, record=True)
+        assert result.status == "succeeded"
+        ids.append(result.run_id)
+    return tmp_path / "state", ids
+
+
+def test_forget_says_what_was_removed_for_a_small_note(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    state = tmp_path / ".orbis"
+    note = tmp_path / "n.md"
+    note.write_bytes(b"The launch budget is 42 thousand.\n")  # 34 bytes: kept inside its own record
+    assert run(state, "add", "project:docs", "n.md", str(note)) == 0
+    note.write_bytes(b"The launch budget is 43.\n")  # 25 bytes
+    assert run(state, "add", "project:docs", "n.md", str(note)) == 0
+    capsys.readouterr()
+    assert run(state, "forget", "project:docs", "n.md", "--yes") == 0
+    out = capsys.readouterr().out
+    assert "forgot project:docs n.md version(s) 1, 2: 59 bytes of content removed" in out
+    assert "0 piece(s)" not in out and "(0 bytes)" not in out
+    assert b"launch budget" not in (state / "memory.db").read_bytes()
+
+
+def test_forget_says_when_pieces_stay_because_another_item_uses_them(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    import random
+
+    state = tmp_path / ".orbis"
+    blob = tmp_path / "blob.bin"
+    blob.write_bytes(random.Random(7).randbytes(40_000))
+    assert run(state, "add", "project:docs", "a", str(blob)) == 0
+    assert run(state, "add", "project:docs", "b", str(blob)) == 0
+    capsys.readouterr()
+    assert run(state, "forget", "project:docs", "a", "--yes") == 0
+    out = capsys.readouterr().out
+    assert "bytes of content removed" not in out  # b still holds every piece
+    assert "40,000 bytes of content" in out and "other items still use" in out
+    assert run(state, "forget", "project:docs", "b", "--yes") == 0
+    assert "40,000 bytes of content removed" in capsys.readouterr().out
+
+
+def test_forget_lists_the_runs_that_stored_or_read_the_item_and_keeps_their_files(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    state, (stored, read, neither) = _store_and_recall(tmp_path)
+    recordings = [state / "runs" / r / "recording.jsonl" for r in (stored, read)]
+    before = [p.read_bytes() for p in recordings]
+    assert all(b"42 thousand" in b for b in before)  # the copies this warning is about
+    capsys.readouterr()
+    assert run(state, "forget", "project:docs", "launch.md", "--yes") == 0
+    out = capsys.readouterr().out
+    assert "does not reach" in out and "orbis.db" in out and "backups" in out
+    lines = [ln.split() for ln in out.splitlines()]
+    assert [ln[1:3] for ln in lines if stored in ln] == [["stored", "it"]]
+    assert [ln[1:3] for ln in lines if read in ln] == [["read", "it"]]
+    assert neither not in out
+    assert [p.read_bytes() for p in recordings] == before  # nothing in runs/ is deleted or changed
+
+
+def test_the_forget_question_warns_about_copies_before_the_answer(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from orbis.memory.store import MemoryStore
+
+    state, _ids = _store_and_recall(tmp_path)
+    question = _Terminal()
+    monkeypatch.setattr(sys, "stdin", _Terminal("n\n"))
+    monkeypatch.setattr(sys, "stderr", question)
+    assert run(state, "forget", "project:docs", "launch.md") == 1
+    asked = question.getvalue()
+    assert "can't be undone" in asked and "2 run(s)" in asked and "runs" in asked and "orbis.db" in asked
+    with MemoryStore(state / "memory.db") as s:
+        assert s.info("project:docs", "launch.md").version == 1  # still there
+
+
+def test_forget_still_works_when_the_run_history_cannot_be_read(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    state = tmp_path / ".orbis"
+    note = tmp_path / "n.md"
+    note.write_bytes(b"a note\n")
+    assert run(state, "add", "project:docs", "n.md", str(note)) == 0
+    assert run(state, "add", "project:docs", "m.md", str(note)) == 0
+    assert run(state, "forget", "project:docs", "n.md", "--yes") == 0
+    assert not (state / "orbis.db").exists()  # looking for runs never creates a run history
+    (state / "orbis.db").write_bytes(b"this is not a database" * 100)
+    capsys.readouterr()
+    assert run(state, "forget", "project:docs", "m.md", "--yes") == 0
+    out = capsys.readouterr().out
+    assert "could not be read" in out and "forgot project:docs m.md" in out
+
+
+def test_runs_are_matched_by_scope_name_and_version(tmp_path: Path) -> None:
+    from orbis.memory.usage import runs_that_used
+
+    from .test_memory_tools import call
+    from .test_memory_tools import run as agent_run
+
+    turns = [
+        call("memory_store", scope="private", name="a.md", content="first"),
+        call("memory_store", scope="project:docs", name="a.md", content="other scope"),
+        call("memory_store", scope="private", name="a.md", content="second"),
+        call("memory_read", scope="private", name="a.md", version=1),
+        call("memory_read", scope="private", name="missing.md"),
+    ]
+    result, _ = agent_run(tmp_path, turns)
+    state = tmp_path / "state"
+    [use] = runs_that_used(state, "private:test-agent", "a.md", [1])
+    assert (use.run_id, use.stored, use.read) == (result.run_id, True, True)
+    [use] = runs_that_used(state, "private:test-agent", "a.md", [2])
+    assert (use.stored, use.read) == (True, False)
+    assert runs_that_used(state, "private:someone-else", "a.md", [1]) == []
+    assert runs_that_used(state, "private:test-agent", "missing.md", [1]) == []
+    assert len(runs_that_used(state, "project:docs", "a.md", [1])) == 1
