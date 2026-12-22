@@ -38,11 +38,13 @@ def find_secrets(data: bytes, named: Mapping[str, str] | None = None) -> list[st
     return found
 
 
-def check_no_secrets(data: bytes, named: Mapping[str, str] | None = None) -> None:
-    """Raise ``SecretRefused`` if ``data`` contains a named secret or something shaped like a key."""
+def check_no_secrets(data: bytes, named: Mapping[str, str] | None = None, what: str = "the content") -> None:
+    """Raise ``SecretRefused`` if ``data`` contains a named secret or something shaped like a key.
+
+    ``what`` says which part was checked ("the content", "the item name", "the source information")."""
     found = find_secrets(data, named)
     if found:
         raise SecretRefused(
-            f"refused: the content contains {', '.join(found)}. ORBIS never stores keys or secrets in "
-            "memory; remove them and try again"
+            f"refused: {what} contains {', '.join(found)}. ORBIS never stores keys or secrets in memory; "
+            "remove them and try again"
         )

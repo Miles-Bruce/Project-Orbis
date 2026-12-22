@@ -46,13 +46,35 @@ FORMAT_VERSION = "1"
 CODEC_RAW = 0
 CODEC_ZSTD = 1
 
+# What each row costs against max_scope_bytes, besides the variable-length text in it. These are generous
+# estimates of SQLite's row and index sizes (a piece row holds its 32-byte hash twice, in the table and in
+# its index), so the counted bytes grow with everything a caller can add, not just with new piece data.
+PIECE_ROW_BYTES = 96
+ITEM_ROW_BYTES = 128
+PIECE_REF_BYTES = 24
+
+
+def _item_cost(name: str, source_json: str, chunker_json: str, pieces: int) -> int:
+    """Counted bytes for one stored version, apart from its new pieces. The name is counted twice: it is
+    also in the (scope, name, version) index."""
+    text = (
+        2 * len(name.encode("utf-8")) + len(source_json.encode("utf-8")) + len(chunker_json.encode("utf-8"))
+    )
+    return ITEM_ROW_BYTES + text + PIECE_REF_BYTES * pieces
+
+
 SCOPE_RE = re.compile(r"^(?:private|project):[a-z0-9][a-z0-9-]{0,63}$")
 # Item names: letters, digits and . _ - / (so "notes/2026/plan.md" works), starting with a letter or digit.
 NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._/-]{0,199}$")
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL) WITHOUT ROWID;
-CREATE TABLE IF NOT EXISTS scopes (id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE);
+CREATE TABLE IF NOT EXISTS scopes (
+    id INTEGER PRIMARY KEY,
+    name TEXT NOT NULL UNIQUE,
+    used_bytes INTEGER NOT NULL DEFAULT 0,  -- counted bytes (see _item_cost and _piece_cost)
+    versions INTEGER NOT NULL DEFAULT 0
+);
 CREATE TABLE IF NOT EXISTS dictionaries (
     id INTEGER PRIMARY KEY,
     scope_id INTEGER NOT NULL REFERENCES scopes(id),
@@ -132,6 +154,7 @@ class ScopeStats:
     pieces: int
     unique_bytes: int  # the pieces' size before compression
     stored_bytes: int  # the pieces' size as stored (compressed or raw); excludes index and file overhead
+    counted_bytes: int  # what counts against max_scope_bytes: pieces plus names, provenance and manifests
 
 
 @dataclass(frozen=True)
@@ -340,9 +363,11 @@ class MemoryStore:
             raise MemoryQuotaExceeded(
                 f"the item is {len(data):,} bytes; the limit per item is {self.settings.max_item_bytes:,}"
             )
+        source_json = json.dumps(dict(source), sort_keys=True, ensure_ascii=False)
+        check_no_secrets(name.encode("utf-8"), named_secrets, "the item name")
+        check_no_secrets(source_json.encode("utf-8"), named_secrets, "the source information")
         check_no_secrets(data, named_secrets)
         digest = hashlib.sha256(data).digest()
-        source_json = json.dumps(dict(source), sort_keys=True, ensure_ascii=False)
         chunker_json = json.dumps({**self.chunker.describe(), "zstd_level": self.level}, sort_keys=True)
         with self._transaction() as conn:
             scope_id = self._scope_id(scope, create=True)
@@ -353,6 +378,14 @@ class MemoryStore:
             ).fetchone()
             if latest is not None and bytes(latest[3]) == digest:
                 return AddResult(self._info(scope, name, (scope_id, *latest)), True, 0, 0)
+            used, versions = conn.execute(
+                "SELECT used_bytes, versions FROM scopes WHERE id = ?", (scope_id,)
+            ).fetchone()
+            if versions >= self.settings.max_scope_items:
+                raise MemoryQuotaExceeded(
+                    f"{scope} already holds {versions:,} stored versions; the limit per scope is "
+                    f"{self.settings.max_scope_items:,}"
+                )
             version = int(latest[1]) + 1 if latest is not None else 1
             created_at = _now()
             item_id = conn.execute(
@@ -390,14 +423,18 @@ class MemoryStore:
                     (item_id, seq, chunk_id, offset),
                 )
                 offset += len(piece)
-            stored = conn.execute(
-                "SELECT COALESCE(SUM(LENGTH(data)), 0) FROM chunks WHERE scope_id = ?", (scope_id,)
-            ).fetchone()[0]
-            if stored > self.settings.max_scope_bytes:
+            cost = (
+                new_bytes + PIECE_ROW_BYTES * new_pieces + _item_cost(name, source_json, chunker_json, pieces)
+            )
+            if used + cost > self.settings.max_scope_bytes:
                 raise MemoryQuotaExceeded(
-                    f"storing this would put {scope} at {stored:,} stored bytes; the limit per scope is "
-                    f"{self.settings.max_scope_bytes:,}"
+                    f"storing this would put {scope} at {used + cost:,} counted bytes (pieces, names, "
+                    f"provenance and manifests); the limit per scope is {self.settings.max_scope_bytes:,}"
                 )
+            conn.execute(
+                "UPDATE scopes SET used_bytes = used_bytes + ?, versions = versions + 1 WHERE id = ?",
+                (cost, scope_id),
+            )
             info = ItemInfo(
                 scope=scope,
                 name=name,
@@ -424,7 +461,14 @@ class MemoryStore:
                 sql += " AND version = ?"
                 params += (version,)
             rows = conn.execute(sql, params).fetchall()
+            item_cost = 0
             for item_id, _version in rows:
+                name_, source_, chunker_, refs = conn.execute(
+                    "SELECT name, source, chunker, "
+                    "(SELECT COUNT(*) FROM item_chunks WHERE item_id = items.id) FROM items WHERE id = ?",
+                    (item_id,),
+                ).fetchone()
+                item_cost += _item_cost(name_, source_, chunker_, refs)
                 conn.execute(
                     "UPDATE chunks SET refcount = refcount - "
                     "(SELECT COUNT(*) FROM item_chunks WHERE item_id = ? AND chunk_id = chunks.id) "
@@ -439,6 +483,10 @@ class MemoryStore:
                 (scope_id,),
             ).fetchone()
             conn.execute("DELETE FROM chunks WHERE scope_id = ? AND refcount <= 0", (scope_id,))
+            conn.execute(
+                "UPDATE scopes SET used_bytes = used_bytes - ?, versions = versions - ? WHERE id = ?",
+                (item_cost + int(freed[1]) + PIECE_ROW_BYTES * int(freed[0]), len(rows), scope_id),
+            )
             left = conn.execute("SELECT COUNT(*) FROM items WHERE scope_id = ?", (scope_id,)).fetchone()[0]
             if not left:
                 conn.execute("DELETE FROM dictionaries WHERE scope_id = ?", (scope_id,))
@@ -510,9 +558,24 @@ class MemoryStore:
 
     # ------------------------------------------------------------------------------------ checking
 
+    def _recount(self, scope_id: int) -> tuple[int, int]:
+        """The counted bytes and versions of a scope, worked out again from its rows (for verify)."""
+        pieces, stored = self._conn.execute(
+            "SELECT COUNT(*), COALESCE(SUM(LENGTH(data)), 0) FROM chunks WHERE scope_id = ?", (scope_id,)
+        ).fetchone()
+        items = self._conn.execute(
+            "SELECT name, source, chunker, (SELECT COUNT(*) FROM item_chunks WHERE item_id = items.id) "
+            "FROM items WHERE scope_id = ?",
+            (scope_id,),
+        ).fetchall()
+        used = stored + PIECE_ROW_BYTES * pieces + sum(_item_cost(*row) for row in items)
+        return used, len(items)
+
     def stats(self) -> StoreStats:
         scopes = []
-        for scope_id, scope in self._conn.execute("SELECT id, name FROM scopes ORDER BY name").fetchall():
+        for scope_id, scope, counted in self._conn.execute(
+            "SELECT id, name, used_bytes FROM scopes ORDER BY name"
+        ).fetchall():
             names, versions, logical = self._conn.execute(
                 "SELECT COUNT(DISTINCT name), COUNT(*), COALESCE(SUM(size), 0) FROM items WHERE scope_id = ?",
                 (scope_id,),
@@ -522,7 +585,7 @@ class MemoryStore:
                 "WHERE scope_id = ?",
                 (scope_id,),
             ).fetchone()
-            scopes.append(ScopeStats(scope, names, versions, logical, pieces, unique, stored))
+            scopes.append(ScopeStats(scope, names, versions, logical, pieces, unique, stored, counted))
         return StoreStats(scopes, self.path.stat().st_size)
 
     def verify(self) -> VerifyReport:
@@ -555,6 +618,15 @@ class MemoryStore:
             if refcount != used:
                 report.problems.append(
                     f"{scope} piece {chunk_id}: reference count {refcount}, but used {used} times"
+                )
+        for scope_id, scope, used, versions in self._conn.execute(
+            "SELECT id, name, used_bytes, versions FROM scopes ORDER BY name"
+        ).fetchall():
+            real_used, real_versions = self._recount(scope_id)
+            if (used, versions) != (real_used, real_versions):
+                report.problems.append(
+                    f"{scope}: {used:,} counted bytes and {versions} versions recorded, but its rows add up "
+                    f"to {real_used:,} and {real_versions}"
                 )
         for scope, name, version in self._conn.execute(
             "SELECT s.name, i.name, i.version FROM items i JOIN scopes s ON s.id = i.scope_id ORDER BY i.id"

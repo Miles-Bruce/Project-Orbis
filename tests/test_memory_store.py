@@ -365,3 +365,86 @@ def test_item_info_carries_provenance(store: MemoryStore) -> None:
     store.add("private:writer", "notes/today.md", b"hello", source=source)
     info = store.info("private:writer", "notes/today.md")
     assert info.source == source and info.created_at.endswith("+00:00") and info.pieces == 1
+
+
+# --------------------------------------------- the scope limit counts everything that grows (fix 2)
+
+
+def test_many_names_with_the_same_content_still_hit_the_scope_limit(tmp_path: Path) -> None:
+    """Identical content deduplicates to one piece, but every name, its provenance and its manifest rows
+    still take space, so they count against max_scope_bytes."""
+    settings = MemorySettings(max_item_bytes=1000, max_scope_bytes=20_000)
+    with MemoryStore(tmp_path / "m.db", settings) as s:
+        stored = 0
+        with pytest.raises(MemoryQuotaExceeded, match="limit per scope"):
+            for i in range(10_000):
+                s.add("project:docs", f"copies/copy-{i:05d}", b"the same short note", source=SOURCE)
+                stored += 1
+        assert 0 < stored < 200  # stopped long before 10,000 names
+        assert s.path.stat().st_size < 200_000  # the file stays in proportion to the limit
+        assert s.verify().ok
+
+
+def test_alternating_versions_of_one_name_still_hit_the_scope_limit(tmp_path: Path) -> None:
+    settings = MemorySettings(max_item_bytes=1000, max_scope_bytes=20_000)
+    with MemoryStore(tmp_path / "m.db", settings) as s:
+        with pytest.raises(MemoryQuotaExceeded, match="limit per scope"):
+            for i in range(10_000):
+                s.add("project:docs", "flip", b"A" if i % 2 else b"B", source=SOURCE)
+        assert s.info("project:docs", "flip").version < 200
+
+
+def test_the_number_of_versions_per_scope_is_capped(tmp_path: Path) -> None:
+    settings = MemorySettings(max_scope_items=5)
+    with MemoryStore(tmp_path / "m.db", settings) as s:
+        for i in range(5):
+            s.add("project:docs", f"n{i}", f"note {i}".encode(), source=SOURCE)
+        with pytest.raises(MemoryQuotaExceeded, match="5 stored versions"):
+            s.add("project:docs", "n5", b"note 5", source=SOURCE)
+        assert s.add("project:docs", "n0", b"note 0", source=SOURCE).already_stored  # no new version: fine
+        s.add("project:other", "n5", b"note 5", source=SOURCE)  # other scopes have their own count
+        s.forget("project:docs", "n0")
+        s.add("project:docs", "n5", b"note 5", source=SOURCE)  # forgetting frees room
+
+
+def test_counted_bytes_go_down_on_forget_and_verify_checks_them(store: MemoryStore) -> None:
+    store.add("project:docs", "a", text(5000), source=SOURCE)
+    counted_one = next(s for s in store.stats().scopes).counted_bytes
+    store.add("project:docs", "b", text(5000), source=SOURCE)
+    counted_two = next(s for s in store.stats().scopes).counted_bytes
+    assert counted_two > counted_one  # the second name counts although its pieces were already there
+    store.forget("project:docs", "b")
+    assert next(s for s in store.stats().scopes).counted_bytes == counted_one
+    with raw_db(store) as db:
+        db.execute("UPDATE scopes SET used_bytes = used_bytes + 7")
+    assert any("counted" in p for p in store.verify().problems)
+
+
+# ------------------------------------------------- names and provenance are checked too (fix 3)
+
+
+@pytest.mark.parametrize("kind", ["a GitHub token", "an AWS access key ID", "a Hugging Face token"])
+def test_a_key_in_the_item_name_is_refused(store: MemoryStore, kind: str) -> None:
+    key = FAKE_KEYS[kind]
+    with pytest.raises(SecretRefused, match="the item name contains") as refused:
+        store.add("project:docs", f"notes/{key}", b"harmless content", source=SOURCE)
+    assert kind in str(refused.value) and key not in str(refused.value)
+    assert store.scopes() == []
+
+
+@pytest.mark.parametrize("kind", ["a GitHub token", "a Slack token", "an Anthropic API key"])
+def test_a_key_in_the_source_is_refused(store: MemoryStore, kind: str) -> None:
+    key = FAKE_KEYS[kind]
+    with pytest.raises(SecretRefused, match="the source information contains") as refused:
+        store.add("project:docs", "note", b"harmless content", source={"by": "owner", "file": f"cfg {key}"})
+    assert key not in str(refused.value)
+    assert store.scopes() == []
+
+
+def test_a_named_secret_in_the_name_or_source_is_refused(store: MemoryStore) -> None:
+    named = {"MY_TOKEN": "plainsecretvalue42"}
+    with pytest.raises(SecretRefused, match="item name"):
+        store.add("project:docs", "plainsecretvalue42", b"x", source=SOURCE, named_secrets=named)
+    with pytest.raises(SecretRefused, match="source"):
+        store.add("project:docs", "n", b"x", source={"note": "plainsecretvalue42"}, named_secrets=named)
+    assert store.scopes() == []

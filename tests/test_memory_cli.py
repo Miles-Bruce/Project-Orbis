@@ -136,3 +136,15 @@ def test_verify_reports_damage(tmp_path: Path, capsys: pytest.CaptureFixture[str
         db.execute("UPDATE chunks SET data = zeroblob(LENGTH(data))")
     assert run(state, "verify") == 1
     assert "PROBLEM" in capsys.readouterr().out
+
+
+def test_a_file_whose_name_holds_a_key_is_refused(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    from .fake_keys import FAKE_KEYS
+
+    state = tmp_path / ".orbis"
+    key = FAKE_KEYS["a GitHub token"]
+    f = tmp_path / f"{key}.txt"
+    f.write_text("harmless\n", encoding="utf-8")
+    assert run(state, "add", "project:docs", "note", str(f)) == 1  # the file name goes into the source
+    err = capsys.readouterr().err
+    assert "the source information contains a GitHub token" in err and key not in err

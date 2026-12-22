@@ -120,7 +120,8 @@ scope, computed the same way as the benchmark.
 ```yaml
 orbis_policy: "1"
 memory:
-  max_scope_bytes: 200000000     # stored bytes per scope
+  max_scope_bytes: 200000000     # counted bytes per scope: pieces plus names, provenance, manifests
+  max_scope_items: 100000        # stored versions per scope
   max_item_bytes: 10000000       # one item
   max_read_chars: 20000          # returned by one memory_read
   store_risk: sensitive          # or low (owner decision 2)
@@ -285,6 +286,13 @@ or uses the network, CI green on Linux and Windows. **No package other than `bac
   - An item that points at another scope's piece fails to read, as damage.
   - Forgetting the last item of a scope removes the scope's name too.
   - `copy` between scopes is left for step 5, with the agent tools.
+  - **Fixed after step 2 (owner review):** the scope limit counted only piece data, so the same content
+    under many names (or flipping one name between two contents) grew the file without limit. Each scope now
+    keeps a running count of *counted bytes*: pieces plus every name (twice, for its index), its provenance,
+    its piece list and a fixed allowance per row, and `max_scope_bytes` applies to that. There is also a cap
+    on stored versions per scope (`max_scope_items`, default 100,000). `orbis memory verify` re-adds the rows
+    and reports a count that doesn't match. Item names and provenance are now checked for secrets and key
+    shapes too, not only the content.
   - The secret check runs for the owner's `orbis memory add` as well, with the policy's named secrets taken
     from the environment.
   Tests: `tests/test_memory_store.py` and `tests/test_memory_cli.py`, including a flipped byte in a raw and

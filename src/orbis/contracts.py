@@ -534,7 +534,14 @@ class MemorySettings(_Strict):
     """The memory store (M3): size limits, who may use which scope, and how risky storing is."""
 
     max_scope_bytes: int = Field(
-        200_000_000, ge=1, le=10**12, description="Most stored bytes (after dedup and compression) per scope."
+        200_000_000,
+        ge=1,
+        le=10**12,
+        description="Most counted bytes per scope: stored pieces (after dedup and compression) plus every "
+        "name, its provenance and its manifest rows, so identical content under many names still counts.",
+    )
+    max_scope_items: int = Field(
+        100_000, ge=1, le=10_000_000, description="Most stored versions (of all items together) per scope."
     )
     max_item_bytes: int = Field(10_000_000, ge=1, le=1 << 30, description="Largest single item, in bytes.")
     max_read_chars: int = Field(
