@@ -2,6 +2,20 @@
 
 Each entry records what was decided, by whom, when, and why. Newest first.
 
+## D-019: `backports.zstd` approved; Milestone 3 planned first; v0.3.0 prepared (owner, 2026-12-22)
+
+1. **`backports.zstd` approved** as a runtime dependency for the memory store, **only on Python 3.11 to
+   3.13** (`python_version < "3.14"`), with its exact version and hashes pinned in
+   [pylock.toml](../pylock.toml). Python 3.14 has the same module in its standard library
+   (`compression.zstd`, PEP 784), so nothing extra is installed there. Checked on PyPI on 2026-12-22:
+   version 1.9.0, PSF-2.0 licence, wheels for CPython 3.11 to 3.13 on Windows and Linux. It is added in
+   Milestone 3's step 0, after the plan is approved; it is not added yet.
+2. **Plan before building:** the Milestone 3 plan, [milestone-3.md](milestone-3.md), including the benchmark
+   plan, waits for the owner's approval before anything is built.
+3. **v0.3.0 prepared, not published:** a [changelog](../CHANGELOG.md) and
+   [release notes](releases/v0.3.0.md). The owner publishes the release and its tag on GitHub; Claude
+   doesn't create tags or releases.
+
 ## D-018: Milestone 2.5 approved with three changes (owner, 2026-12-22)
 
 [milestone-2-5.md](milestone-2-5.md) is approved, with:

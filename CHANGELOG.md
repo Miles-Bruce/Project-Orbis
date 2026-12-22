@@ -1,0 +1,84 @@
+# Changelog
+
+All notable changes to ORBIS are listed here. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and version numbers follow
+[Semantic Versioning](https://semver.org/). ORBIS is **pre-alpha**: before 1.0, any release may change
+file formats, commands or the library API.
+
+## [Unreleased]
+
+Nothing yet. The next milestone, the memory store, is planned in
+[docs/milestone-3.md](docs/milestone-3.md) and waiting for approval.
+
+## [0.3.0] - 2026-12-22
+
+The first published release. It covers Milestones 1, 2 and 2.5. Versions 0.1 and 0.2 were never published;
+the version number follows the milestones (M2.5 is the third step of building).
+
+Release notes: [docs/releases/v0.3.0.md](docs/releases/v0.3.0.md).
+
+### Added
+
+**Milestone 1: a single-agent secure harness**
+
+- Agent Genomes, Task Contracts and the operator's Harness Policy as strictly validated YAML files
+  (unknown fields are errors), with JSON Schemas from `orbis schema`.
+- Least privilege: a tool is usable only if the genome, the task and the policy all allow it.
+- Two file tools, `read_file` and `write_file`, confined to a per-run workspace (escapes through `..`,
+  absolute paths, drive letters, symlinks and Windows junctions are blocked).
+- Limits on model turns, tool calls, tokens, estimated cost, wall-clock time and verification attempts,
+  checked against the worst case before every model call.
+- Independent verifiers decide whether a run succeeded: `file_exists`, `file_absent`, `file_contains` and
+  `file_equals`.
+- A local SQLite run store with a hash-chained, redacted trace; `orbis trace --verify` detects edits.
+- Model adapters for Claude (Anthropic's official SDK) and a free, offline scripted model.
+- Commands: `orbis run`, `status`, `trace`, `cancel`, `validate`, `schema` and `version`.
+- A prompt-injection drill (`examples/injection-guard`).
+
+**Milestone 2: provider independence and real-world tools**
+
+- An OpenAI-compatible adapter (Ollama, vLLM, LM Studio, OpenAI) with HTTP redirects refused and responses
+  size-capped.
+- Record and replay: record a run's model responses and replay them for free; replay also serves recorded
+  MCP results and approval decisions.
+- Tools from local MCP servers (stdio, protocol 2026-07-28 with the 2025-11-25 handshake), pinned by
+  fingerprint in the policy, with full JSON Schema checks of every call.
+- Approval prompts for sensitive tools in supervised runs (no answer means no).
+- Checkpoints and `orbis resume` for interrupted runs.
+- Four more verifiers: `json_schema`, `file_contains_all`, `file_matches` and `files_unchanged`. Pattern
+  and schema checks run in a separate process with a time limit.
+- Working on a copy of a real folder, then `orbis diff` and `orbis apply` after you review.
+- Evidence bundles: `orbis export` and an offline `orbis verify-bundle`.
+- The useful-job example: a changelog update on a copy of ORBIS's own repository (`examples/changelog`).
+
+**Milestone 2.5: ORBIS as an MCP server**
+
+- `orbis mcp serve` offers one MCP tool, `run_task_contract`, so tools like Claude Code can hand ORBIS a
+  Task Contract and get back the checked result.
+- The caller is treated as untrusted: it picks only agents the operator listed, its task is validated like
+  a task file, sensitive tools are refused, project folders are available only if the operator lists them
+  (none by default), and a whole-session budget (20 runs and $1.00 by default) caps spending.
+- Progress updates during a run; a cancel, a timeout or a closed connection cancels the run, and the trace
+  records it.
+- Every result and served run's trace says the caller wrote the verifiers.
+- `python -m orbis` works.
+
+**Project**
+
+- README with install steps and examples, a security policy, a code of conduct (Contributor Covenant 3.0),
+  issue and pull request templates, a public vision summary, the full planning docs and a threat model.
+- CI on Linux (Python 3.11 to 3.14) and Windows (3.11 and 3.14), with actions pinned by commit.
+- Exact runtime dependency versions and hashes in `pylock.toml`.
+
+### Known limitations
+
+- No real model has passed the changelog job yet: it passes end to end with a scripted model in CI. The
+  two small local models tried failed honestly, and the live Claude run is deferred until there is an API
+  key.
+- One agent and one task at a time; no multi-agent teams, memory or A2A yet.
+- Only local MCP servers (stdio).
+- The trace is tamper-evident, not tamper-proof. Evidence bundles are not signed.
+- Not on PyPI; install from GitHub.
+
+[Unreleased]: https://github.com/Miles-Bruce/Project-Orbis/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/Miles-Bruce/Project-Orbis/releases/tag/v0.3.0

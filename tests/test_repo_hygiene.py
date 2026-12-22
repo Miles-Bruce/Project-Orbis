@@ -49,6 +49,7 @@ def test_required_project_files_exist() -> None:
         "CONTRIBUTING.md",
         "SECURITY.md",
         "CODE_OF_CONDUCT.md",
+        "CHANGELOG.md",
         ".gitignore",
         "pyproject.toml",
         ".github/PULL_REQUEST_TEMPLATE.md",
@@ -124,3 +125,18 @@ def test_lock_file_pins_every_runtime_dependency() -> None:
             continue
         assert package.get("version"), name
         assert all(w["hashes"]["sha256"] for w in package["wheels"]), name
+
+
+def test_version_matches_in_every_place_and_has_a_changelog_entry() -> None:
+    """pyproject.toml and orbis.__version__ agree, and a release version has its own CHANGELOG section."""
+    import tomllib
+
+    import orbis
+
+    version = tomllib.loads((REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]["version"]
+    assert orbis.__version__ == version
+    if not re.search(r"(dev|a|b|rc)\d*$", version):
+        changelog = (REPO_ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
+        heading = rf"^## \[{re.escape(version)}\] - \d{{4}}-\d{{2}}-\d{{2}}$"
+        assert re.search(heading, changelog, re.M), version
+        assert (REPO_ROOT / "docs" / "releases" / f"v{version}.md").is_file(), version
