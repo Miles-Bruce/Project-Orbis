@@ -74,10 +74,9 @@ test**, a fixed **build order**, and an **`orbis export` evidence bundle**.
 
 ## M3: Tiny-pieces memory store
 
-Design: [memory-store.md](memory-store.md). **Plan (proposed, waiting for approval):**
-[milestone-3.md](milestone-3.md). It narrows the list below: keyword search instead of summaries and
-embeddings, no collective scope, local or generated benchmark corpora, and the AI-judge verifier proposed
-for M4.
+Design: [memory-store.md](memory-store.md). **Plan (approved, D-020):** [milestone-3.md](milestone-3.md).
+It narrows the list below: keyword search instead of summaries and embeddings (those come later), no
+collective scope, local or generated benchmark corpora, and the AI-judge verifier moved to M4.
 
 - **M3a, storage layer:** content-defined chunking, SHA-256 IDs, per-scope dedup, zstd compression (with
   dictionaries), manifests, exact rebuild with hash verification, forget/garbage collection, quotas.
@@ -86,8 +85,7 @@ for M4.
   adapter, simple vector search, staleness tracking.
 - **M3c, agent access:** memory tools (`memory.store`, `memory.recall`) with scope checks; recalled content
   enters context as data.
-- **AI-judge verifier** (moved from M2, D-010): optional, labelled weaker evidence, never the only
-  verifier.
+- ~~AI-judge verifier~~ (moved from M2 by D-010, then to M4 by D-020).
 - **Exit:** 100% exact rebuild across all benchmark corpora; savings reported against baselines, including
   the cases where we lose; scope isolation tests pass.
 
@@ -99,6 +97,8 @@ for M4.
   justification recorded.
 - Structured messages and handoffs (no free-form chat loops).
 - Independent reviewer agent plus harness verifiers.
+- **AI-judge verifier** (moved here by D-020): optional, labelled weaker evidence, never the only
+  verifier.
 - Parent/child resource accounting in the trace.
 - **Exit:** a 3-agent team completes a benchmark task within budget, and adding agents is shown (by
   measurement) to help or is not done. Agent count is not a success metric.

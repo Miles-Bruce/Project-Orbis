@@ -1,6 +1,6 @@
 # Milestone 3: the memory store
 
-> Status: **proposed**, waiting for the owner's approval. Nothing here is built. The `backports.zstd`
+> Status: **approved** 2026-12-22 with the recommended answers (D-020); being built. The `backports.zstd`
 > package is approved for it (D-019). Last reviewed: 2026-12-22.
 
 ## Goal
@@ -206,7 +206,7 @@ do badly on the second kind. That result is the evidence for (or against) adding
 3. **The benchmark corpora are local or generated** (design §8 listed downloads). A downloaded
    multi-release codebase, JPEG and MP4 can be added later with your approval.
 
-[memory-store.md](memory-store.md) will be updated to match when this plan is approved.
+[memory-store.md](memory-store.md) is updated to match in step 6.
 
 ## Build order
 
@@ -291,7 +291,7 @@ or uses the network, CI green on Linux and Windows. **No package other than `bac
 - Agents forgetting memory.
 - A compiled chunker or any package other than `backports.zstd`.
 
-## Owner decisions (to answer)
+## Owner decisions (answered 2026-12-22, D-020: all as recommended)
 
 1. **Approve this plan** (or change it).
 2. **Agent writes to memory:** `memory_store` is **sensitive** by default, so a person approves each store

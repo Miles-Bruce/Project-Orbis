@@ -2,6 +2,25 @@
 
 Each entry records what was decided, by whom, when, and why. Newest first.
 
+## D-020: Milestone 3 approved with the recommended answers; v0.3.0 published (owner, 2026-12-22)
+
+[milestone-3.md](milestone-3.md) is approved, with these answers to its owner decisions:
+
+1. **Approved** as written.
+2. **Saving to memory needs approval by default:** `memory_store` is a sensitive tool unless the operator's
+   policy sets `store_risk: low` (because of memory poisoning, T40).
+3. **Summaries and embeddings come later,** in a future milestone; M3 has keyword search only, so it needs
+   no model download and no paid API.
+4. **The AI-judge verifier moves to M4,** next to the reviewer agent (it was deferred to M3 by D-010, O5).
+5. **Benchmark data is local or generated only** for now. A downloaded codebase, JPEG or MP4 needs the
+   owner's approval later.
+6. **The chunker is plain Python,** with its measured speed reported honestly. A compiled chunker needs a
+   new package and the owner's approval.
+
+The owner also asked Claude to publish v0.3.0, which it did with the GitHub CLI as a pre-release
+(<https://github.com/Miles-Bruce/Project-Orbis/releases/tag/v0.3.0>); the tag `v0.3.0` points at commit
+`16e4aa2`, the commit CI passed on. No other GitHub setting was changed.
+
 ## D-019: `backports.zstd` approved; Milestone 3 planned first; v0.3.0 prepared (owner, 2026-12-22)
 
 1. **`backports.zstd` approved** as a runtime dependency for the memory store, **only on Python 3.11 to

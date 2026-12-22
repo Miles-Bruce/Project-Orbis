@@ -271,7 +271,7 @@ commits, and each step leaves the project working.
 | `file_contains_all` | A file contains every string in a list | For "mentions every commit" |
 | `file_matches` | A file matches a regular expression | Pattern length capped to avoid pathological patterns |
 | `files_unchanged` | Listed files, or everything outside `write_paths`, are byte-identical to the start | Needs project-folder mode |
-| ~~`ai_judge`~~ *(deferred to M3: decision O5)* | Another model grades the result against a rubric | **Weaker evidence:** paid, can be fooled by injected text (T33), and can never be the only verifier |
+| ~~`ai_judge`~~ *(deferred to M3: decision O5; then to M4: D-020)* | Another model grades the result against a rubric | **Weaker evidence:** paid, can be fooled by injected text (T33), and can never be the only verifier |
 
 As in M1, failure feedback to the agent never reveals the expected answer.
 
@@ -514,7 +514,7 @@ Milestone 2 is done when **all** of these are true. Each is shown by an automate
 ## Threat model additions
 
 All of these except T33 are built and are in [threat-model.md](threat-model.md), which has the full
-mitigations. T17 and T18 already existed and got the mitigations above. T33 comes with the AI judge (M3).
+mitigations. T17 and T18 already existed and got the mitigations above. T33 comes with the AI judge (M4, D-020).
 
 | ID | Threat | Mitigation |
 |---|---|---|
@@ -524,7 +524,7 @@ mitigations. T17 and T18 already existed and got the mitigations above. T33 come
 | T30 *(step 4, built)* | Resume repeats a tool call that has side effects | An in-flight call is never automatically re-run; MCP repeats need approval |
 | T31 *(step 6, built)* | `apply` overwrites your own edits made during the run | Hash check of the real files before applying; refuse on mismatch |
 | T32 *(step 1, built)* | A task redirects model traffic to an attacker's endpoint | Endpoints come from operator policy only |
-| T33 *(M3, with the AI judge)* | Injected text manipulates an AI judge | The judge is labelled weaker evidence and is never the only verifier |
+| T33 *(M4, with the AI judge)* | Injected text manipulates an AI judge | The judge is labelled weaker evidence and is never the only verifier |
 | T34 *(step 5, built)* | A verifier's pattern hangs the harness, or a schema `$ref` reaches the network | Pattern and schema checks run in a separate process stopped after 10 seconds; remote references are never downloaded |
 
 ## Owner decisions (answered 2026-12-12, D-010)

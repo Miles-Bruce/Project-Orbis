@@ -1,7 +1,7 @@
 # The "tiny pieces" memory store
 
 > Status: **proposed design**, scheduled for Milestone 3. Nothing here is implemented yet.
-> The Milestone 3 plan, [milestone-3.md](milestone-3.md) (proposed), narrows it: no summaries, embeddings or
+> The Milestone 3 plan, [milestone-3.md](milestone-3.md) (approved, D-020), narrows it: no summaries, embeddings or
 > collective scope in M3, and local or generated benchmark corpora. Last reviewed: 2026-12-22.
 
 ## 1. What it is, in plain language
