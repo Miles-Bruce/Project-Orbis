@@ -148,6 +148,37 @@ totals. Each parent's trace holds the final hash of each child's trace, so the c
 A scripted model does what its script says. A scripted team that succeeds proves the harness, not the idea of
 teams.
 
+## The comparison: one agent or a team?
+
+**Question it can answer now, for free:** what does the harness itself add when work goes through helpers?
+**Question it can't answer without a real model:** does a team do the work better?
+
+Method: the same task, inputs and checks, done once by one agent and once by a coordinator with one helper per
+file. Both follow fixed scripts: read a file, write its summary, next. The scripts are written to be fair to
+both: neither makes mistakes, and neither repeats a read. Tokens are the scripted adapter's estimate (4
+characters per token), and every turn is charged for the whole conversation so far, as a real provider does
+without a cache.
+
+| Job | Files |
+|---|---|
+| A | 1 small file (1 KB) |
+| B | 4 small files (1 KB each) |
+| C | 4 large files (40 KB each) |
+
+**Expected, written before the program existed (2026-12-23).** I had already seen the totals of
+`examples/team`, so A and B are not blind guesses.
+
+| | Model turns, one agent | Model turns, team | Tokens, team ÷ one agent |
+|---|---|---|---|
+| A | 3 | 5 | 3 to 4 times as many |
+| B | 9 | 17 | 1.5 to 2.5 times as many |
+| C | 9 | 17 | **fewer**: 0.4 to 0.6 times |
+
+- Each child run adds less than half a second on this laptop.
+- C is the one case where I expect a team to use less: one agent carries every large file it has read through
+  all its later turns, and a helper only carries its own. A provider's prompt cache makes that repeated input
+  much cheaper, so on a real model the gain in **cost** should be much smaller than the gain in tokens.
+
 ## Threat model additions
 
 | ID | Threat | Defence |
