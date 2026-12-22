@@ -15,3 +15,4 @@ Things that need the owner's own yes. Nothing on this list has been done. Each i
 | 9 | **Publish v0.4.0 with or without two of those fixes?** They repair bugs that v0.3.1 has too. The branch for item 1 doesn't have them | Include them: say yes, and I put just those two on the branch for item 1 before you publish |
 | 10 | **Review the M6 plan**, [milestone-6.md](milestone-6.md), and its eight open decisions. It is the first time ORBIS would listen for other programs | Yes to all the recommendations. Nothing listens unless you set it up and start it |
 | 11 | **Download the official A2A client library** into a separate environment, to test M6 with software that isn't ours | Yes, when M6 is ready to try |
+| 12 | **Try the A2A server and merge M6's first part** (branch `m6-interop`): [the example](../examples/a2a-server/README.md) is offline and free | Yes, after items 8 and 10 |

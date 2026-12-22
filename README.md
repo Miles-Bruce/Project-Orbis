@@ -311,6 +311,12 @@ How it is kept safe and honest:
 Step-by-step, including adding it to Claude Code for free with a scripted model:
 [examples/mcp-server/](examples/mcp-server/).
 
+**Other programs on this computer, over A2A** (Milestone 6, in development): `orbis a2a serve` lets an agent
+that speaks [A2A 1.0](https://a2a-protocol.org/latest/specification/) hand ORBIS a task. It is off unless the
+policy has an `a2a_server` section, listens on 127.0.0.1 only, and needs a token for each caller. Each caller
+has its own agents and limits, and sees only its own tasks. Try it offline:
+[examples/a2a-server/](examples/a2a-server/README.md).
+
 ## Approving sensitive tool calls
 
 In a `supervised` run (the default), each call to a `sensitive` tool pauses the run and asks you in the

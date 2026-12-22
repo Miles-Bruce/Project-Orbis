@@ -113,6 +113,11 @@ Status column: **M1** = implemented and tested in Milestone 1 (once M1 is done);
 | T48 | **A helper's false success** | A helper reports "all tests pass" and nobody checks | Only the root task's verifiers decide the root result; a child's checks are written by its caller and are labelled so | M4 (built; tested with scripted models) |
 | T49 | **Text from a model or a tool takes over the terminal** | Through the live view: escape codes that move the cursor, hide a refusal or fake a "passed" | All shown text goes through the same cleaning as `orbis trace` (control characters removed, one line, cut to the width). Only the view's own code writes escape codes. State words such as "done" come from event types, never from text | M5 (built) |
 | T50 | **The demo misleads** | A viewer thinks a real model did the work | The demo says at the start, in the live view's title and at the end that the agents' words are pre-written | M5 (built) |
+| T51 | **A web page in the owner's browser calls the local server** (also by pointing its own name at 127.0.0.1) | `Origin` and `Host` checks, before anything else is read; a token a web page doesn't have; no cookies | M6 (built) |
+| T52 | **Another program on this computer calls the server** | A token on every request; long tokens only; no hint about what was wrong. **Residual:** a program running as the same user can read the environment and files of that user anyway | M6 (built) |
+| T53 | **One caller reads or cancels another's tasks** | Tasks belong to a caller; for others they don't exist | M6 (built) |
+| T54 | **The server is overloaded** by huge, slow or many requests | Limits on size, time and open connections; one run at a time, others are refused, not queued | M6 (built) |
+| T55 | **An A2A caller tricks ORBIS into calling an address** | No push notifications; file links in messages are refused, never fetched | M6 (built) |
 
 ## 6. Residual risks (honest list for Milestone 1)
 

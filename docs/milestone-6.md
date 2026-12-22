@@ -105,6 +105,20 @@ not available to A2A callers at all.
 | T54 | **The server is overloaded** by huge, slow or many requests | Limits on size, time and open connections; one run at a time, others are refused, not queued |
 | T55 | **An A2A caller tricks ORBIS into calling an address** | No push notifications; file links in messages are refused, never fetched |
 
+## Status, 2026-12-23
+
+Steps 0 to 3 are built on the branch `m6-interop`, with the recommended answers below:
+[local_http.py](../src/orbis/local_http.py), [a2a_server.py](../src/orbis/a2a_server.py) and
+[the example](../examples/a2a-server/README.md).
+
+- **Exit test 1:** met, with a client program that uses nothing from ORBIS.
+- **Exit test 2:** met, in `tests/test_a2a_server.py`.
+- **Exit tests 3 and 4:** not started; they wait for decisions 8 and 4.
+
+**Known limits.** Tasks are forgotten when the server stops (the runs stay in the run history). A program without a
+token can still fill the 16 connections for up to 15 seconds at a time, so it can make callers wait. While a caller
+waits for its answer, its connection stays open. Stopping the server cancels the running task before its next step.
+
 ## Open decisions
 
 | # | Question | Recommendation |

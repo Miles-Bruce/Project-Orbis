@@ -14,7 +14,7 @@ Where the build stands and how to continue. Updated with every working step.
 | 6 | Plan M5: [milestone-5.md](milestone-5.md); build the parts that need no approval | built, waiting for review | branch `m5-demo`, made from `m4-agent-teams` |
 | 7 | Try to break the night's code; fix what breaks; random team test | done | branch `night-review`, made from `m5-demo` |
 | 8 | Plan M6: [milestone-6.md](milestone-6.md) | done; waits for the owner's review | same branch |
-| 9 | Build M6's safe parts (steps 0 to 3 of the plan) | in progress | branch `m6-interop`, made from `night-review` |
+| 9 | Build M6's safe parts ([steps 0 to 3](milestone-6.md#status-2026-12-23)) | built, waiting for review | branch `m6-interop`, made from `night-review` |
 
 What needs the owner's yes: [pending-approvals.md](pending-approvals.md).
 
