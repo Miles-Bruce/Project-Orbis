@@ -335,13 +335,17 @@ class Harness:
         run_id: str | None = None,
         record: bool = False,
         approver: Approver | None = None,
+        origin: dict[str, Any] | None = None,
     ) -> RunResult:
         """Run one task. With ``record=True`` every model call (and every MCP result and approval decision)
         is saved to ``<state_dir>/runs/<run_id>/recording.jsonl``, which ``ReplayAdapter`` can replay for
-        free. ``approver`` decides sensitive tool calls in supervised runs; without one they are denied."""
+        free. ``approver`` decides sensitive tool calls in supervised runs; without one they are denied.
+        ``origin`` says where the task came from (for example ORBIS's MCP server) and is recorded in the
+        run's first event."""
         self.recover()
         run = _Run(self, task, genome, adapter, on_event, run_id or new_run_id(), record)
         run.approver = approver
+        run.origin = origin
         return run.execute()
 
     def resume(
@@ -522,6 +526,7 @@ class _Run:
         self.reported_divergences = 0
         self.mcp: McpBackend | None = None
         self.approver: Approver | None = None
+        self.origin: dict[str, Any] | None = None
         self.approvals = 0
         self.time_limit = 0.0  # the run's timeout_seconds, set when the loop starts
         # Tools whose next call needs a person's yes even if low risk: a call of theirs was interrupted
@@ -641,6 +646,7 @@ class _Run:
                 },
                 "document_hashes": hashes,
                 "documents": documents,
+                **({"origin": self.origin} if self.origin else {}),
                 **(
                     {"replayed_from": self.adapter.header.get("run_id")}
                     if isinstance(self.adapter, ReplayAdapter)

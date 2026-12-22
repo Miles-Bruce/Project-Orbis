@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 import time
 from collections.abc import Sequence
@@ -26,8 +27,10 @@ from .contracts import (
 from .errors import ContractError, OrbisError, ResumeRefused, RunNotFound
 from .harness import Harness, RunResult, default_state_dir
 from .mcp import inspect_server, tool_pin
+from .mcp_server import McpServerSession
 from .models import ModelAdapter, ReplayAdapter, ScriptedAdapter
 from .project import ApplyRefused
+from .serve import TaskService, load_serve_config
 from .store import Event, RunRecord, Store
 from .trace import render, safe, summarize, to_jsonl
 
@@ -393,6 +396,42 @@ def cmd_mcp_tools(args: argparse.Namespace) -> int:
         conn.close()
 
 
+def cmd_mcp_serve(args: argparse.Namespace) -> int:
+    """Run ORBIS as an MCP server over stdio, offering run_task_contract (M2.5)."""
+    state_dir = Path(args.state_dir or default_state_dir())
+    path = args.policy or state_dir / "policy.yaml"
+    if not path.is_file():
+        raise ContractError(
+            f"no harness policy at {path}; `orbis mcp serve` needs one with an mcp_server section (--policy)"
+        )
+    config = load_serve_config(load_policy(path), path.resolve().parent, state_dir.resolve(), args.script)
+    if args.script:
+        ScriptedAdapter.from_file(args.script)  # a broken script is an error now, not at the first call
+    service = TaskService(config)
+    protocol = _protocol_output()
+    settings = config.settings
+    print(
+        f"orbis mcp serve {__version__}: agents {', '.join(sorted(config.agents))}; per session at most "
+        f"{settings.max_runs} runs and ${settings.max_total_cost_usd:.2f}; runs stored in {config.state_dir}"
+        + ("; scripted model (offline)" if args.script else ""),
+        file=sys.stderr,
+        flush=True,
+    )
+    McpServerSession(service, protocol).serve(sys.stdin.buffer)
+    return 0
+
+
+def _protocol_output() -> Any:
+    """Keep stdout for protocol messages only (T37): take a private copy of it, then point file
+    descriptor 1 and ``sys.stdout`` at stderr, so a stray print (ours, a library's or a child
+    process's) can never corrupt the protocol."""
+    sys.stdout.flush()
+    private = os.dup(1)
+    os.dup2(2, 1)
+    sys.stdout = sys.stderr
+    return os.fdopen(private, "wb")
+
+
 def cmd_version(_args: argparse.Namespace) -> int:
     _print(f"orbis {__version__}")
     return 0
@@ -518,12 +557,18 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("kind", choices=["task", "genome", "policy"])
     p.set_defaults(func=cmd_schema)
 
-    p = sub.add_parser("mcp", help="inspect MCP servers declared in the harness policy")
+    p = sub.add_parser("mcp", help="MCP: inspect the policy's servers, or serve ORBIS itself")
     mcp_sub = p.add_subparsers(dest="mcp_command", required=True)
     q = mcp_sub.add_parser("tools", help="start a server and list its tools, pins and approval state")
     q.add_argument("server", help="server name from the policy's mcp_servers")
     q.add_argument("--policy", type=Path, help="harness policy (default: <state-dir>/policy.yaml if present)")
     q.set_defaults(func=cmd_mcp_tools)
+    q = mcp_sub.add_parser(
+        "serve", help="run ORBIS as an MCP server (stdio) offering one tool, run_task_contract"
+    )
+    q.add_argument("--policy", type=Path, help="harness policy with an mcp_server section")
+    q.add_argument("--script", type=Path, help="use this scripted model for every run (offline, free)")
+    q.set_defaults(func=cmd_mcp_serve)
 
     p = sub.add_parser("version", help="print the ORBIS version")
     p.set_defaults(func=cmd_version)

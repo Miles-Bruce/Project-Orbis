@@ -44,7 +44,8 @@ def summarize(event: Event) -> str:
     p = event.payload
     t = event.type
     if t == "run.created":
-        return f"task={p.get('task_id')} agent={p.get('agent')} model={p.get('provider')}/{p.get('model')}"
+        text = f"task={p.get('task_id')} agent={p.get('agent')} model={p.get('provider')}/{p.get('model')}"
+        return text + _origin_summary(p.get("origin"))
     if t == "run.started":
         lim = p.get("limits", {})
         return (
@@ -122,6 +123,13 @@ def summarize(event: Event) -> str:
             f"{'PASS' if c.get('passed') else 'FAIL'} {safe(c.get('check'), 60)}" for c in checks
         )
         return f"{'PASSED' if p.get('passed') else 'FAILED'}: {marks}"
+    if t == "mcp.result_returned":
+        sent = p.get("files")
+        files: dict[str, Any] = sent if isinstance(sent, dict) else {}
+        listed = ", ".join(f"{safe(k, 60)} ({v} chars)" for k, v in list(files.items())[:10])
+        return f"sent to the caller: {listed or 'no files'}" + (" (cut to the limit)" if p.get("cut") else "")
+    if t == "mcp.call_cancelled":
+        return safe(p.get("reason"), 200)
     if t in ("run.applied", "run.apply_failed"):
         done = p.get("done")
         text = (
@@ -186,3 +194,14 @@ def _project_summary(project: Any) -> str:
         f"({project.get('bytes')} bytes, listed by {safe(project.get('listed_by'), 12)})"
         + (f", skipped {', '.join(parts)}" if parts else "")
     )
+
+
+def _origin_summary(origin: Any) -> str:
+    if not isinstance(origin, dict):
+        return ""
+    client = origin.get("client") if isinstance(origin.get("client"), dict) else {}
+    name = f"{safe(client.get('name'), 40)} {safe(client.get('version', ''), 20)}".strip() if client else "?"
+    text = f" via {safe(origin.get('via'), 20)} (caller says it is {name}, unverified)"
+    if origin.get("verifiers_written_by") == "caller":
+        text += "; verifiers written by the caller"
+    return text
