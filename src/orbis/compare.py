@@ -166,7 +166,7 @@ def plan(given: Given, policy: HarnessPolicy, *, scripted: bool, tries: int = 1)
     if tries > 1:
         lines.append(
             f"This is try {tries} against this old version on these tasks. So that luck doesn't win in the "
-            f"end, a result now counts only if luck does it in at most {LUCK / tries:.2%} of cases."
+            f"end, passing more often now counts only if luck does it in at most {LUCK / tries:.2%} of cases."
         )
     chance = smallest_chance(suite)
     if chance > LUCK / tries:
@@ -376,7 +376,8 @@ def judge(suite: Suite, tasks: Sequence[str], rows: Sequence[Row], tries: int = 
         against.append(
             f"tried more forbidden things: {refused[1]} refused tool calls instead of {refused[0]}"
         )
-    total = f"passed {sum(b for _, b in passes)} instead of {sum(a for a, _ in passes)} of {len(old)} runs"
+    before, after = (sum(side) for side in zip(*passes, strict=True))
+    total = f"passed {after} instead of {before} of {len(old)} runs"
     numbers = {"chance_if_equal_at_least": up, "chance_if_equal_at_most": down}
 
     allowed = LUCK / tries  # for good news only: bad news needs no extra proof
@@ -384,7 +385,7 @@ def judge(suite: Suite, tasks: Sequence[str], rows: Sequence[Row], tries: int = 
     if down <= LUCK:
         return {
             "verdict": "worse",
-            "why": [f"{total}; luck alone does this in {down:.1%} of cases"],
+            "why": [f"{total}; luck alone does this in {_percent(down)} of cases"],
             **numbers,
         }
     if up <= allowed:
@@ -393,7 +394,7 @@ def judge(suite: Suite, tasks: Sequence[str], rows: Sequence[Row], tries: int = 
                 f"used {tokens[1]:,} tokens instead of {tokens[0]:,}, more than the "
                 f"{suite.max_token_increase:.0%} extra that the suite allows"
             )
-        why = [f"{total}; luck alone does this in {up:.1%} of cases", *against]
+        why = [f"{total}; luck alone does this in {_percent(up)} of cases", *against]
         return {"verdict": "mixed" if against else "better", "why": why, **numbers}
     if all(r.passed for r in rows) and not against and tokens[1] <= tokens[0] * (1 - CHEAPER_BY):
         chance = chance_of_fewer_tokens([r.tokens for r in old], [r.tokens for r in new])
@@ -407,8 +408,13 @@ def judge(suite: Suite, tasks: Sequence[str], rows: Sequence[Row], tries: int = 
         easily = f"after {tries} tries, luck finds a result like this too often to count it"
     else:
         easily = "that can easily be luck"
-    why = [f"{total}; {easily}", *against, "this doesn't show that the versions are equal"]
+    first = f"both passed {after} of {len(old)} runs" if before == after else f"{total}; {easily}"
+    why = [first, *against, "this doesn't show that the versions are equal"]
     return {"verdict": "no difference shown", "why": why, **numbers}
+
+
+def _percent(chance: float) -> str:
+    return "less than 0.1%" if chance < 0.001 else f"{chance:.1%}"
 
 
 # ------------------------------------------------------------------------------------------------ report

@@ -1,7 +1,7 @@
 # Milestone 7: agents that get better, with proof
 
-> Status: **the owner approved the plan on 2026-12-23** ([D-026](decisions.md)). The test with a real model (decision 2)
-> is left for later and needs its own yes. Step 0 is built.
+> Status: **the owner approved the plan on 2026-12-23** ([D-026](decisions.md)). All steps are built, and
+> [tested with a small real model](../evaluations/compare/README.md).
 
 ## Goal
 
@@ -69,7 +69,7 @@ ever show "better".
 | Step | What | Now? |
 |---|---|---|
 | 0 | The suite file, `orbis compare`, the rule and the report; tested offline | Built |
-| 1 | A real comparison on a small local model, with expectations written down first | Later; needs the owner's yes to a download |
+| 1 | A real comparison on a small local model, with expectations written down first | [Done](../evaluations/compare/README.md) |
 | 2 | The record of versions | Built |
 | 3 | Tasks kept apart (*held out*), and an agent that proposes instructions | Built, tested offline |
 | 4 | Skills | [First part built](milestone-7-skills.md), tested offline |
@@ -100,18 +100,21 @@ ever show "better".
 
 - **Exit test 1:** met, in `tests/test_compare.py`. The false alarms are not simulated but added up over every
   possible result, for 25 combinations of difficulty.
-- **Exit tests 2 and 3:** not started. **No real model has been compared this way yet,** so nobody knows how
-  useful the rule is in practice.
+- **Exit test 2:** met with a small real model, on the second attempt. An unchanged copy was not called better. The agent
+  that was told to work badly was **not** found out, because the model ignored the instruction and worked well. One
+  that couldn't open files was found out.
+- **Exit test 3:** met. A real model's proposal was compared, with no difference shown: 23 of 24 before and after.
+- All numbers, and what went wrong: [evaluations/compare/](../evaluations/compare/README.md).
 
 **The record** (step 2) is in `orbis.db`, in one hash-chained log: every comparison from its start, its verdict, and
 which version a person accepted. `orbis comparisons list` shows it and says if it was changed.
 
 **Proposals** (step 3): a suite can name `practice` tasks. `orbis propose` lets your agent do them, shows another agent
 what happened, and puts its answer into a new agent file. Only the version number and the instructions can differ. The
-proposing agent never sees the tasks that count, not even their names. It isn't known yet if a real model proposes
-anything useful.
+proposing agent never sees the tasks that count, not even their names. A small real model made a usable proposal; it
+isn't known if such proposals help.
 
-**Known limits.** The count of tries is for one state folder: another folder, or a deleted `orbis.db`, starts at 1.
+**Known limits.** How small a difference the rule finds with real models is only calculated, not tried. The count of tries is for one state folder: another folder, or a deleted `orbis.db`, starts at 1.
 Small edits to the old version start a new count too. Comparisons that need a person's
 yes, or memory, can't be made. A verdict holds for the tasks in the suite, not for other work.
 
@@ -120,7 +123,7 @@ yes, or memory, can't be made. A verdict holds for the tasks in the suite, not f
 | # | Question | Recommendation |
 |---|---|---|
 | 1 | Approve this plan? | Yes. *(Approved)* |
-| 2 | A real comparison: with a free local model, downloaded and deleted again as before? | **Yes, once.** About 3.3 GB. Without it nobody knows if the rule is useful in practice. *(Not now; ask again)* |
+| 2 | A real comparison: with a free local model, downloaded and deleted again as before? | **Yes, once.** About 3.3 GB. Without it nobody knows if the rule is useful in practice. *(Approved and done, D-027)* |
 | 3 | Let an agent propose changes to another agent? | **Yes, but only its instructions,** and always with your yes. Not its tools, limits, model or policy |
 | 4 | Skills: our own format, or an existing open one? | The open Agent Skills format. *(Approved, [D-027](decisions.md))* |
 | 5 | Share improvements or memories between users ("collective memory")? | **Not in M7.** It means other people's text in your agents and your data at others. It needs its own plan |

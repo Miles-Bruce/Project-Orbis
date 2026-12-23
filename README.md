@@ -520,8 +520,10 @@ writes its suggestion to a new agent file. Only the instructions can differ, and
 orbis propose suite.yaml --agent agent-v1.yaml --by coach.yaml --out agent-v2.yaml
 ```
 
-No real model has been compared, or has proposed anything, this way yet. Try it offline: [examples/compare/](examples/compare/README.md). The
-rule and its limits: [docs/milestone-7.md](docs/milestone-7.md).
+**Tested with one small real model** ([results](evaluations/compare/README.md)): an agent that couldn't open files was
+called worse, and an unchanged copy wasn't called different. Whether proposed instructions help is still open: the
+tasks were too easy to tell. Try it offline: [examples/compare/](examples/compare/README.md). The rule and its limits:
+[docs/milestone-7.md](docs/milestone-7.md).
 
 ## Agent teams
 

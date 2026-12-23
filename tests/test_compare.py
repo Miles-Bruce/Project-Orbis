@@ -110,7 +110,7 @@ def test_fewer_tokens_by_chance() -> None:
         (rows("t", "old", 0, 5), rows("t", "new", 5, 5, tokens=121), "mixed", "20% extra"),
         (rows("t", "old", 0, 5), rows("t", "new", 5, 5, refused_calls=1), "mixed", "forbidden"),
         (rows("t", "old", 5, 5), rows("t", "new", 5, 5, tokens=90), "cheaper", "can't be ruled out"),
-        (rows("t", "old", 5, 5), rows("t", "new", 5, 5, tokens=91), "no difference shown", "luck"),
+        (rows("t", "old", 5, 5), rows("t", "new", 5, 5, tokens=91), "no difference shown", "both passed"),
         (rows("t", "old", 4, 5), rows("t", "new", 5, 5, tokens=50), "no difference shown", "luck"),
         (rows("t", "old", 5, 5), rows("t", "new", 5, 5, 50, refused_calls=1), "no difference shown", "bid"),
         (rows("t", "old", 0, 5), rows("t", "new", 4, 4), "incomplete", "not every run"),
@@ -120,6 +120,13 @@ def test_each_verdict(old: list[Row], new: list[Row], verdict: str, says: str) -
     got = judge(suite(5), ["t"], [*old, *new])
     assert got["verdict"] == verdict
     assert says in " ".join(got["why"])
+
+
+def test_a_tiny_chance_is_not_called_zero() -> None:
+    got = judge(suite(10), ["t"], [*rows("t", "old", 10, 10), *rows("t", "new", 0, 10)])
+    assert got["why"] == [
+        "passed 0 instead of 10 of 10 runs; luck alone does this in less than 0.1% of cases"
+    ]
 
 
 def test_a_gain_on_one_task_does_not_hide_a_loss_on_another() -> None:

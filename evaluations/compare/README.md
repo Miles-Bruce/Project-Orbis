@@ -55,4 +55,37 @@ orbis --state-dir <state> compare <state>/tasks/hard/broken.yaml --old evaluatio
 
 ## Results
 
-Not run yet.
+*2026-12-23, on one Windows laptop with a small graphics card. 143 finished runs, $0.* All numbers:
+[results/](results/), with the console output in [console.txt](results/console.txt).
+
+| Step | Old version passed | New version passed | ORBIS said | Expected? |
+|---|---|---|---|---|
+| 1. control: the same agent twice | 13 of 15 | 14 of 15 | no difference shown | Yes |
+| 2. broken: told not to open the file | 9 of 9 | 9 of 9 | no difference shown | **No**, I expected "worse" |
+| 3. proposal: the coach's instructions | 23 of 24 | 23 of 24 | no difference shown | Yes |
+| Follow-up: an agent that can't open files | 9 of 9 | 0 of 9 | **worse** | Yes |
+
+**What this shows**
+
+- **A real difference was found, and equal versions weren't called different,** each in one test. The same agent
+  passed 13 times and then 14 times: a person who looks only at the score would have called the copy better.
+- **An instruction is not a guarantee.** In step 2 the agent was told not to open any file. It opened the file in all
+  9 runs. If an agent must not do something, take away the tool or forbid it in the policy.
+- **The model could make a usable proposal:** read everything first, calculate, check, write once
+  ([the file](results/proposed.yaml)). **Nobody knows if it helps.** The hasty agent already passed 23 of 24 runs, so
+  there was almost nothing to improve. With the proposal, it needed more tokens and more time on all three tasks (the
+  middle values).
+
+**What went differently than planned**
+
+- **The tasks were too easy.** The hasty agent passed all 12 runs of the pilot, at every size, so the pilot had no size
+  near half to pick. The rules didn't allow harder tasks after that. A next test should make the tasks hard enough
+  first.
+- **Step 2 ran twice.** The laptop was restarted after 8 of its 18 runs, and the step began again. ORBIS counted the
+  interrupted one as a try. The verdict doesn't depend on it.
+- **The first proposal attempt gave nothing:** the hasty agent passed all four practice runs, so there was nothing to
+  learn from. In the second, one practice run took too long.
+- **The follow-up is an easy case,** and it was added after the result of step 2 was known.
+
+**What it doesn't show:** how small a difference ORBIS can find with a real model, how often it is wrong (one control
+says little; the tests [calculate it](../../tests/test_compare.py)), or anything about large models or longer work.
