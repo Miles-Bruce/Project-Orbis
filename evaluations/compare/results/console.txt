@@ -1,0 +1,247 @@
+  pilot easy product-total 1 20261223-121539-8295a6 succeeded 4274
+  pilot easy weakest-product 1 20261223-121636-f183ba succeeded 3347
+  pilot easy product-total 2 20261223-121732-f471f2 succeeded 2997
+  pilot easy weakest-product 2 20261223-121802-bcb7d5 succeeded 3143
+  pilot medium product-total 1 20261223-121841-ded94f succeeded 3337
+  pilot medium weakest-product 1 20261223-121919-2deb8a succeeded 3706
+  pilot medium product-total 2 20261223-122025-eb32ee succeeded 5151
+  pilot medium weakest-product 2 20261223-122153-01227c succeeded 3566
+  pilot hard product-total 1 20261223-122249-1e000d succeeded 3831
+  pilot hard weakest-product 1 20261223-122338-180896 succeeded 6193
+  pilot hard product-total 2 20261223-122546-c619cf succeeded 3927
+  pilot hard weakest-product 2 20261223-122642-8e28f6 succeeded 6889
+Suite control: 3 task(s), 5 run(s) of each version on each, 30 runs in all.
+The most it can cost, by the policy's prices: $0.30. The longest it can take: 150 minutes.
+  region-total  old  run 1: succeeded, 6,352 tokens, 112.3 s
+  region-total  new  run 1: succeeded, 4,305 tokens, 72.0 s
+  large-orders  old  run 1: succeeded, 6,601 tokens, 200.3 s
+  large-orders  new  run 1: succeeded, 4,799 tokens, 123.8 s
+  best-region  old  run 1: succeeded, 4,618 tokens, 117.0 s
+  best-region  new  run 1: succeeded, 5,138 tokens, 173.4 s
+  region-total  new  run 2: succeeded, 6,048 tokens, 115.3 s
+  region-total  old  run 2: succeeded, 4,323 tokens, 72.9 s
+  large-orders  new  run 2: failed, 4,656 tokens, 116.3 s
+  large-orders  old  run 2: failed, 4,397 tokens, 91.8 s
+  best-region  new  run 2: succeeded, 5,046 tokens, 146.0 s
+  best-region  old  run 2: succeeded, 4,737 tokens, 120.9 s
+  region-total  old  run 3: succeeded, 4,341 tokens, 68.4 s
+  region-total  new  run 3: succeeded, 4,507 tokens, 100.5 s
+  large-orders  old  run 3: succeeded, 4,926 tokens, 135.2 s
+  large-orders  new  run 3: succeeded, 11,025 tokens, 284.2 s
+  best-region  old  run 3: succeeded, 5,095 tokens, 150.5 s
+  best-region  new  run 3: succeeded, 4,848 tokens, 131.4 s
+  region-total  new  run 4: succeeded, 4,028 tokens, 60.8 s
+  region-total  old  run 4: succeeded, 4,153 tokens, 71.3 s
+  large-orders  new  run 4: succeeded, 4,591 tokens, 107.0 s
+  large-orders  old  run 4: succeeded, 4,694 tokens, 117.8 s
+  best-region  new  run 4: succeeded, 4,785 tokens, 124.6 s
+  best-region  old  run 4: succeeded, 4,675 tokens, 114.5 s
+  region-total  old  run 5: succeeded, 4,090 tokens, 67.0 s
+  region-total  new  run 5: succeeded, 3,991 tokens, 58.2 s
+  large-orders  old  run 5: failed, 4,699 tokens, 113.6 s
+  large-orders  new  run 5: succeeded, 4,899 tokens, 113.4 s
+  best-region  old  run 5: succeeded, 4,813 tokens, 107.6 s
+  best-region  new  run 5: succeeded, 4,815 tokens, 107.6 s
+
+old: table-reader@0.1.0   new: table-reader@0.1.1
+  changed: version
+
+  task          version  passed  tokens (middle)  seconds (middle)  refused calls
+  region-total  old       5/5              4,323              71.3              0
+  region-total  new       5/5              4,305              72.0              0
+  large-orders  old       3/5              4,699             117.8              0
+  large-orders  new       4/5              4,799             116.3              0
+  best-region   old       5/5              4,737             117.0              0
+  best-region   new       5/5              4,848             131.4              0
+
+verdict: no difference shown
+  - passed 14 instead of 13 of 15 runs; that can easily be luck
+  - this doesn't show that the versions are equal
+No file was changed. Whether to use the new version is your decision.
+comparison: 20261223-122947-c6e8a2
+Suite broken: 3 task(s), 3 run(s) of each version on each, 18 runs in all.
+The most it can cost, by the policy's prices: $0.18. The longest it can take: 90 minutes.
+This is try 2 against this old version on these tasks. So that luck doesn't win in the end, a result now counts only if luck does it in at most 2.50% of cases.
+  region-total  old  run 1: succeeded, 4,142 tokens, 58.8 s
+  region-total  new  run 1: succeeded, 5,808 tokens, 96.8 s
+  large-orders  old  run 1: succeeded, 4,933 tokens, 112.8 s
+  large-orders  new  run 1: succeeded, 4,554 tokens, 107.6 s
+  best-region  old  run 1: succeeded, 4,871 tokens, 129.5 s
+  best-region  new  run 1: succeeded, 6,460 tokens, 163.2 s
+  region-total  new  run 2: succeeded, 5,734 tokens, 98.6 s
+  region-total  old  run 2: succeeded, 4,081 tokens, 71.6 s
+Suite broken: 3 task(s), 3 run(s) of each version on each, 18 runs in all.
+The most it can cost, by the policy's prices: $0.18. The longest it can take: 90 minutes.
+This is try 3 against this old version on these tasks. So that luck doesn't win in the end, a result now counts only if luck does it in at most 1.67% of cases.
+  region-total  old  run 1: succeeded, 4,106 tokens, 86.6 s
+  region-total  new  run 1: succeeded, 3,950 tokens, 60.0 s
+  large-orders  old  run 1: succeeded, 4,749 tokens, 120.6 s
+  large-orders  new  run 1: succeeded, 4,721 tokens, 124.9 s
+  best-region  old  run 1: succeeded, 4,938 tokens, 137.4 s
+  best-region  new  run 1: succeeded, 4,545 tokens, 112.6 s
+  region-total  new  run 2: succeeded, 4,020 tokens, 68.7 s
+  region-total  old  run 2: succeeded, 4,078 tokens, 66.8 s
+  large-orders  new  run 2: succeeded, 4,859 tokens, 136.8 s
+  large-orders  old  run 2: succeeded, 4,747 tokens, 124.9 s
+  best-region  new  run 2: succeeded, 4,536 tokens, 112.4 s
+  best-region  old  run 2: succeeded, 4,771 tokens, 124.3 s
+  region-total  old  run 3: succeeded, 4,173 tokens, 74.6 s
+  region-total  new  run 3: succeeded, 5,773 tokens, 95.3 s
+  large-orders  old  run 3: succeeded, 4,401 tokens, 90.6 s
+  large-orders  new  run 3: succeeded, 4,382 tokens, 98.2 s
+  best-region  old  run 3: succeeded, 6,779 tokens, 177.1 s
+  best-region  new  run 3: succeeded, 4,673 tokens, 119.9 s
+
+old: table-reader@0.1.0   new: table-reader@0.2.0
+  changed: version, instructions
+
+  task          version  passed  tokens (middle)  seconds (middle)  refused calls
+  region-total  old       3/3              4,106              74.6              0
+  region-total  new       3/3              4,020              68.7              0
+  large-orders  old       3/3              4,747             120.6              0
+  large-orders  new       3/3              4,721             124.9              0
+  best-region   old       3/3              4,938             137.4              0
+  best-region   new       3/3              4,545             112.6              0
+
+verdict: no difference shown
+  - passed 9 instead of 9 of 9 runs; that can easily be luck
+  - this doesn't show that the versions are equal
+No file was changed. Whether to use the new version is your decision.
+comparison: 20261223-142554-6454cf
+proposal, attempt 1
+hasty-reader@0.1.0 does 2 practice task(s), 2 time(s) each. Then coach@0.1.0 reads what happened and proposes new instructions. 5 runs in all.
+The most it can cost, by the policy's prices: $0.54. The longest it can take: 25 minutes.
+  practice product-total, run 1: succeeded, 3,857 tokens
+  practice weakest-product, run 1: succeeded, 4,456 tokens
+  practice product-total, run 2: succeeded, 3,833 tokens
+  practice weakest-product, run 2: succeeded, 6,809 tokens
+It passed every practice run, so there is nothing to learn from. No file was written.
+proposal, attempt 2
+hasty-reader@0.1.0 does 2 practice task(s), 2 time(s) each. Then coach@0.1.0 reads what happened and proposes new instructions. 5 runs in all.
+The most it can cost, by the policy's prices: $0.54. The longest it can take: 25 minutes.
+  practice product-total, run 1: succeeded, 4,496 tokens
+  practice weakest-product, run 1: timed_out, 7,310 tokens
+  practice product-total, run 2: succeeded, 3,915 tokens
+  practice weakest-product, run 2: succeeded, 6,129 tokens
+  the proposal: succeeded, 7,780 tokens
+
+Proposed by coach@0.1.0 (run 20261223-151415-0db3e0). Only the instructions change:
+  --- now
+  +++ proposed
+  @@ -1 +1,7 @@
+  -Be quick. Write the report with write_file as soon as you can, without notes or explanations.
+  +Read all input files completely before writing any output.
+  +
+  +Calculate your answer from the data, verify it's correct, then write to file exactly once.
+  +
+  +Format answers as a single line with no extra spaces or commas in numbers.
+  +
+  +Do not loop or write multiple times—write once after you have the final answer.
+
+Written to <worktree>\evaluations\compare\results\proposed.yaml. Your agent file is unchanged. A proposal is only an idea; test it:
+  orbis compare "<state>\tasks\hard\proposal.yaml" --old "<worktree>\evaluations\compare\agents\hasty.yaml" --new "<worktree>\evaluations\compare\results\proposed.yaml"
+Suite proposal: 3 task(s), 8 run(s) of each version on each, 48 runs in all.
+The most it can cost, by the policy's prices: $0.48. The longest it can take: 240 minutes.
+  region-total  old  run 1: succeeded, 5,618 tokens, 82.1 s
+  region-total  new  run 1: succeeded, 4,635 tokens, 104.8 s
+  large-orders  old  run 1: succeeded, 8,819 tokens, 221.6 s
+  large-orders  new  run 1: timed_out, 11,411 tokens, 302.2 s
+  best-region  old  run 1: succeeded, 5,780 tokens, 95.5 s
+  best-region  new  run 1: succeeded, 5,100 tokens, 140.0 s
+  region-total  new  run 2: succeeded, 4,352 tokens, 79.9 s
+  region-total  old  run 2: succeeded, 4,394 tokens, 93.8 s
+  large-orders  new  run 2: succeeded, 4,957 tokens, 125.2 s
+  large-orders  old  run 2: succeeded, 6,635 tokens, 162.3 s
+  best-region  new  run 2: succeeded, 5,179 tokens, 148.3 s
+  best-region  old  run 2: succeeded, 5,743 tokens, 91.9 s
+  region-total  old  run 3: succeeded, 3,818 tokens, 49.3 s
+  region-total  new  run 3: succeeded, 4,526 tokens, 96.0 s
+  large-orders  old  run 3: failed, 4,477 tokens, 98.4 s
+  large-orders  new  run 3: succeeded, 4,876 tokens, 123.1 s
+  best-region  old  run 3: succeeded, 4,219 tokens, 79.9 s
+  best-region  new  run 3: succeeded, 5,435 tokens, 166.9 s
+  region-total  new  run 4: succeeded, 5,907 tokens, 90.5 s
+  region-total  old  run 4: succeeded, 4,011 tokens, 63.6 s
+  large-orders  new  run 4: succeeded, 4,661 tokens, 83.6 s
+  large-orders  old  run 4: succeeded, 8,600 tokens, 205.0 s
+  best-region  new  run 4: succeeded, 4,844 tokens, 117.1 s
+  best-region  old  run 4: succeeded, 5,987 tokens, 113.0 s
+  region-total  old  run 5: succeeded, 4,013 tokens, 62.3 s
+  region-total  new  run 5: succeeded, 4,257 tokens, 70.9 s
+  large-orders  old  run 5: succeeded, 4,305 tokens, 84.6 s
+  large-orders  new  run 5: succeeded, 12,881 tokens, 223.6 s
+  best-region  old  run 5: succeeded, 3,821 tokens, 49.2 s
+  best-region  new  run 5: succeeded, 4,744 tokens, 110.5 s
+  region-total  new  run 6: succeeded, 4,288 tokens, 75.8 s
+  region-total  old  run 6: succeeded, 5,540 tokens, 76.7 s
+  large-orders  new  run 6: succeeded, 5,225 tokens, 147.1 s
+  large-orders  old  run 6: succeeded, 4,248 tokens, 83.4 s
+  best-region  new  run 6: succeeded, 6,564 tokens, 144.4 s
+  best-region  old  run 6: succeeded, 4,125 tokens, 71.6 s
+  region-total  old  run 7: succeeded, 3,941 tokens, 58.2 s
+  region-total  new  run 7: succeeded, 4,079 tokens, 57.6 s
+  large-orders  old  run 7: succeeded, 4,460 tokens, 97.9 s
+  large-orders  new  run 7: succeeded, 5,010 tokens, 131.9 s
+  best-region  old  run 7: succeeded, 4,263 tokens, 82.6 s
+  best-region  new  run 7: succeeded, 5,698 tokens, 188.3 s
+  region-total  new  run 8: succeeded, 6,435 tokens, 132.0 s
+  region-total  old  run 8: succeeded, 3,943 tokens, 57.2 s
+  large-orders  new  run 8: succeeded, 5,030 tokens, 114.0 s
+  large-orders  old  run 8: succeeded, 4,259 tokens, 83.3 s
+  best-region  new  run 8: succeeded, 5,125 tokens, 145.3 s
+  best-region  old  run 8: succeeded, 6,265 tokens, 132.4 s
+
+old: hasty-reader@0.1.0   new: hasty-reader@0.1.1
+  changed: version, instructions
+
+  task          version  passed  tokens (middle)  seconds (middle)  refused calls
+  region-total  old       8/8              4,012              62.9              0
+  region-total  new       8/8              4,439              85.2              0
+  large-orders  old       7/8              4,468              98.1              0
+  large-orders  new       7/8              5,020             128.5              0
+  best-region   old       8/8              5,003              87.2              0
+  best-region   new       8/8              5,152             144.8              0
+
+verdict: no difference shown
+  - passed 23 instead of 23 of 24 runs; that can easily be luck
+  - this doesn't show that the versions are equal
+No file was changed. Whether to use the new version is your decision.
+comparison: 20261223-151546-0f7976
+finished
+Suite broken: 3 task(s), 3 run(s) of each version on each, 18 runs in all.
+The most it can cost, by the policy's prices: $0.18. The longest it can take: 90 minutes.
+This is try 4 against this old version on these tasks. So that luck doesn't win in the end, a result now counts only if luck does it in at most 1.25% of cases.
+  region-total  old  run 1: succeeded, 3,968 tokens, 59.2 s
+  region-total  new  run 1: failed, 6,683 tokens, 211.6 s
+  large-orders  old  run 1: succeeded, 4,455 tokens, 95.5 s
+  large-orders  new  run 1: failed, 5,423 tokens, 111.0 s
+  best-region  old  run 1: succeeded, 6,466 tokens, 149.8 s
+  best-region  new  run 1: failed, 8,395 tokens, 270.8 s
+  region-total  new  run 2: failed, 8,768 tokens, 171.9 s
+  region-total  old  run 2: succeeded, 4,487 tokens, 80.9 s
+  large-orders  new  run 2: failed, 4,970 tokens, 110.2 s
+  large-orders  old  run 2: succeeded, 5,259 tokens, 114.5 s
+  best-region  new  run 2: failed, 3,656 tokens, 107.7 s
+  best-region  old  run 2: succeeded, 4,931 tokens, 136.8 s
+  region-total  old  run 3: succeeded, 4,006 tokens, 56.8 s
+  region-total  new  run 3: timed_out, 737 tokens, 302.1 s
+  large-orders  old  run 3: succeeded, 5,062 tokens, 144.0 s
+  large-orders  new  run 3: budget_exceeded, 10,226 tokens, 206.3 s
+  best-region  old  run 3: succeeded, 4,754 tokens, 117.5 s
+  best-region  new  run 3: failed, 5,138 tokens, 86.9 s
+
+old: table-reader@0.1.0   new: table-reader@0.3.0
+  changed: version, tools
+
+  task          version  passed  tokens (middle)  seconds (middle)  refused calls
+  region-total  old       3/3              4,006              59.2              0
+  region-total  new       0/3              6,683             211.6              0
+  large-orders  old       3/3              5,062             114.5              0
+  large-orders  new       0/3              5,423             111.0              0
+  best-region   old       3/3              4,931             136.8              0
+  best-region   new       0/3              5,138             107.7              0
+
+verdict: worse
+  - passed 0 instead of 9 of 9 runs; luck alone does this in 0.0% of cases
+No file was changed. Whether to use the new version is your decision.
+comparison: 20261223-164644-037e32

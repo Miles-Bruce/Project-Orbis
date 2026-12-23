@@ -1,0 +1,498 @@
+{
+  "orbis_comparison": "1",
+  "comparison_id": "20261223-122947-c6e8a2",
+  "try": 1,
+  "orbis_version": "0.5.0",
+  "scripted": false,
+  "suite": {
+    "orbis_suite": "1",
+    "name": "control",
+    "tasks": [
+      "region-total.yaml",
+      "large-orders.yaml",
+      "best-region.yaml"
+    ],
+    "practice": [
+      "product-total.yaml",
+      "weakest-product.yaml"
+    ],
+    "runs": 5,
+    "max_token_increase": 1.0,
+    "sha256": "aa9486f872884b52443910651f4a67f91d8384ae9e48bafb285ee979e26ca236"
+  },
+  "old": {
+    "agent": "table-reader@0.1.0",
+    "sha256": "a889bf2a6e707821c7cf3973f626c61e03e96768358cf1b7335d97c1883f4e76"
+  },
+  "new": {
+    "agent": "table-reader@0.1.1",
+    "sha256": "e88421232d1bb686f7f26afe8fbd15afed31bc47ddf4a5e79e8adccc47a6ba20"
+  },
+  "policy_sha256": "d549e9f5b249711337e696a326827837383e6da5869739edc2d22dcbb398a7ac",
+  "tasks_sha256": {
+    "region-total": "aaf433b58876cdd30dd3df0acdc4dbc8868ba847ce16fdda7077bb570acb6b54",
+    "large-orders": "89ccba89b8b2b7551ac4de37f7eb8a68f7321735eaaee27cf2e2fbec162de08e",
+    "best-region": "948472ef78f579a8b18aedcb4ff2be459ddb8b826a5da63992b1bf9c6748f15b"
+  },
+  "gained": [],
+  "changed_fields": [
+    "version"
+  ],
+  "verdict": "no difference shown",
+  "why": [
+    "passed 14 instead of 13 of 15 runs; that can easily be luck",
+    "this doesn't show that the versions are equal"
+  ],
+  "chance_if_equal_at_least": 0.5,
+  "chance_if_equal_at_most": 0.9166666666666666,
+  "summary": {
+    "region-total": {
+      "old": {
+        "passed": 5,
+        "runs": 5,
+        "tokens": 4323,
+        "seconds": 71.292,
+        "cost_usd": 0.0,
+        "refused_calls": 0
+      },
+      "new": {
+        "passed": 5,
+        "runs": 5,
+        "tokens": 4305,
+        "seconds": 71.982,
+        "cost_usd": 0.0,
+        "refused_calls": 0
+      }
+    },
+    "large-orders": {
+      "old": {
+        "passed": 3,
+        "runs": 5,
+        "tokens": 4699,
+        "seconds": 117.802,
+        "cost_usd": 0.0,
+        "refused_calls": 0
+      },
+      "new": {
+        "passed": 4,
+        "runs": 5,
+        "tokens": 4799,
+        "seconds": 116.306,
+        "cost_usd": 0.0,
+        "refused_calls": 0
+      }
+    },
+    "best-region": {
+      "old": {
+        "passed": 5,
+        "runs": 5,
+        "tokens": 4737,
+        "seconds": 116.968,
+        "cost_usd": 0.0,
+        "refused_calls": 0
+      },
+      "new": {
+        "passed": 5,
+        "runs": 5,
+        "tokens": 4848,
+        "seconds": 131.373,
+        "cost_usd": 0.0,
+        "refused_calls": 0
+      }
+    }
+  },
+  "runs": [
+    {
+      "task": "region-total",
+      "side": "old",
+      "round": 1,
+      "run_id": "20261223-122947-5757d5",
+      "status": "succeeded",
+      "reason": "",
+      "tokens": 6352,
+      "cost_usd": 0.0,
+      "seconds": 112.327,
+      "refused_calls": 0,
+      "final_hash": "3b3e0785fab9f5d096f283c95992eea75bab4e9b19dfa33c1020c1e9e5b07db4"
+    },
+    {
+      "task": "region-total",
+      "side": "new",
+      "round": 1,
+      "run_id": "20261223-123140-c7f930",
+      "status": "succeeded",
+      "reason": "",
+      "tokens": 4305,
+      "cost_usd": 0.0,
+      "seconds": 71.982,
+      "refused_calls": 0,
+      "final_hash": "5267836f00191a1cc6b7e285b3de04813bc6b99161c2ea5009946205bbe99939"
+    },
+    {
+      "task": "large-orders",
+      "side": "old",
+      "round": 1,
+      "run_id": "20261223-123252-9b91eb",
+      "status": "succeeded",
+      "reason": "",
+      "tokens": 6601,
+      "cost_usd": 0.0,
+      "seconds": 200.331,
+      "refused_calls": 0,
+      "final_hash": "356b62bbaa016d72e0102ecac06cfa163587ed29fe14152f474461949ba506ef"
+    },
+    {
+      "task": "large-orders",
+      "side": "new",
+      "round": 1,
+      "run_id": "20261223-123612-696c22",
+      "status": "succeeded",
+      "reason": "",
+      "tokens": 4799,
+      "cost_usd": 0.0,
+      "seconds": 123.845,
+      "refused_calls": 0,
+      "final_hash": "94a849d9af466e05c9b56655311b3c183cc2c3a07c44dcd130d2f277956ed720"
+    },
+    {
+      "task": "best-region",
+      "side": "old",
+      "round": 1,
+      "run_id": "20261223-123816-d9b7d3",
+      "status": "succeeded",
+      "reason": "",
+      "tokens": 4618,
+      "cost_usd": 0.0,
+      "seconds": 116.968,
+      "refused_calls": 0,
+      "final_hash": "15297b97e62bd934b755b46303957012d46ef7fa3a9a75a37304a5ae1ef72305"
+    },
+    {
+      "task": "best-region",
+      "side": "new",
+      "round": 1,
+      "run_id": "20261223-124013-d2644b",
+      "status": "succeeded",
+      "reason": "",
+      "tokens": 5138,
+      "cost_usd": 0.0,
+      "seconds": 173.407,
+      "refused_calls": 0,
+      "final_hash": "8438a81569403b800038df467f69e3295f8abe326fb91f36f659877bad887cb5"
+    },
+    {
+      "task": "region-total",
+      "side": "new",
+      "round": 2,
+      "run_id": "20261223-124306-ee686c",
+      "status": "succeeded",
+      "reason": "",
+      "tokens": 6048,
+      "cost_usd": 0.0,
+      "seconds": 115.3,
+      "refused_calls": 0,
+      "final_hash": "cffe94778e819e563e8dc080abaa19b996e0d539875525a70752ac5dfc72664f"
+    },
+    {
+      "task": "region-total",
+      "side": "old",
+      "round": 2,
+      "run_id": "20261223-124502-a0c643",
+      "status": "succeeded",
+      "reason": "",
+      "tokens": 4323,
+      "cost_usd": 0.0,
+      "seconds": 72.87,
+      "refused_calls": 0,
+      "final_hash": "dafed0a52bb0bd10b3131a4c983425acf0b1a8bdd7b1756e595defe5aa284fbc"
+    },
+    {
+      "task": "large-orders",
+      "side": "new",
+      "round": 2,
+      "run_id": "20261223-124615-f148e7",
+      "status": "failed",
+      "reason": "verification failed: file_matches report.txt: the required pattern does not match",
+      "tokens": 4656,
+      "cost_usd": 0.0,
+      "seconds": 116.306,
+      "refused_calls": 0,
+      "final_hash": "3ff6bcbcf052053ae30a8d29b87d10788f313a9cb9649112ccce79778798f81a"
+    },
+    {
+      "task": "large-orders",
+      "side": "old",
+      "round": 2,
+      "run_id": "20261223-124811-c8a43a",
+      "status": "failed",
+      "reason": "verification failed: file_matches report.txt: the required pattern does not match",
+      "tokens": 4397,
+      "cost_usd": 0.0,
+      "seconds": 91.779,
+      "refused_calls": 0,
+      "final_hash": "752074fc5c8c0dc088cfdcdc86ead4188914d253dc986eacd74fd5374ef6d33b"
+    },
+    {
+      "task": "best-region",
+      "side": "new",
+      "round": 2,
+      "run_id": "20261223-124943-b07782",
+      "status": "succeeded",
+      "reason": "",
+      "tokens": 5046,
+      "cost_usd": 0.0,
+      "seconds": 145.958,
+      "refused_calls": 0,
+      "final_hash": "c9e8db39b4f1f414100a5b1a23bf7eb8500071926328ce3150d1ba496d8ecc1b"
+    },
+    {
+      "task": "best-region",
+      "side": "old",
+      "round": 2,
+      "run_id": "20261223-125209-0cd7a6",
+      "status": "succeeded",
+      "reason": "",
+      "tokens": 4737,
+      "cost_usd": 0.0,
+      "seconds": 120.911,
+      "refused_calls": 0,
+      "final_hash": "d0e8f96cdce6b4e4b6ffff906c6a9acf387760a99233abbeac0e6c1c975da83f"
+    },
+    {
+      "task": "region-total",
+      "side": "old",
+      "round": 3,
+      "run_id": "20261223-125410-fe065a",
+      "status": "succeeded",
+      "reason": "",
+      "tokens": 4341,
+      "cost_usd": 0.0,
+      "seconds": 68.351,
+      "refused_calls": 0,
+      "final_hash": "1eba69c840679b4bdfda09fddd7aecf3702c97abe549a48f93af4aa4515aee6c"
+    },
+    {
+      "task": "region-total",
+      "side": "new",
+      "round": 3,
+      "run_id": "20261223-125518-d89c7b",
+      "status": "succeeded",
+      "reason": "",
+      "tokens": 4507,
+      "cost_usd": 0.0,
+      "seconds": 100.543,
+      "refused_calls": 0,
+      "final_hash": "8bc11290c4668d19a80a5d79080144ebb45f10190cd38c02f2175e3eaa040989"
+    },
+    {
+      "task": "large-orders",
+      "side": "old",
+      "round": 3,
+      "run_id": "20261223-125658-def466",
+      "status": "succeeded",
+      "reason": "",
+      "tokens": 4926,
+      "cost_usd": 0.0,
+      "seconds": 135.227,
+      "refused_calls": 0,
+      "final_hash": "df20e7acc28d78c393982a40b3e05675952ec088edddc859ba01c9e360566080"
+    },
+    {
+      "task": "large-orders",
+      "side": "new",
+      "round": 3,
+      "run_id": "20261223-125914-bd1ce0",
+      "status": "succeeded",
+      "reason": "",
+      "tokens": 11025,
+      "cost_usd": 0.0,
+      "seconds": 284.162,
+      "refused_calls": 0,
+      "final_hash": "8f2fd5107a4b96288d4ad654a75036865c9bb5f69c58c6802110f8e752123210"
+    },
+    {
+      "task": "best-region",
+      "side": "old",
+      "round": 3,
+      "run_id": "20261223-130358-eea099",
+      "status": "succeeded",
+      "reason": "",
+      "tokens": 5095,
+      "cost_usd": 0.0,
+      "seconds": 150.532,
+      "refused_calls": 0,
+      "final_hash": "f747347196fcdc31b218f866d80eb3b9db2ce3326d71c10ea54fdf6ca79615da"
+    },
+    {
+      "task": "best-region",
+      "side": "new",
+      "round": 3,
+      "run_id": "20261223-130628-bd7ca1",
+      "status": "succeeded",
+      "reason": "",
+      "tokens": 4848,
+      "cost_usd": 0.0,
+      "seconds": 131.373,
+      "refused_calls": 0,
+      "final_hash": "4b627b78aa12bd9e8fca34ba33f05ca14580244f25efa4f6b2754734f4e46635"
+    },
+    {
+      "task": "region-total",
+      "side": "new",
+      "round": 4,
+      "run_id": "20261223-130840-d14ad1",
+      "status": "succeeded",
+      "reason": "",
+      "tokens": 4028,
+      "cost_usd": 0.0,
+      "seconds": 60.794,
+      "refused_calls": 0,
+      "final_hash": "70cd97fed670d734b92d03807d85885c3f6f68d896f56ca7e396ba19307054b7"
+    },
+    {
+      "task": "region-total",
+      "side": "old",
+      "round": 4,
+      "run_id": "20261223-130941-a79b4e",
+      "status": "succeeded",
+      "reason": "",
+      "tokens": 4153,
+      "cost_usd": 0.0,
+      "seconds": 71.292,
+      "refused_calls": 0,
+      "final_hash": "35590bca5048aea2c2f345e324a26d445bdfaf71560b3f5d6fa88d1ef6451f66"
+    },
+    {
+      "task": "large-orders",
+      "side": "new",
+      "round": 4,
+      "run_id": "20261223-131052-0212ae",
+      "status": "succeeded",
+      "reason": "",
+      "tokens": 4591,
+      "cost_usd": 0.0,
+      "seconds": 107.0,
+      "refused_calls": 0,
+      "final_hash": "941998b04ff8291601ad1de902599d3f1d09af656d1ba25cd8c043880e2b61c7"
+    },
+    {
+      "task": "large-orders",
+      "side": "old",
+      "round": 4,
+      "run_id": "20261223-131239-63c571",
+      "status": "succeeded",
+      "reason": "",
+      "tokens": 4694,
+      "cost_usd": 0.0,
+      "seconds": 117.802,
+      "refused_calls": 0,
+      "final_hash": "2c353e743f42318b9131e4188e8e10be8aeb5a9d361d66d0639c943624f5e1eb"
+    },
+    {
+      "task": "best-region",
+      "side": "new",
+      "round": 4,
+      "run_id": "20261223-131437-a09931",
+      "status": "succeeded",
+      "reason": "",
+      "tokens": 4785,
+      "cost_usd": 0.0,
+      "seconds": 124.551,
+      "refused_calls": 0,
+      "final_hash": "32116c46afc2334801b1f3c4b398683cb101f107b0302570c679ee64f7aff80b"
+    },
+    {
+      "task": "best-region",
+      "side": "old",
+      "round": 4,
+      "run_id": "20261223-131641-95a96b",
+      "status": "succeeded",
+      "reason": "",
+      "tokens": 4675,
+      "cost_usd": 0.0,
+      "seconds": 114.462,
+      "refused_calls": 0,
+      "final_hash": "098216166f664e615c77199b2e651e18df4f99843bd72bc4fb3b6061e6734339"
+    },
+    {
+      "task": "region-total",
+      "side": "old",
+      "round": 5,
+      "run_id": "20261223-131836-7cde95",
+      "status": "succeeded",
+      "reason": "",
+      "tokens": 4090,
+      "cost_usd": 0.0,
+      "seconds": 66.976,
+      "refused_calls": 0,
+      "final_hash": "b631e4f68917cba85c693ce1f05cfe0a0e60f3df5d0afc5cc15ecd1be8033e43"
+    },
+    {
+      "task": "region-total",
+      "side": "new",
+      "round": 5,
+      "run_id": "20261223-131943-44b0a7",
+      "status": "succeeded",
+      "reason": "",
+      "tokens": 3991,
+      "cost_usd": 0.0,
+      "seconds": 58.152,
+      "refused_calls": 0,
+      "final_hash": "9acd4e9d555d152fe9ec31a1be8c931184e3d382dfc61b84397a624babf18193"
+    },
+    {
+      "task": "large-orders",
+      "side": "old",
+      "round": 5,
+      "run_id": "20261223-132041-5409b2",
+      "status": "failed",
+      "reason": "verification failed: file_matches report.txt: the required pattern does not match",
+      "tokens": 4699,
+      "cost_usd": 0.0,
+      "seconds": 113.588,
+      "refused_calls": 0,
+      "final_hash": "252fa2be6a14a24da519d3da2416c4883982a7e96561016fde377578cc155247"
+    },
+    {
+      "task": "large-orders",
+      "side": "new",
+      "round": 5,
+      "run_id": "20261223-132234-4fdfa8",
+      "status": "succeeded",
+      "reason": "",
+      "tokens": 4899,
+      "cost_usd": 0.0,
+      "seconds": 113.394,
+      "refused_calls": 0,
+      "final_hash": "920b7ab4d8d4ce6c92b5dfd81021162c3c50f91f2aafc30422e83e791261cdbf"
+    },
+    {
+      "task": "best-region",
+      "side": "old",
+      "round": 5,
+      "run_id": "20261223-132428-08af5b",
+      "status": "succeeded",
+      "reason": "",
+      "tokens": 4813,
+      "cost_usd": 0.0,
+      "seconds": 107.561,
+      "refused_calls": 0,
+      "final_hash": "d972c1961d4948777a9302e9b63cbadd3c5f32c6569102d212cb9f5e3cf09f63"
+    },
+    {
+      "task": "best-region",
+      "side": "new",
+      "round": 5,
+      "run_id": "20261223-132615-84c043",
+      "status": "succeeded",
+      "reason": "",
+      "tokens": 4815,
+      "cost_usd": 0.0,
+      "seconds": 107.584,
+      "refused_calls": 0,
+      "final_hash": "71694572ef1b4e3b2fdeba3f5dd2f095b37f66328a0030a77c4027f6f04f27c8"
+    }
+  ],
+  "record_intact": true,
+  "record_hash": "6321b339b570a90d24ace3e632ac9319618973e7887caaba0ce8727b176c2c3f"
+}
