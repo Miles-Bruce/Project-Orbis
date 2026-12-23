@@ -2,5 +2,6 @@
 orbis_suite: "1"
 name: small-reports
 tasks: [tasks/total.yaml, tasks/best-region.yaml]   # relative to this file
+practice: [tasks/smallest-region.yaml]              # for orbis propose; never counts in a comparison
 runs: 5                    # of each version, on each task
 max_token_increase: 1.0    # reading the table first is worth up to twice the tokens

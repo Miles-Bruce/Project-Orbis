@@ -15,6 +15,8 @@ file formats, commands or the library API.
   [Example](examples/compare/README.md).
 - `orbis comparisons list` and `accept`: a hash-chained record of every comparison and of the versions a person
   accepted. Repeating a comparison raises the bar, so trying until something wins doesn't work.
+- `orbis propose`: an agent studies another agent's practice runs and proposes new instructions, in a new file.
+  Nothing else can change, and it never sees the tasks that a comparison uses.
 - A new file type, the suite (`orbis_suite`), for `orbis validate` and `orbis schema` too.
 
 ## [0.5.0] - 2026-12-23

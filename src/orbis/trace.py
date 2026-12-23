@@ -251,6 +251,8 @@ def _origin_summary(origin: Any) -> str:
     if origin.get("via") == "compare":
         suite, version, number = (safe(origin.get(k), 64) for k in ("suite", "version", "round"))
         return f" for the comparison {suite}: {version} version, run {number}"
+    if origin.get("via") == "propose":
+        return f" to improve {safe(origin.get('agent'), 80)}: {safe(origin.get('part'), 80)}"
     client = origin.get("client") if isinstance(origin.get("client"), dict) else {}
     name = f"{safe(client.get('name'), 40)} {safe(client.get('version', ''), 20)}".strip() if client else "?"
     text = f" via {safe(origin.get('via'), 20)} (caller says it is {name}, unverified)"

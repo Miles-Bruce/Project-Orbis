@@ -1,0 +1,17 @@
+# A practice task: an agent that proposes better instructions may see how this one went.
+orbis_task: "1"
+task_id: smallest-region
+objective: Write report.txt with the name of the region that sold the fewest units in data.csv.
+deliverables: [report.txt]
+requirements: ["report.txt holds one line: 'Fewest units: <name>'."]
+inputs:
+  - path: data.csv
+    content: |
+      region,units,revenue
+      West,90,1800
+      Coast,40,1000
+      Hills,75,1500
+allowed_tools: [read_file, write_file]
+limits: {max_steps: 6, max_tool_calls: 6, max_tokens: 40000, max_cost_usd: 0.10, timeout_seconds: 300}
+verification:
+  - {type: file_matches, path: report.txt, pattern: '\AFewest units: Coast\s*\Z'}

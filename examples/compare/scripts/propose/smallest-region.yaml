@@ -1,0 +1,5 @@
+# Pre-written answers. The version in use guesses, and is wrong.
+orbis_script: "1"
+turns:
+  - tool_calls: [{name: write_file, arguments: {path: report.txt, content: "Fewest units: Hills\n"}}]
+  - text: report.txt is written.

@@ -330,6 +330,7 @@ Project-Orbis/
 │   ├── verify.py            # layer 6: verifiers
 │   ├── team.py              # the agent registry and who may use whom (M4)
 │   ├── compare.py           # is a new version of an agent better, or lucky? (M7)
+│   ├── propose.py           # an agent proposes instructions for another one (M7)
 │   ├── delegation.py        # the delegate tool: form, slices, files, charging, after a crash (M4)
 │   ├── review.py            # the agent_review check: another agent's verdict (M4)
 │   ├── team_view.py         # orbis trace --tree (M4)

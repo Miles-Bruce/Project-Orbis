@@ -1,0 +1,13 @@
+# Pre-written answers of the coach.
+orbis_script: "1"
+turns:
+  - tool_calls:
+      - {name: read_file, arguments: {path: purpose.txt}}
+      - {name: read_file, arguments: {path: instructions.txt}}
+      - {name: read_file, arguments: {path: practice.md}}
+  - tool_calls:
+      - name: write_file
+        arguments:
+          path: proposal.txt
+          content: "Read the table first. Then write the report in exactly the form asked for.\n"
+  - text: The agent never opened the table. The new instructions tell it to.

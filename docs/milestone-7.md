@@ -71,7 +71,7 @@ ever show "better".
 | 0 | The suite file, `orbis compare`, the rule and the report; tested offline | Built |
 | 1 | A real comparison on a small local model, with expectations written down first | Later; needs the owner's yes to a download |
 | 2 | The record of versions | Built |
-| 3 | Tasks kept apart (*held out*), and an agent that proposes instructions | Next |
+| 3 | Tasks kept apart (*held out*), and an agent that proposes instructions | Built, tested offline |
 | 4 | Skills | After decision 4 |
 
 ## Exit test
@@ -90,11 +90,12 @@ ever show "better".
 | T56 | **A change is accepted because it was lucky** | The rule is fixed in the suite before the runs; an exact test; "no difference shown" is a normal answer. All tries share the 5%. **Residual:** a new state folder starts a new count |
 | T57 | **A "better" agent is better because it may do more** | Every changed field is listed, and gained powers first. More refused tool calls block the verdict |
 | T58 | **A comparison spends more than expected** | The most it can cost and take is printed first, and nothing runs without `--yes` |
-| T59 | **A proposed agent carries hidden instructions** *(step 3)* | Only the instructions may change; the whole difference is shown with hidden characters visible; a person accepts it |
+| T59 | **A proposed agent carries bad instructions,** for example copied from a file that a practice run read | Only the instructions can change, so tools, limits and policy still hold; hidden characters and key shapes are refused; the whole difference is shown; a person decides. **Residual:** a person can overlook a bad sentence |
+| T60 | **A proposal knows the answers** of the comparison | The proposing agent gets the practice tasks only; the same task can't be in both lists; agents with memory are refused |
 
 ## Status, 2026-12-23
 
-**Steps 0 and 2 are built:** [compare.py](../src/orbis/compare.py) and
+**Steps 0, 2 and 3 are built:** [compare.py](../src/orbis/compare.py), [propose.py](../src/orbis/propose.py) and
 [the example](../examples/compare/README.md).
 
 - **Exit test 1:** met, in `tests/test_compare.py`. The false alarms are not simulated but added up over every
@@ -104,6 +105,11 @@ ever show "better".
 
 **The record** (step 2) is in `orbis.db`, in one hash-chained log: every comparison from its start, its verdict, and
 which version a person accepted. `orbis comparisons list` shows it and says if it was changed.
+
+**Proposals** (step 3): a suite can name `practice` tasks. `orbis propose` lets your agent do them, shows another agent
+what happened, and puts its answer into a new agent file. Only the version number and the instructions can differ. The
+proposing agent never sees the tasks that count, not even their names. It isn't known yet if a real model proposes
+anything useful.
 
 **Known limits.** The count of tries is for one state folder: another folder, or a deleted `orbis.db`, starts at 1.
 Small edits to the old version start a new count too. Comparisons that need a person's

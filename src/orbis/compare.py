@@ -75,9 +75,11 @@ class Row:
 
     @property
     def outside(self) -> bool:
-        return self.status in _OUTSIDE or (
-            self.status == "failed" and self.reason.startswith(_OUTSIDE_REASONS)
-        )
+        return ended_outside(self.status, self.reason)
+
+
+def ended_outside(status: str, reason: str) -> bool:
+    return status in _OUTSIDE or (status == "failed" and reason.startswith(_OUTSIDE_REASONS))
 
 
 # ---------------------------------------------------------------------------------------- before the runs
@@ -134,17 +136,20 @@ def smallest_chance(suite: Suite) -> float:
     return float(1 / comb(2 * suite.runs, suite.runs) ** len(suite.tasks))
 
 
+def most(policy: HarnessPolicy, pairs: Sequence[tuple[TaskContract, AgentGenome]], name: str) -> float:
+    """The most these runs can use of one limit. As in governance: for each run, the smaller of the task's and
+    the agent's limit, or else the policy's default."""
+    total = 0.0
+    for task, agent in pairs:
+        own = [v for v in (getattr(task.limits, name), getattr(agent.limits, name)) if v is not None]
+        total += min(own) if own else getattr(policy.defaults, name)
+    return total
+
+
 def plan(given: Given, policy: HarnessPolicy, *, scripted: bool, tries: int = 1) -> list[str]:
     suite, runs = given.suite, given.suite.runs * len(given.tasks) * 2
 
-    def most(name: str) -> float:
-        """As in governance: the smaller of the task's and the agent's limit, or else the policy's default."""
-        total = 0.0
-        for task in given.tasks.values():
-            for agent in (given.old, given.new):
-                own = [v for v in (getattr(task.limits, name), getattr(agent.limits, name)) if v is not None]
-                total += min(own) if own else getattr(policy.defaults, name)
-        return total * suite.runs
+    pairs = [(task, agent) for task in given.tasks.values() for agent in (given.old, given.new)] * suite.runs
 
     lines = [
         f"Suite {suite.name}: {len(given.tasks)} task(s), {suite.runs} run(s) of each version on each, "
@@ -155,8 +160,8 @@ def plan(given: Given, policy: HarnessPolicy, *, scripted: bool, tries: int = 1)
         lines.append("an agent is.")
     else:
         lines.append(
-            f"The most it can cost, by the policy's prices: ${most('max_cost_usd'):.2f}. "
-            f"The longest it can take: {most('timeout_seconds') / 60:.0f} minutes."
+            f"The most it can cost, by the policy's prices: ${most(policy, pairs, 'max_cost_usd'):.2f}. "
+            f"The longest it can take: {most(policy, pairs, 'timeout_seconds') / 60:.0f} minutes."
         )
     if tries > 1:
         lines.append(
