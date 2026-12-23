@@ -1,6 +1,6 @@
 # Milestone 8: Agent Genesis, agents that create agents
 
-> Status: **proposed** (2026-12-24). Nothing here is built. Building starts only after the owner approves this plan.
+> Status: **the owner approved the plan on 2026-12-24** ([D-030](decisions.md)), with a question before each new team.
 
 ## The idea in one minute
 
@@ -199,6 +199,8 @@ The `delegate` tool stays as it is. An agent can have `delegate` or `create_team
 Tasks that come from other programs (`orbis mcp serve`, `orbis a2a serve`) can't create agents.
 
 ## Open decisions
+
+The owner accepted the recommendations on 2026-12-24. The model for the real test (6) is still to be chosen.
 
 | # | Question | Recommendation |
 |---|---|---|
