@@ -1,0 +1,36 @@
+# A coordinator has a builder write a short report; the harness then has a reviewer judge it.
+orbis_task: "1"
+task_id: sales-report
+objective: Produce report.md, a short summary of the sales in data.csv.
+deliverables: [report.md]
+requirements:
+  - "State the total revenue on a line of its own, as 'Total revenue: <number>'."
+  - Name the region with the highest revenue, with its revenue.
+inputs:
+  - path: data.csv
+    content: |
+      region,month,units,revenue
+      North,January,120,2400
+      North,February,90,1800
+      South,January,150,3000
+      South,February,110,2200
+      East,January,60,1200
+      East,February,80,1600
+allowed_tools: [read_file, write_file, delegate]
+autonomy: bounded
+limits:                 # for the whole team: helpers and reviews are paid from these
+  max_steps: 30
+  max_tool_calls: 30
+  max_tokens: 200000
+  max_cost_usd: 1.00
+  timeout_seconds: 600
+  max_attempts: 2
+verification:
+  - {type: file_contains, path: report.md, text: "Total revenue: 12200"}
+  - {type: files_unchanged, paths: [data.csv]}
+  - type: agent_review      # only after the two checks above have passed; never enough by itself
+    agent: reviewer
+    paths: [data.csv, report.md]
+    criteria:
+      - The region report.md names as the best seller is the one with the highest total revenue in data.csv.
+      - Every number in report.md can be worked out from data.csv.

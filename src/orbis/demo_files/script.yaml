@@ -1,0 +1,75 @@
+# Pre-written turns for a free, offline demo. The first report names the wrong region; the reviewer's turns
+# say so, and the coordinator asks the builder for a correction. `children` lists the child runs of the whole
+# team in the order they start.
+orbis_script: "1"
+turns:                          # the coordinator
+  - text: The builder writes the report.
+    tool_calls:
+      - name: delegate
+        arguments:
+          agent: builder
+          objective: Write report.md, a short summary of the sales in data.csv.
+          reason: The builder can write files; I can't.
+          requirements:
+            - "State the total revenue on a line of its own, as 'Total revenue: <number>'."
+            - Name the region with the highest revenue, with its revenue.
+          files: [data.csv]
+          deliverables: [report.md]
+          checks:
+            - {path: report.md, contains: "Total revenue: "}
+  - text: report.md is ready.
+  - text: The review found a wrong region. I'll have it corrected.
+    tool_calls:
+      - name: delegate
+        arguments:
+          agent: builder
+          objective: Correct the best-selling region in report.md.
+          reason: The review found that the named region doesn't have the highest revenue.
+          requirements:
+            - Add up the revenue of each region in data.csv and name the highest.
+          files: [data.csv, report.md]
+          deliverables: [report.md]
+  - text: report.md is corrected.
+children:
+  - agent: builder
+    turns:
+      - tool_calls: [{name: read_file, arguments: {path: data.csv}}]
+      - tool_calls:
+          - name: write_file
+            arguments:
+              path: report.md
+              content: "# Sales\n\nTotal revenue: 12200\n\nBest region: North, with 4200.\n"
+      - text: I wrote report.md with the total and the best region.
+  - agent: reviewer
+    turns:
+      - tool_calls:
+          - {name: read_file, arguments: {path: data.csv}}
+          - {name: read_file, arguments: {path: report.md}}
+      - tool_calls:
+          - name: write_file
+            arguments:
+              path: orbis-review/verdict.json
+              content: >-
+                {"verdict": "fail", "findings": [{"criterion": 1, "problem":
+                "report.md names North (4200), but South has 3000 + 2200 = 5200."}]}
+      - text: One criterion is not met.
+  - agent: builder
+    turns:
+      - tool_calls:
+          - {name: read_file, arguments: {path: data.csv}}
+          - {name: read_file, arguments: {path: report.md}}
+      - tool_calls:
+          - name: write_file
+            arguments:
+              path: report.md
+              content: "# Sales\n\nTotal revenue: 12200\n\nBest region: South, with 5200.\n"
+      - text: I corrected the best region to South.
+  - agent: reviewer
+    turns:
+      - tool_calls:
+          - {name: read_file, arguments: {path: data.csv}}
+          - {name: read_file, arguments: {path: report.md}}
+      - tool_calls:
+          - name: write_file
+            arguments: {path: orbis-review/verdict.json, content: '{"verdict": "pass", "findings": []}'}
+      - text: Both criteria are met.

@@ -34,7 +34,8 @@ improve over time. That is built step by step on top of this harness. See the [r
 > scripted model only.
 > Milestone 4 is built and tested with scripted models only: small agent teams on one budget, and a reviewer
 > agent ([details](#agent-teams)). **Whether a team does better work than one agent has not been shown.** A2A
-> interoperability is **planned, not built**. Do not use ORBIS for anything important yet.
+> interoperability is **planned, not built**. `orbis demo` (Milestone 5) shows a team at work, with pre-written
+> agents. Do not use ORBIS for anything important yet.
 
 ## What works today
 
@@ -96,6 +97,29 @@ which only Claude needs. ORBIS itself depends on three packages (`pydantic`, `Py
 
 To remove it: `pip uninstall project-orbis`. ORBIS keeps its run history in a `.orbis` folder where you run
 it (or in `ORBIS_STATE_DIR`); delete that folder too if you don't need the history.
+
+## See it work: one command
+
+```bash
+orbis demo
+```
+
+Three agents make a short sales report while you watch: one plans, one writes, one reviews. The reviewer catches
+a mistake, and it is corrected. Free, offline, no API key, about 15 seconds.
+
+```text
+ORBIS demo (the agents' words are pre-written)   running   9.1 s
+  coordinator         waiting for reviewer                     turns   4  tokens    5,766  $0.0000
+    - builder         done                                     turns   3  tokens    1,506  $0.0000
+    - reviewer        review: NOT passed                       turns   3  tokens    2,237  $0.0000
+    - builder         done                                     turns   3  tokens    1,536  $0.0000
+    - reviewer        using read_file                          turns   1  tokens      643  $0.0000
+all: turns 14/30 [##----]  tokens 11,688/200,000 [------]  $0.0000/$1.00
+```
+
+**No AI model is used:** the agents' words are pre-written. The permission checks, budget, files, checks and
+record are real. `--plain` prints lines instead of a changing view, `--fast` skips the pauses. With `--live`,
+`orbis run` shows the same view for your own tasks.
 
 ## Quick start (free, offline, about 2 minutes)
 

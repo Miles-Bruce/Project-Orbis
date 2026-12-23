@@ -33,6 +33,9 @@ Milestone 4, agent teams ([plan](docs/milestone-4.md)).
 - `orbis.AgentRegistry` in the library: `Harness(policy=..., agents=AgentRegistry.load(policy, folder))`.
 - `python -m orbis.team_bench`: the same job by one agent and by a team, compared. Free with fixed scripts; with
   real models only after it has printed the most it can cost and you add `--yes`.
+- `orbis demo` (Milestone 5): a small team makes a report while you watch. Offline, free, no API key. The agents'
+  words are pre-written, and it says so.
+- `orbis run --live` and `orbis resume --live`: one view that changes in place, for one agent or a team.
 
 ## [0.4.0] - 2026-12-23
 
