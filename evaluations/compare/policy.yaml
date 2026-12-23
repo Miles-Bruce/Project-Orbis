@@ -1,0 +1,7 @@
+# One free local model, through Ollama on this computer. No other provider is allowed.
+orbis_policy: "1"
+allowed_providers: [ollama]
+endpoints:
+  ollama: {kind: openai_compatible, base_url: "http://localhost:11434/v1"}
+prices:
+  "ollama/*": {input_per_mtok: 0, output_per_mtok: 0}
