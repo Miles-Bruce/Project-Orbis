@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import io
 import json
-import re
 import sqlite3
+import unicodedata
 from pathlib import Path
 from typing import Any
 
@@ -17,8 +17,12 @@ from orbis.project import _safe
 from orbis.store import Event
 from orbis.trace import safe, summarize
 
-HIDDEN = re.compile("[\x00-\x09\x0b-\x1f\x7f-\x9f\u200b-\u200f\u2028-\u202e\u2066-\u2069\ufeff]")
 REVERSED = "notes/\u202egnp.exe"  # a terminal may show: notes/exe.png
+
+
+def _hidden(text: str) -> list[str]:
+    """Characters that a terminal obeys or hides instead of showing. A line break is fine."""
+    return [c for c in text if c != "\n" and unicodedata.category(c) in ("Cc", "Cf", "Zl", "Zp")]
 
 
 def _event(type_: str, payload: Any) -> Event:
@@ -32,7 +36,7 @@ def test_an_approval_shows_characters_that_reorder_text() -> None:
     request = ApprovalRequest(**{**request.__dict__, "arguments": f'{{"path": "{REVERSED}"}}'})
     TerminalApprover(lambda _t: None, out)(request)
     assert "notes/<U+202E>gnp.exe" in out.getvalue()
-    assert not HIDDEN.search(out.getvalue())
+    assert not _hidden(out.getvalue())
 
 
 def test_a_diff_shows_characters_that_reorder_code() -> None:
@@ -51,7 +55,7 @@ def test_nothing_in_an_event_reaches_the_terminal_uncleaned(bad: str) -> None:
     ):
         for type_ in ("tool.requested", "model.response", "limit.exceeded", "run.finished", "model.request"):
             shown = summarize(_event(type_, payload))
-            assert not HIDDEN.search(shown)
+            assert not _hidden(shown)
             assert "\n" not in shown
 
 
