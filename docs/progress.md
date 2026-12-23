@@ -14,6 +14,8 @@ Where the build stands and how to continue. Updated with every working step.
 | M7, proposed instructions | released in v0.6.0 | `main` |
 | M7, [skills](milestone-7-skills.md), first part | released in v0.6.0 | `main` |
 | Installing with `pip`, from PyPI: [how](releasing.md) | built; waits for the first upload | v0.6.1 |
+| `orbis new`, a first agent of your own | in v0.6.1 | v0.6.1 |
+| M8, agents that create agents: [plan](milestone-8.md) | in v0.6.1; scripted agents only, no real model yet | v0.6.1 |
 
 What needs the owner's yes: [pending-approvals.md](pending-approvals.md).
 

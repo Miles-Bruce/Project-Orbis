@@ -154,6 +154,11 @@ Its first step, `orbis compare`, is built.
 - Dashboard (TypeScript) only if the terminal view proves insufficient.
 - Distributed execution and PostgreSQL only when real use demands them.
 
+## M8: Agent Genesis
+
+**Plan (approved 2026-12-24):** [milestone-8.md](milestone-8.md). A planner agent splits a large task, creates
+the specialist each piece needs, and lets them work at the same time within one budget.
+
 ## Standing rules for every milestone
 
 - Tests for success paths **and** failure paths; CI green before merging.

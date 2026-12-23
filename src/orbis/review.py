@@ -123,8 +123,9 @@ def run_review(run: _Run, plan: RunPlan, spec: AgentReview, workspace: Workspace
             raise Refused("the reviewer is not one of the team's agents")
         if spec.agent in run.tree.workers:
             raise Refused(f"{spec.agent!r} worked on this task, so it can't review it")
-        if run.tree.runs >= team.max_runs:
-            raise Refused(f"the team has used all {team.max_runs} child runs the policy allows for one task")
+        most = run.tree.most or team.max_runs
+        if run.tree.runs >= most:
+            raise Refused(f"the team has used all {most} child runs the policy allows for one task")
         texts = _files(run, spec, workspace)
         task = review_task(run, plan, spec, texts)
     except (Refused, WorkspaceError, ContractError) as exc:

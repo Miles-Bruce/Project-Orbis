@@ -34,6 +34,7 @@ class ApprovalRequest:
     arguments: str  # redacted, single-line, shortened JSON, safe to display
     timeout_seconds: float
     agent: str = ""  # who asks; for a helper, also whom it works for
+    details: tuple[str, ...] = ()  # more lines to read before deciding, safe to display; never shortened
 
 
 @dataclass(frozen=True)
@@ -105,7 +106,8 @@ class TerminalApprover:
             + (f"  agent:     {safe(request.agent, 200)}\n" if request.agent else "")
             + f"  tool:      {safe(request.tool, 80)}  ({safe(request.source, 80)}, risk: {request.risk})\n"
             f"  arguments: {safe(request.arguments, 1500)}\n"
-            f"Allow this one call? Type y and press Enter to allow; anything else denies. "
+            + "".join(f"  {line}\n" for line in request.details)
+            + f"Allow this one call? Type y and press Enter to allow; anything else denies. "
             f"(Denied automatically after {wait}.) > "
         )
         out.flush()

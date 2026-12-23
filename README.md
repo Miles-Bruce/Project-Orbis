@@ -183,6 +183,7 @@ ORBIS does before you pay for, or download, a real model. Run them from the repo
 | [memory](examples/memory/) | One run stores a note in memory (a person approves), a later run finds it | see [its README](examples/memory/README.md) |
 | [compare](examples/compare/) | Is a new version of an agent better, or was it lucky? | see [its README](examples/compare/README.md) |
 | [skills](examples/skills/) | Instructions that several agents share, in the open Agent Skills format | see [its README](examples/skills/README.md) |
+| [genesis](examples/genesis/) | A planner creates five specialists to compare three offers, in two rounds | see [its README](examples/genesis/README.md) |
 | [team](examples/team/) | A coordinator, a builder and a reviewer make one report on one budget | see [its README](examples/team/README.md) |
 
 To run the same task on a real model, leave out `--script` (see the next two sections).
@@ -580,6 +581,43 @@ file to itself ([measurements](docs/milestone-4.md#the-comparison-one-agent-or-a
 real model, a team and one agent both passed three short tasks, and the team used 3 to 4 times the tokens
 ([results](evaluations/team/README.md)). Large tasks are not tested with a real model yet.
 
+## Agents that create agents
+
+This is new and has been tested with scripted agents only: no real model has planned a team yet.
+
+A *planner* can split a large task, design a specialist for each piece, and have them build on each other's files.
+You decide in the policy what it may do; by default, nobody can create agents.
+
+```yaml
+genesis:
+  planners: [planner]                  # agents that may use the create_team tool
+  template:                            # what every created agent is made from
+    model: {provider: anthropic, model: claude-opus-5-5, max_output_tokens: 4000}
+    tools: [read_file, write_file]     # the most it can have: low-risk tools, never memory
+  max_agents: 12                       # for one task, corrections and reviews included
+  max_parallel: 3                      # working at the same time
+  max_share: 0.7                       # most of what is left that one round may use
+  ask_first: true                      # show me every team before it starts
+```
+
+- **You are asked first.** You see every piece, the full instructions of every new agent, and the most the team can use.
+- **One budget.** It is divided before anyone starts, so a team can't spend more than your task allows.
+- **Side by side.** Up to `max_parallel` agents (3, unless you change it) work at the same time. One starts when those it
+  needs have passed their checks. It gets their files and a short note from each.
+- **More rounds.** If something failed or is missing, the planner can ask for more agents, for just that part.
+- **No spreading.** Created agents can't create agents. They exist for one task, and the trace keeps their full text.
+- **Keep a good one.** `orbis agents` lists the agents that were created. `orbis agents keep <run-id> <name>` shows one's
+  full text and saves it as an agent file. Your policy stays as it is until you change it.
+
+Watch it for free, without an AI model, from the repository's top folder. ORBIS asks you before each of the two rounds:
+
+```bash
+orbis run examples/genesis/task.yaml --agent examples/genesis/agents/planner.yaml \
+  --policy examples/genesis/policy.yaml --script examples/genesis/script.yaml --live
+```
+
+Plan and status: [docs/milestone-8.md](docs/milestone-8.md).
+
 ## Use it as a library
 
 ```python
@@ -638,7 +676,7 @@ validate them too. Key ideas:
 | It changes your real files | It only ever has a copy; `orbis apply` asks you, and refuses if your files changed meanwhile |
 | It loops forever or overspends | Turn, tool, token, cost and time limits stop it |
 | It says "done" when it isn't | Independent verifiers decide; failures are retried only within limits |
-| Agents create helpers without end, or spend through them | Caps on depth and runs, and one budget for the whole team |
+| Agents create helpers without end, or spend through them | Caps on depth and runs, one budget for the whole team, and your yes before a planner's new agents start |
 | Someone edits the log afterwards | The hash chain no longer verifies |
 | An API key leaks into the log | Configured secrets and common key shapes are redacted before storage |
 
@@ -646,7 +684,7 @@ Full analysis: [docs/threat-model.md](docs/threat-model.md).
 
 ## Known limitations
 
-- One agent works at a time, also in a team. A2A works only as a server for programs on the same computer
+- Only the agents of a created team can work at the same time; helpers (`delegate`) work one by one. A2A works only as a server for programs on the same computer
   (`orbis a2a serve`); ORBIS can't hand work to outside agents. Only local MCP servers (stdio) are supported.
 - Teams and reviews have been tried with one small real model, on short tasks only. A reviewer agent can be
   wrong or fooled. A child run can't be resumed on its own, and tasks sent through `orbis mcp serve` can't use

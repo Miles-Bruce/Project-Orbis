@@ -123,9 +123,18 @@ def _summarize(event: Event) -> str:
         return f"{safe(p.get('name'), 40)} -> {safe(p.get('summary'), 120)}"
     if t == "tool.failed":
         return f"{safe(p.get('name'), 40)} FAILED: {safe(p.get('error'), 200)}"
-    if t == "delegation.started":
+    if t == "agent.created":
         return (
-            f"{safe(p.get('kind'), 12)} -> {safe(p.get('agent_ref'), 60)} "
+            f"{safe(p.get('agent'), 60)} by {safe(p.get('created_by'), 60)} for {safe(p.get('for'), 40)}: "
+            f"{safe(p.get('reason'), 120)}"
+        )
+    if t == "team.planned":
+        pieces = [f"{safe(x.get('id'), 32)} ({safe(x.get('agent'), 40)})" for x in p.get("pieces") or []]
+        return f"round {p.get('round')}: {', '.join(pieces)}: {safe(p.get('reason'), 120)}"
+    if t == "delegation.started":
+        piece = f" {safe(p.get('piece'), 32)}" if p.get("piece") else ""
+        return (
+            f"{safe(p.get('kind'), 12)}{piece} -> {safe(p.get('agent_ref'), 60)} "
             f"run {safe(p.get('child_run'), 40)}: {safe(p.get('reason'), 120)}"
         )
     if t == "delegation.finished":

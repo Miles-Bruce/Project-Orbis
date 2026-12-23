@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import threading
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
@@ -20,7 +21,7 @@ from .contracts import AgentGenome, TaskContract, hash_document
 from .errors import ResumeRefused, WorkspaceError
 from .memory.agent_tools import MEMORY_TOOLS
 from .paths import within_write_paths
-from .team import DELEGATE, Lineage
+from .team import CREATE_TEAM, DELEGATE, Lineage
 from .tools import Tool, ToolContext, ToolOutcome, ToolRegistry
 
 if TYPE_CHECKING:
@@ -114,6 +115,12 @@ class Tree:
     seen: set[str] = field(default_factory=set)  # fingerprints of delegations already made
     workers: set[str] = field(default_factory=set)  # every agent that worked on the task
     reviewers: set[str] = field(default_factory=set)  # agents the root task names as reviewers
+    # Created teams (M8):
+    most: int | None = None  # most child runs, if the root run is a planner; else the team's max_runs
+    rounds: int = 0
+    created: dict[str, AgentGenome] = field(default_factory=dict)
+    stop: threading.Event = field(default_factory=threading.Event)  # everyone must stop (Ctrl+C)
+    lock: threading.RLock = field(default_factory=threading.RLock)  # one event at a time reaches the display
 
 
 class Refused(Exception):
@@ -176,7 +183,7 @@ def prepare(run: _Run, args: DelegateInput, plan: RunPlan, ctx: ToolContext) -> 
 
     allowed = set(run.task.allowed_tools)
     if args.tools is None:
-        tools = sorted((set(genome.tools) & allowed) - {DELEGATE, *MEMORY_TOOLS})
+        tools = sorted((set(genome.tools) & allowed) - {DELEGATE, CREATE_TEAM, *MEMORY_TOOLS})
     else:
         tools = sorted(set(args.tools))
         if memory := [t for t in tools if t in MEMORY_TOOLS]:
@@ -327,11 +334,15 @@ def start_child(run: _Run, child: _Run, files: dict[str, str], **extra: Any) -> 
     )
 
 
-def end_child(run: _Run, child: _Run, files: dict[str, str], result: dict[str, Any], **extra: Any) -> None:
-    """Charge what a child used to its caller, and link the two traces."""
+def end_child(
+    run: _Run, child: _Run, files: dict[str, str], result: dict[str, Any], charge: bool = True, **extra: Any
+) -> None:
+    """Charge what a child used to its caller (``charge=False``: the caller does it later), and link the two
+    traces."""
     assert child.lineage is not None
     used, kind = usage_of(child), child.lineage.kind
-    run.charge_child(child.genome.name, kind, child.status, used)
+    if charge:
+        run.charge_child(child.genome.name, kind, child.status, used)
     run.emit(
         "delegation.finished",
         "harness",
@@ -442,10 +453,13 @@ def rebuild_tree(store: Store, events: list[Event], tree: Tree) -> None:
     """Count again, from the traces, the runs a team has started and the work it was asked to do. Work that
     was cut short may be asked again (a person must approve it), so it isn't counted as done."""
     ended = {e.payload.get("child_run"): e.payload for e in events if e.type == "delegation.finished"}
+    for made in (e.payload["genome"] for e in events if e.type == "agent.created"):
+        tree.created[made["name"]] = AgentGenome.model_validate_json(json.dumps(made))
     for started in children_of(events):
         tree.runs += 1
-        if started["kind"] == "delegate":
+        if started["kind"] != "review":
             tree.workers.add(started["agent"])
+        tree.rounds = max(tree.rounds, int(started.get("round", 0)))
         end = ended.get(started["child_run"])
         if end is not None and end.get("status") != "interrupted" and started.get("fingerprint"):
             tree.seen.add(started["fingerprint"])

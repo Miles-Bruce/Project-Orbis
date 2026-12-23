@@ -309,6 +309,14 @@ root trace vouches for the team. Whatever a child used is added to the caller's 
 the child ended; after a crash, an unfinished child is charged its whole slice. Plan, rules and measurements:
 [milestone-4.md](milestone-4.md).
 
+**Created teams (Milestone 8).** With `create_team` a planner hands in a whole plan at once: pieces, who does each, and
+what each needs from the others. An agent that doesn't exist yet is described in the plan and made from the operator's
+template. The harness checks the plan, divides the budget, asks a person, and runs the pieces in the order of their
+needs, several at once. Each piece is a child run as above, in a thread with its own database connection. Only the
+planner's thread changes the planner's run, and charges, the recording and the answer to the planner follow the order of
+the plan. The planner's trace holds the full text of every agent it created (`agent.created`) and the plan
+(`team.planned`). `orbis agents keep` turns such a text into an ordinary agent file, after a person has read it. Rules: [milestone-8.md](milestone-8.md).
+
 ## 11. Code layout (as built in Milestone 1)
 
 The original vision brief suggested a top-level folder called `universe/`. The Python package is named `orbis`
@@ -333,6 +341,8 @@ Project-Orbis/
 │   ├── compare.py           # is a new version of an agent better, or lucky? (M7)
 │   ├── propose.py           # an agent proposes instructions for another one (M7)
 │   ├── delegation.py        # the delegate tool: form, slices, files, charging, after a crash (M4)
+│   ├── genesis.py           # the create_team tool: agents created for a task (M8)
+│   ├── created.py           # orbis agents: list created agents, keep one as a file (M8)
 │   ├── review.py            # the agent_review check: another agent's verdict (M4)
 │   ├── team_view.py         # orbis trace --tree (M4)
 │   ├── live.py              # the live view: orbis run --live (M5)

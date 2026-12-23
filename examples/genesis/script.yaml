@@ -1,0 +1,218 @@
+# Pre-written turns for a free, offline demo. In the first round one offer turns out to be in dollars. The agents
+# say so in their notes instead of guessing, and the planner creates a specialist for it in a second round.
+# `piece` says which piece of the team the turns are for, because several agents work at the same time.
+orbis_script: "1"
+turns:                          # the planner
+  - text: I'll look at the rules first.
+    tool_calls: [{name: read_file, arguments: {path: rules.md}}]
+  - text: Three offers to read side by side, then arithmetic, the rules, and a report.
+    tool_calls:
+      - name: create_team
+        arguments:
+          reason: Each offer is written differently. Reading, calculating and checking are separate skills.
+          pieces:
+            - id: read-alder
+              new_agent: &reader
+                name: offer-reader
+                purpose: Reads one offer and lists its facts.
+                instructions: |
+                  List price per chair, currency, delivery cost, delivery time and warranty, one per line.
+                  Copy numbers exactly. Never fill in what the offer does not say.
+                  If something could be misread later, say so in your note.
+              objective: List the facts of the Alder offer.
+              reason: One offer per reader, so that numbers are not mixed up.
+              files: [offers/alder.md]
+              deliverables: [facts/alder.md]
+              checks: [{path: facts/alder.md, contains: "warranty:"}]
+            - id: read-birch
+              new_agent: *reader
+              objective: List the facts of the Birch offer.
+              reason: One offer per reader, so that numbers are not mixed up.
+              files: [offers/birch.md]
+              deliverables: [facts/birch.md]
+              checks: [{path: facts/birch.md, contains: "warranty:"}]
+            - id: read-cedar
+              new_agent: *reader
+              objective: List the facts of the Cedar offer.
+              reason: One offer per reader, so that numbers are not mixed up.
+              files: [offers/cedar.md]
+              deliverables: [facts/cedar.md]
+              checks: [{path: facts/cedar.md, contains: "warranty:"}]
+            - id: totals
+              new_agent:
+                name: cost-calculator
+                purpose: Works out total prices from facts that others collected.
+                instructions: |
+                  Show the calculation for each total. Never add or compare amounts in different currencies.
+              objective: Work out the total price of each offer for 40 chairs, delivery included.
+              reason: Arithmetic should be done once, in one way, for all offers.
+              needs: [read-alder, read-birch, read-cedar]
+              deliverables: [totals.md]
+            - id: check-rules
+              new_agent:
+                name: rules-checker
+                purpose: Checks offers against the buyer's rules.
+                instructions: |
+                  Judge each rule for each offer separately. Quote the number you used.
+              objective: Say which offers meet both rules in rules.md.
+              reason: Someone who doesn't know the prices judges the rules without a favourite.
+              files: [rules.md]
+              needs: [read-alder, read-birch, read-cedar]
+              deliverables: [rules-check.md]
+            - id: report
+              new_agent:
+                name: report-writer
+                purpose: Writes short reports for people who decide.
+                instructions: |
+                  Use only what the files say. Name every number's source in your own words.
+                  Say openly what is still unknown.
+              objective: Write report.md with the comparison and the recommendation.
+              reason: The findings must become one page.
+              needs: [totals, check-rules]
+              deliverables: [report.md]
+  - text: Cedar's price is in dollars, so the comparison isn't finished. I need someone for exactly that.
+    tool_calls:
+      - name: create_team
+        arguments:
+          reason: Cedar's total is in dollars. The report can't compare it yet.
+          pieces:
+            - id: convert
+              new_agent:
+                name: currency-converter
+                purpose: Converts amounts with a given table of rates.
+                instructions: |
+                  Use only the rates in the file you get. Show the rate and the calculation.
+              objective: Convert Cedar's total in totals.md to euros.
+              reason: The first round found a price in dollars.
+              files: [totals.md, rates.csv]
+              deliverables: [cedar-in-euros.md]
+              checks: [{path: cedar-in-euros.md, contains: "EUR"}]
+            - id: final-report
+              agent: new:report-writer
+              objective: Finish report.md now that Cedar's total in euros is known.
+              reason: The writer of the first version knows what was open.
+              requirements:
+                - "End with a line 'Recommendation: <company>'."
+              files: [report.md, totals.md, rules-check.md]
+              needs: [convert]
+              deliverables: [report.md]
+              checks: [{path: report.md, contains: "Recommendation: "}]
+  - text: report.md compares all three offers in euros and recommends Cedar Works.
+children:
+  - agent: new:offer-reader
+    piece: read-alder
+    turns:
+      - tool_calls: [{name: read_file, arguments: {path: offers/alder.md}}]
+      - tool_calls:
+          - name: write_file
+            arguments:
+              path: facts/alder.md
+              content: "price per chair: 95 EUR\ndelivery: 350 EUR, 3 weeks\nwarranty: 5 years\n"
+      - text: All facts were in the offer. Nothing is uncertain.
+  - agent: new:offer-reader
+    piece: read-birch
+    turns:
+      - tool_calls: [{name: read_file, arguments: {path: offers/birch.md}}]
+      - tool_calls:
+          - name: write_file
+            arguments:
+              path: facts/birch.md
+              content: "price per chair: 88 EUR\ndelivery: free from 30 chairs, 6 weeks\nwarranty: 5 years\n"
+      - text: Delivery is free only from 30 chairs. We need 40, so it applies.
+  - agent: new:offer-reader
+    piece: read-cedar
+    turns:
+      - tool_calls: [{name: read_file, arguments: {path: offers/cedar.md}}]
+      - tool_calls:
+          - name: write_file
+            arguments:
+              path: facts/cedar.md
+              content: "price per chair: 99 USD\ndelivery: 200 USD, 2 weeks\nwarranty: 7 years\n"
+      - text: "Careful: Cedar's prices are in US dollars, not euros. The offer gives no exchange rate."
+  - agent: new:cost-calculator
+    piece: totals
+    turns:
+      - tool_calls:
+          - {name: read_file, arguments: {path: orbis-notes/read-cedar.txt}}
+          - {name: read_file, arguments: {path: facts/alder.md}}
+          - {name: read_file, arguments: {path: facts/birch.md}}
+          - {name: read_file, arguments: {path: facts/cedar.md}}
+      - tool_calls:
+          - name: write_file
+            arguments:
+              path: totals.md
+              content: |
+                Alder: 40 x 95 + 350 = 4150 EUR
+                Birch: 40 x 88 = 3520 EUR
+                Cedar: 40 x 99 + 200 = 4160 USD (not comparable yet)
+      - text: Cedar's total is in dollars. I had no exchange rate, so I did not convert it.
+  - agent: new:rules-checker
+    piece: check-rules
+    turns:
+      - tool_calls:
+          - {name: read_file, arguments: {path: rules.md}}
+          - {name: read_file, arguments: {path: facts/alder.md}}
+          - {name: read_file, arguments: {path: facts/birch.md}}
+          - {name: read_file, arguments: {path: facts/cedar.md}}
+      - tool_calls:
+          - name: write_file
+            arguments:
+              path: rules-check.md
+              content: |
+                Alder: 3 weeks, 5 years. Meets both rules.
+                Birch: 6 weeks. Breaks the rule of 4 weeks.
+                Cedar: 2 weeks, 7 years. Meets both rules.
+      - text: Only Birch breaks a rule. I did not look at prices.
+  - agent: new:report-writer
+    piece: report
+    turns:
+      - tool_calls:
+          - {name: read_file, arguments: {path: orbis-notes/totals.txt}}
+          - {name: read_file, arguments: {path: totals.md}}
+          - {name: read_file, arguments: {path: rules-check.md}}
+      - tool_calls:
+          - name: write_file
+            arguments:
+              path: report.md
+              content: |
+                # Offers for 40 chairs
+
+                Alder costs 4150 EUR. Birch costs 3520 EUR but needs 6 weeks, and 4 is the limit.
+                Open: Cedar's total is known only in dollars.
+      - text: There is no recommendation yet. Someone must convert Cedar's 4160 USD to euros first.
+  - agent: new:currency-converter
+    piece: convert
+    turns:
+      - tool_calls:
+          - {name: read_file, arguments: {path: totals.md}}
+          - {name: read_file, arguments: {path: rates.csv}}
+      - tool_calls:
+          - name: write_file
+            arguments:
+              path: cedar-in-euros.md
+              content: "Cedar: 4160 USD x 0.90 = 3744 EUR\n"
+      - text: I used the rate in rates.csv. The file doesn't say from which day it is.
+  - agent: new:report-writer
+    piece: final-report
+    turns:
+      - tool_calls:
+          - {name: read_file, arguments: {path: orbis-notes/convert.txt}}
+          - {name: read_file, arguments: {path: cedar-in-euros.md}}
+          - {name: read_file, arguments: {path: report.md}}
+      - tool_calls:
+          - name: write_file
+            arguments:
+              path: report.md
+              content: |
+                # Offers for 40 chairs
+
+                | Company | Total in euros | Rules |
+                |---|---|---|
+                | Alder Seating | 4150 | meets both |
+                | Birch Office | 3520 | too late: 6 weeks, and 4 is the limit |
+                | Cedar Works | 3744 (4160 USD at 0.90) | meets both |
+
+                The day of the exchange rate is not known. Cedar stays cheaper up to a rate of 0.99.
+
+                Recommendation: Cedar Works
+      - text: The report is complete.

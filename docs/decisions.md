@@ -2,6 +2,17 @@
 
 Each entry records what was decided, by whom, when, and why. Newest first.
 
+## D-030: plan for Milestone 8 accepted, agents that create agents (owner, 2026-12-24)
+
+The [plan](milestone-8.md) is accepted with its recommendations:
+
+1. **A planner agent may create specialists** from a template in the operator's policy, within one budget. At first at
+   most 12 for one task, 3 of them at the same time.
+2. **ORBIS asks a person before each new team starts.** The operator can switch that off.
+3. **A created agent is gone after its task,** unless a person keeps it.
+4. **Agents work together through files, notes and the planner,** not in an open chat.
+5. **Which real model tests it is decided later.** It needs a download or money.
+
 ## D-029: v0.6.0 published, and easy installing comes next (owner, 2026-12-24)
 
 1. **v0.6.0 is published** as a pre-release.

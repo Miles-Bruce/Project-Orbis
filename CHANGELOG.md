@@ -7,8 +7,24 @@ file formats, commands or the library API.
 
 ## [Unreleased]
 
+## [0.6.1] - 2026-12-24
+
+Release notes: [docs/releases/v0.6.1.md](docs/releases/v0.6.1.md).
+
+The first version on PyPI. It also holds Milestone 8, agents that create agents ([plan](docs/milestone-8.md)), tested
+with scripted agents only so far.
+
 ### Added
 
+- ORBIS can be installed with `pip install project-orbis`. Publishing a release on GitHub uploads the package to PyPI,
+  without a stored password or token ([how](docs/releasing.md)).
+- The `create_team` tool and the policy section `genesis`: a planner splits a task, designs a specialist for each piece
+  from the operator's template, and gets their checked files back. It can ask for more agents in further rounds. ORBIS
+  checks the whole plan and asks a person before a team starts. Agents that don't need each other work at the same time.
+- `orbis agents` lists the agents that planners created, and `orbis agents keep` saves one as an ordinary agent file after
+  showing you its whole text. The live view and `orbis trace --tree` show who waits for whom and who created whom.
+  [Example](examples/genesis/README.md).
+- In a script file, `piece` says which piece of a created team the turns are for.
 - `orbis new my-agent` creates a folder with a small working agent: a task with checks, the agent, your policy, a
   free offline script and a short guide. It never replaces a file. Useful after `pip install`, which has no examples.
 - Before the first run, `orbis compare` says how much better a new version has to be so that these runs notice it in 4 of
@@ -27,15 +43,6 @@ file formats, commands or the library API.
   re-checked before, and is still never returned wrong.
 - A folder in place of a file, a file that isn't text, an unusable state folder and a full disk give a message
   instead of a Python error.
-
-## [0.6.1] - 2026-12-24
-
-Release notes: [docs/releases/v0.6.1.md](docs/releases/v0.6.1.md).
-
-### Added
-
-- ORBIS can be installed with `pip install project-orbis`. Publishing a release on GitHub uploads the package to PyPI,
-  without a stored password or token ([how](docs/releasing.md)). Nothing else changed.
 
 ## [0.6.0] - 2026-12-23
 

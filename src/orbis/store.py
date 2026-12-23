@@ -433,19 +433,14 @@ class Store:
 
     def events(self, run_id: str) -> list[Event]:
         rows = self._conn.execute("SELECT * FROM events WHERE run_id=? ORDER BY seq", (run_id,)).fetchall()
-        return [
-            Event(
-                r["run_id"],
-                r["seq"],
-                r["ts"],
-                r["type"],
-                r["actor"],
-                json.loads(r["payload"]),
-                r["prev_hash"],
-                r["hash"],
-            )
-            for r in rows
-        ]
+        return [_event(r) for r in rows]
+
+    def latest_events(self, type_: str, limit: int) -> list[Event]:
+        """The newest events of one type, over all runs, newest first."""
+        rows = self._conn.execute(
+            "SELECT * FROM events WHERE type=? ORDER BY ts DESC, seq DESC LIMIT ?", (type_, limit)
+        ).fetchall()
+        return [_event(r) for r in rows]
 
     def verify_chain(self, run_id: str) -> ChainReport:
         run = self.get_run(run_id)
@@ -535,6 +530,19 @@ class Store:
         if (count, prev) != self._comparison_head(self._conn):
             return ChainReport(False, count, count + 1, "entries at the end are missing")
         return ChainReport(True, count)
+
+
+def _event(r: sqlite3.Row) -> Event:
+    return Event(
+        r["run_id"],
+        r["seq"],
+        r["ts"],
+        r["type"],
+        r["actor"],
+        _payload(r["payload"]),
+        r["prev_hash"],
+        r["hash"],
+    )
 
 
 def _payload(text: Any) -> dict[str, Any]:

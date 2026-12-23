@@ -15,11 +15,12 @@ from collections.abc import Callable, Iterator, Sequence
 from pathlib import Path
 from typing import Any
 
-from . import __version__, compare, demo, propose, skills, starter
+from . import __version__, compare, created, demo, propose, skills, starter
 from .a2a_server import CARD_PATH, build_server
 from .approvals import TerminalApprover
 from .bundle import BundleError, verify_bundle
 from .contracts import (
+    CREATED,
     AgentGenome,
     HarnessPolicy,
     MemorySettings,
@@ -524,6 +525,60 @@ def cmd_trace(args: argparse.Namespace) -> int:
         else:
             _print(render(r, events))
         return 0
+
+
+def cmd_agents_list(args: argparse.Namespace) -> int:
+    with Store(args.state_dir or default_state_dir()) as store:
+        made = created.created_agents(store, args.limit)
+    if not made:
+        _print("no agents were created yet (see 'Agents that create agents' in the README)")
+        return 0
+    for a in made:
+        when = time.strftime("%Y-%m-%d %H:%M", time.localtime(a.created_at))
+        _print(f"{safe(a.name, 68)}   {when}   run {a.run_id}")
+        _print(f"  for:   {safe(a.purpose, 200)}")
+        _print(f"  why:   {safe(a.reason, 200)} (created by {safe(a.created_by, 60)})")
+        work = ", ".join(f"{safe(piece, 32)} {safe(status, 20)}" for piece, status in a.work)
+        _print(f"  work:  {work or 'never started'}")
+    _print("\nKeep one as a file: orbis agents keep <run id> <name>")
+    return 0
+
+
+def cmd_agents_keep(args: argparse.Namespace) -> int:
+    """Show an agent's whole text, and save it after a person's yes."""
+    with Store(args.state_dir or default_state_dir()) as store:
+        run_id = store.find_run(args.run).run_id
+        genome = created.find_created(store, run_id, args.name)
+    genome = created.renamed(genome, args.as_name or genome.name.removeprefix(CREATED))
+    if created.named_in(_load_policy(args), genome.name):
+        raise ContractError(
+            f"your policy already names {genome.name!r}, and permissions go by name; choose another with --as"
+        )
+    text = created.as_file(genome, run_id)
+    out = args.out or Path(f"{genome.name}.yaml")
+    if out.exists():
+        raise ContractError(f"{out} exists already; choose a new file with --out")
+    for line in text.splitlines():
+        _print(safe(line, 1_000_000))
+    _print("---- end of the file ----")
+    if not args.yes:
+        if not (sys.stdin.isatty() and sys.stderr.isatty()):
+            print("not kept: no one to confirm; run in a terminal, or add --yes", file=sys.stderr)
+            return 2
+        sys.stderr.write(
+            f"Another agent wrote these instructions. Keep it as {out}? Type y and press Enter: "
+        )
+        sys.stderr.flush()
+        if sys.stdin.readline().strip().lower() not in ("y", "yes"):
+            _print("not kept")
+            return 1
+    created.save(genome, text, out)
+    _print(f"Kept as {out}. Your policy is unchanged, so no agent can use it yet.")
+    _print(
+        "To let a planner use it, add it to 'team' in your policy: under agents, and in the planner's list "
+        "under delegates."
+    )
+    return 0
 
 
 def cmd_cancel(args: argparse.Namespace) -> int:
@@ -1146,6 +1201,21 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--verify", action="store_true", help="check the trace's hash chain for tampering")
     p.add_argument("--tree", action="store_true", help="show the run and its child runs: who, why, what used")
     p.set_defaults(func=cmd_trace)
+
+    p = sub.add_parser("agents", help="the agents that planners created, and keeping a good one")
+    p.add_argument("--limit", type=_positive, default=20)
+    p.set_defaults(func=cmd_agents_list)
+    agents = p.add_subparsers(dest="agents_command")
+    q = agents.add_parser("keep", help="read a created agent's whole text, and save it as an agent file")
+    q.add_argument("run", help="the run that created it (or a unique part of its id)")
+    q.add_argument("name", help="its name, with or without 'new:'")
+    q.add_argument(
+        "--as", dest="as_name", metavar="NAME", help="a new name (default: its own, without 'new:')"
+    )
+    q.add_argument("--out", type=Path, help="the file to write (default: <name>.yaml in this folder)")
+    q.add_argument("--policy", type=Path, help="harness policy (default: <state-dir>/policy.yaml if present)")
+    q.add_argument("--yes", action="store_true", help="don't ask")
+    q.set_defaults(func=cmd_agents_keep)
 
     p = sub.add_parser("cancel", help="ask a running run to stop")
     p.add_argument("run")
