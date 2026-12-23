@@ -599,9 +599,11 @@ Full analysis: [docs/threat-model.md](docs/threat-model.md).
 
 ## Known limitations
 
-- One agent works at a time, also in a team. No A2A yet. Only local MCP servers (stdio) are supported.
-- Teams and reviews have been tried with one small real model, on short tasks only. A reviewer agent can be wrong or fooled. A
-  child run can't be resumed on its own, and tasks sent through `orbis mcp serve` can't use teams.
+- One agent works at a time, also in a team. A2A works only as a server for programs on the same computer
+  (`orbis a2a serve`); ORBIS can't hand work to outside agents. Only local MCP servers (stdio) are supported.
+- Teams and reviews have been tried with one small real model, on short tasks only. A reviewer agent can be
+  wrong or fooled. A child run can't be resumed on its own, and tasks sent through `orbis mcp serve` can't use
+  teams.
 - An evidence bundle holds one run. For a team it holds the root run, with the children's final hashes (and,
   if the run was recorded, their recordings), but not the children's own traces.
 - Tools run in the ORBIS process. That is fine for the two file tools, and it is why no tool can run
