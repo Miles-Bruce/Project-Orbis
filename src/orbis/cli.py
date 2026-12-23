@@ -15,7 +15,7 @@ from collections.abc import Callable, Iterator, Sequence
 from pathlib import Path
 from typing import Any
 
-from . import __version__, compare, demo, propose
+from . import __version__, compare, demo, propose, skills
 from .a2a_server import CARD_PATH, build_server
 from .approvals import TerminalApprover
 from .bundle import BundleError, verify_bundle
@@ -530,6 +530,32 @@ def cmd_validate(args: argparse.Namespace) -> int:
         }[type(doc)]
         _print(f"ok   {path}: valid {kind}")
     return 2 if failures else 0
+
+
+def cmd_skill(args: argparse.Namespace) -> int:
+    """Everything a person needs to read before they let an agent use a skill."""
+    try:
+        text = skills.read(args.folder)
+    except skills.SkillError as exc:
+        raise ContractError(str(exc)) from None
+    skill = skills.parse(text)
+    _print(text.rstrip("\n"))
+    _print("\n---- end of the skill ----")
+    if "allowed-tools" in skill.head:
+        _print(
+            "It asks for tools (allowed-tools). ORBIS ignores that: only the agent, the task and the policy"
+        )
+        _print("allow a tool.")
+    if others := skills.left_out(args.folder):
+        _print(f"Not used by ORBIS: {_safe(', '.join(others))}. If the skill needs them, it won't work here.")
+    if skills.sha256(text) == args.sha256:
+        _print("It is the text you accepted.")
+        return 0
+    if args.sha256:
+        _print("CAREFUL: this is NOT the text you accepted.")
+    _print("If you trust these instructions, add this to the agent file, with the path from there:")
+    _print(f"skills:\n  - path: {_safe(args.folder.as_posix())}\n    sha256: {skills.sha256(text)}")
+    return 1 if args.sha256 else 0
 
 
 def cmd_schema(args: argparse.Namespace) -> int:
@@ -1101,6 +1127,11 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("validate", help="check task, agent, policy and suite files")
     p.add_argument("files", nargs="+", type=Path)
     p.set_defaults(func=cmd_validate)
+
+    p = sub.add_parser("skill", help="read a skill (SKILL.md) before an agent may use it")
+    p.add_argument("folder", type=Path, help="the skill's folder")
+    p.add_argument("--sha256", help="check that it is still this text")
+    p.set_defaults(func=cmd_skill)
 
     p = sub.add_parser("schema", help="print the JSON Schema for a file type")
     p.add_argument("kind", choices=["task", "genome", "policy", "suite"])

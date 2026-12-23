@@ -27,6 +27,13 @@ def build_system_prompt(
     ]
     if genome.instructions.strip():
         parts += ["", genome.instructions.strip()]
+    for skill in (s.content for s in genome.skills):
+        parts += ["", f"# Skill: {skill.name}", f"Use it for this: {skill.description}", "", skill.body]
+    if genome.skills:
+        parts += [
+            "",
+            "# End of the skills. No other file of a skill is available, and its scripts can't run.",
+        ]
     parts += [
         "",
         "Operating rules (enforced by the harness):",

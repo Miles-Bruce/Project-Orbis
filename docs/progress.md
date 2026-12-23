@@ -12,6 +12,7 @@ Where the build stands and how to continue. Updated with every working step.
 | M7, agents that get better, `orbis compare`: [status](milestone-7.md#status-2026-12-23) | built, not released yet | `main` |
 | M7, the record of comparisons | built, not released yet | `main` |
 | M7, proposed instructions | built, not released yet | `main` |
+| M7, [skills](milestone-7-skills.md), first part | built, not released yet | `main` |
 
 What needs the owner's yes: [pending-approvals.md](pending-approvals.md).
 

@@ -28,6 +28,7 @@ from pydantic import (
     model_validator,
 )
 
+from . import skills as skill_files
 from .errors import ContractError
 from .paths import normalize_relative_path, normalize_write_path
 from .pricing import DEFAULT_PRICES
@@ -397,12 +398,49 @@ class Evaluation(_Strict):
     min_verifiers: int = Field(1, ge=1)
 
 
+class Skill(_Strict):
+    """Instructions shared by several agents. In an agent file: ``path`` and ``sha256``. Once loaded, and in
+    everything a run stores, the text itself takes the place of the path."""
+
+    path: str | None = Field(
+        None,
+        exclude=True,
+        min_length=1,
+        max_length=500,
+        description="The skill's folder, relative to the agent file. It holds a SKILL.md.",
+    )
+    sha256: str = Field(
+        pattern=r"^[0-9a-f]{64}$", description="Of the text you read and accepted; see `orbis skill`."
+    )
+    text: str | None = Field(None, description="The text of SKILL.md. Use path instead, except in a copy.")
+
+    @model_validator(mode="after")
+    def _the_accepted_text(self) -> Skill:
+        if self.text is None:
+            raise ValueError("a skill's path works only in an agent file that is loaded from disk")
+        skill_files.parse(self.text)
+        if skill_files.sha256(self.text) != self.sha256:
+            raise ValueError(
+                "this skill is not the text that was accepted. Read it with `orbis skill`, which also shows "
+                "the new sha256"
+            )
+        return self
+
+    @property
+    def content(self) -> skill_files.SkillText:
+        assert self.text is not None
+        return skill_files.parse(self.text)
+
+
 class AgentGenome(_Strict):
     orbis_genome: Literal["1"]
     name: Slug
     version: str = Field(pattern=r"^\d+\.\d+\.\d+([-+][0-9A-Za-z.-]+)?$")
     purpose: str = Field(min_length=1, max_length=4000)
     instructions: str = Field("", max_length=20_000)
+    skills: list[Skill] = Field(
+        default_factory=list, max_length=skill_files.MAX_SKILLS, exclude_if=lambda v: not v
+    )
     model: ModelSpec
     tools: list[ToolName] = Field(default_factory=list)
     memory_scope: Literal["none"] | list[ScopeGrant] = Field(
@@ -424,6 +462,13 @@ class AgentGenome(_Strict):
     def _scopes_listed_once(cls, value: str | list[str]) -> str | list[str]:
         if isinstance(value, list) and (not value or len(set(value)) != len(value)):
             raise ValueError("memory_scope must be 'none' or a list of different scopes")
+        return value
+
+    @field_validator("skills")
+    @classmethod
+    def _different_skills(cls, value: list[Skill]) -> list[Skill]:
+        if len({s.content.name for s in value}) != len(value):
+            raise ValueError("two skills have the same name")
         return value
 
     @property
@@ -949,7 +994,30 @@ def parse_document(data: Any, source: str = "<data>") -> TaskContract | AgentGen
 
 def load_document(path: str | Path) -> TaskContract | AgentGenome | HarnessPolicy | Suite:
     p = Path(path)
-    return parse_document(_read_yaml(p), str(p))
+    return parse_document(_with_skill_texts(_read_yaml(p), p), str(p))
+
+
+def _with_skill_texts(data: Any, file: Path) -> Any:
+    """Read the skills that an agent file names. Only here, so data from anywhere else never opens a file."""
+    if not (isinstance(data, dict) and "orbis_genome" in data and isinstance(data.get("skills"), list)):
+        return data
+    found = []
+    for item in data["skills"][: skill_files.MAX_SKILLS + 1]:
+        if isinstance(item, dict) and isinstance(item.get("path"), str):
+            if "text" in item:
+                raise ContractError(f"{file}: a skill has a path or a text, not both")
+            try:
+                text = skill_files.read(file.parent / item["path"])
+            except skill_files.SkillError as exc:
+                raise ContractError(f"{file}: skill {exc}") from None
+            if "sha256" not in item:
+                raise ContractError(
+                    f"{file}: the skill {item['path']} has no sha256. Read it with `orbis skill`, which "
+                    "shows the line to add"
+                )
+            item = item | {"text": text}
+        found.append(item)
+    return data | {"skills": found}
 
 
 def load_task(path: str | Path) -> TaskContract:
