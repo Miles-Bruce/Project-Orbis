@@ -598,7 +598,7 @@ class _Run:
 
     def notify(self, event: Event) -> Event:
         if self.on_event is not None:
-            with contextlib.suppress(Exception):  # a display callback must never break a run
+            with self.tree.lock, contextlib.suppress(Exception):  # a display callback must never break a run
                 self.on_event(event)
         return event
 
@@ -858,22 +858,36 @@ class _Run:
         """Run a child to its end, in this thread. However it ends, its status says so; only Ctrl+C goes on
         to stop the parent too."""
         try:
-            child.execute()
-        except Exception as exc:  # an internal error: finish() has already recorded it in the child's trace
-            child.reason = child.reason or f"internal error: {type(exc).__name__}"
+            self.execute_child(child)
         finally:
             self.deadline += child.waited  # waiting for a person is nobody's working time
             self.waited += child.waited
-            if isinstance(self.adapter, RecordingAdapter) and child.recording_path is not None:
-                lines = child.recording_path.read_text(encoding="utf-8").split("\n")
-                self.adapter.record_extra(
-                    "child_run",
-                    {
-                        "agent": child.genome.name,
-                        **({"piece": child.piece} if child.piece else {}),
-                        "records": [json.loads(ln) for ln in lines if ln.strip()],
-                    },
-                )
+            self.record_child(child)
+
+    def execute_child(self, child: _Run) -> None:
+        try:
+            child.execute()
+        except Exception as exc:  # an internal error: finish() has already recorded it in the child's trace
+            child.reason = child.reason or f"internal error: {type(exc).__name__}"
+
+    def execute_child_aside(self, child: _Run) -> None:
+        """Run a child in a thread of its own, next to others: it writes its trace through its own connection
+        to the database. Touches nothing of this run."""
+        with Store(self.h.state_dir, self.store.redactor) as child.store:
+            self.execute_child(child)
+
+    def record_child(self, child: _Run) -> None:
+        """Put a finished child's recording into this run's own, if it is being recorded."""
+        if isinstance(self.adapter, RecordingAdapter) and child.recording_path is not None:
+            lines = child.recording_path.read_text(encoding="utf-8").split("\n")
+            self.adapter.record_extra(
+                "child_run",
+                {
+                    "agent": child.genome.name,
+                    **({"piece": child.piece} if child.piece else {}),
+                    "records": [json.loads(ln) for ln in lines if ln.strip()],
+                },
+            )
 
     def charge_child(self, agent: str, kind: str, status: str, used: dict[str, Any]) -> None:
         """Count what a child used as this run's own use, so this run's limits hold for both together."""
@@ -891,6 +905,8 @@ class _Run:
 
     def cancel_requested(self) -> bool:
         """Cancelling a run cancels every run below it."""
+        if self.tree.stop.is_set():
+            return True
         run: _Run | None = self
         while run is not None:
             if self.store.is_cancel_requested(run.run_id):

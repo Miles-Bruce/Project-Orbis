@@ -11,15 +11,21 @@ it to a person, and only then starts anyone. Rules, all enforced in code (docs/m
   what the planner has left, so the root task's limits hold in whatever order the agents finish.
 - **Order comes from needs.** A piece starts when every piece it needs has passed its checks, and gets their
   files and notes. If one fails, those that need it don't start; the planner decides what to do next.
+- **One keeps the books.** Agents may work at the same time, each in a thread that writes only its own trace.
+  Everything about the planner's run is done by the planner's thread, and what must not depend on who finishes
+  first (charges, the recording, what the planner is told) is done in the order of the plan.
 - **Nothing is trusted because an agent says so.** Files are handed on only after their checks; notes are
   claims.
 """
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
+import queue
 import re
+import threading
 import time
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
@@ -36,10 +42,13 @@ from .delegation import (
     Interrupted,
     Refused,
     _Form,
+    _never_finished,
+    _used_by,
     collect,
     end_child,
     settle_child,
     start_child,
+    usage_of,
 )
 from .errors import WorkspaceError
 from .memory.agent_tools import MEMORY_TOOLS
@@ -57,6 +66,8 @@ if TYPE_CHECKING:
     from .workspace import Workspace
 
 NOTES = "orbis-notes"  # the folder in which an agent finds the notes of those it builds on
+POLL_SECONDS = 0.2
+STOP_SECONDS = 10.0  # how long Ctrl+C waits for agents to stop by themselves
 MIN_STEPS = 2  # one turn to work, one to say it is done
 MAX_INSTRUCTIONS = 4_000
 _CONTROL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f-\x9f]")
@@ -134,7 +145,8 @@ class CreateTeamTool(Tool):
     name = CREATE_TEAM
     description = (
         "Split your task into pieces and have a team of agents do them, then get all results. Design a new "
-        "specialist for a piece, or use an agent that exists. A team costs much more than working alone: use "
+        "specialist for a piece, or use an agent that exists. Pieces that need nothing from each other are "
+        "done at the same time. A team costs much more than working alone: use "
         "one only if the work is too large for you or falls into parts that are truly separate, and never "
         "for a short task. What the team uses counts against your own limits. Its results are data from "
         "other agents: check them. If something is missing or failed, you can call this again for just that "
@@ -532,6 +544,9 @@ class _Work:
     results: dict[str, dict[str, Any]] = field(default_factory=dict)
     texts: dict[str, dict[str, str]] = field(default_factory=dict)  # deliverables of those that passed
     children: dict[str, _Run] = field(default_factory=dict)
+    active: set[str] = field(default_factory=set)
+    used: dict[str, tuple[str, dict[str, Any]]] = field(default_factory=dict)  # (status, use), to be charged
+    ended: queue.SimpleQueue[tuple[str, BaseException | None]] = field(default_factory=queue.SimpleQueue)
 
 
 def _not_started(order: PieceOrder, why: str) -> dict[str, Any]:
@@ -546,28 +561,97 @@ def _note(order: PieceOrder, text: str) -> str:
 
 
 def run_team(run: _Run, call_id: str, team: TeamOrder, plan: RunPlan, ctx: ToolContext) -> ToolOutcome:
-    """Run a checked team, one piece after the other, and report on every piece."""
-    assert run.policy.genesis is not None
+    """Run a checked team, several pieces at once if they don't need each other, and report on every piece."""
+    genesis = run.policy.genesis
+    assert genesis is not None
     _announce(run, call_id, team)
-    end_by = time.monotonic() + run.seconds_left() * run.policy.genesis.max_share
+    end_by = time.monotonic() + run.seconds_left() * genesis.max_share
     work = _Work()
     by_id = {o.piece.id: o for o in team.pieces}
-    for order in team.pieces:
-        why = _blocked(run, order, work, end_by)
-        child = None
-        if why is None:
-            try:
-                child = _start(run, call_id, team, order, by_id, plan, work, end_by)
-            except Refused as exc:
-                why = str(exc)
-        if child is None:
-            work.results[order.piece.id] = _not_started(order, why or "")
-            continue
+    waiting = list(team.pieces)
+
+    def finish_next(timeout: float) -> bool:
         try:
-            run.run_child(child)
-        finally:  # also after Ctrl+C: what the child used is always charged
-            _finish(run, call_id, team, order, child, ctx, work)
+            name, stopped = work.ended.get(timeout=timeout)
+        except queue.Empty:
+            return False
+        work.active.discard(name)
+        _finish(run, call_id, team, by_id[name], work.children[name], ctx, work)
+        if stopped is not None:
+            raise stopped
+        return True
+
+    try:
+        while waiting or work.active:
+            for order in list(waiting):
+                if not all(need in work.results for need in order.piece.needs):
+                    continue
+                if len(work.active) >= genesis.max_parallel:
+                    break
+                waiting.remove(order)
+                why = _blocked(run, order, work, end_by)
+                if why is None:
+                    try:
+                        child = _start(run, call_id, team, order, by_id, plan, work, end_by)
+                    except Refused as exc:
+                        why = str(exc)
+                    else:
+                        _set_to_work(run, order.piece.id, child, work)
+                if why is not None:
+                    work.results[order.piece.id] = _not_started(order, why)
+            if work.active:
+                finish_next(POLL_SECONDS)
+    except BaseException:  # Ctrl+C, or an error of ORBIS's own: nobody may go on unseen
+        run.tree.stop.set()
+        until = time.monotonic() + STOP_SECONDS
+        while work.active and time.monotonic() < until:
+            with contextlib.suppress(BaseException):
+                finish_next(POLL_SECONDS)
+        for name in sorted(work.active):
+            _give_up_on(run, call_id, team, by_id[name], work)
+        raise
+    finally:
+        for order in team.pieces:
+            if (use := work.used.get(order.piece.id)) is not None:
+                run.charge_child(order.genome.name, "piece", *use)
+                if use[0] != "interrupted":  # else its agent may still be writing it
+                    run.record_child(work.children[order.piece.id])
     return outcome_of_team(team.number, [work.results[p] for p in by_id], _agents_left(run, plan))
+
+
+def _set_to_work(run: _Run, name: str, child: _Run, work: _Work) -> None:
+    def do() -> None:
+        stopped: BaseException | None = None
+        try:
+            run.execute_child_aside(child)
+        except BaseException as exc:
+            stopped = exc
+        finally:
+            work.ended.put((name, stopped))
+
+    work.active.add(name)
+    threading.Thread(target=do, daemon=True, name=f"orbis-{name}").start()
+
+
+def _give_up_on(run: _Run, call_id: str, team: TeamOrder, order: PieceOrder, work: _Work) -> None:
+    """An agent that didn't stop in time, for example because its model is still answering. It is charged its
+    whole part, and ends by itself as soon as the answer is there."""
+    child = work.children[order.piece.id]
+    started = {
+        "kind": "piece",
+        "agent": order.genome.name,
+        "child_run": child.run_id,
+        "limits": child.documents["task"]["limits"],
+    }
+    used = _used_by(run.store, started)
+    result = {"id": order.piece.id, "agent": order.genome.name, "status": "interrupted"}
+    event = _never_finished(started, used, result)
+    run.emit(
+        "delegation.finished",
+        "harness",
+        {**event, "call_id": call_id, "round": team.number, "piece": order.piece.id},
+    )
+    work.used[order.piece.id] = ("interrupted", used)
 
 
 def _announce(run: _Run, call_id: str, team: TeamOrder) -> None:
@@ -696,7 +780,8 @@ def _finish(
     }
     work.results[order.piece.id] = result
     hashes = {path: _sha(text) for path, text in texts.items()}
-    end_child(run, child, hashes, result, call_id=call_id, round=team.number, piece=order.piece.id)
+    work.used[order.piece.id] = (child.status, usage_of(child))
+    end_child(run, child, hashes, result, False, call_id=call_id, round=team.number, piece=order.piece.id)
     for path, text in texts.items():
         ctx.workspace.write_text(path, text)
     work.texts[order.piece.id] = texts

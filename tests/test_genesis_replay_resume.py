@@ -7,6 +7,7 @@ import json
 import random
 import subprocess
 import sys
+from collections import Counter
 from pathlib import Path
 from typing import Any
 
@@ -40,6 +41,12 @@ FORM = turn(team(piece("a"), piece("b", new_agent=new("counter")), piece("out", 
 CHILDREN = [works("a"), works("b", agent="new:counter"), works("out")]
 
 
+def unordered(runs: list[Any]) -> list[str]:
+    """Agents that work at the same time may start and end in another order in a replay. What each did, and
+    what the planner's trace says about it, must be the same."""
+    return sorted(json.dumps(sorted(json.dumps(e, sort_keys=True) for e in run)) for run in runs)
+
+
 def test_one_recording_replays_a_created_team_identically(tmp_path: Path) -> None:
     live = Genesis(tmp_path / "live", ask_first=True)
     turns = [
@@ -59,7 +66,9 @@ def test_one_recording_replays_a_created_team_identically(tmp_path: Path) -> Non
     second = again.harness.run(planner_task(), planner(), adapter=replay, approver=never)
     assert second.succeeded, second.reason
     before, after = everything(live.harness, first), everything(again.harness, second)
-    assert len(before) == 5 and before == after
+    assert len(before) == 5 and unordered(before) == unordered(after)
+    answers = [told(g, n) for g in (live,) for n in (0, 1)]
+    assert [p["id"] for a in answers for p in a["pieces"]] == ["a", "b", "out", "late"]
 
 
 def test_a_replay_with_another_template_is_a_divergence(tmp_path: Path) -> None:
@@ -169,11 +178,12 @@ class Unpredictable(ScriptedAdapter):
 
     def __init__(self, seed: str, child: bool = False) -> None:
         super().__init__([])
-        self.seed, self.rng, self.child, self.born = seed, random.Random(seed), child, 0
+        self.seed, self.rng, self.child = seed, random.Random(seed), child
+        self.born: Counter[str | None] = Counter()
 
     def for_child(self, agent: str, piece: str | None = None) -> ScriptedAdapter:
-        self.born += 1
-        return Unpredictable(f"{self.seed}/{self.born}/{piece}", child=True)
+        self.born[piece] += 1
+        return Unpredictable(f"{self.seed}/{self.born[piece]}/{piece}", child=True)
 
     def form(self) -> dict[str, Any]:
         r, ids = self.rng, "abcdefgh"[: self.rng.choice([1, 2, 3, 5, 8])]
@@ -261,7 +271,8 @@ def random_team(state: Path, seed: int) -> list[Any]:
 
 @pytest.mark.parametrize("seed", range(16))
 def test_a_random_created_team_stays_inside_the_roots_limits(tmp_path: Path, seed: int) -> None:
-    random_team(tmp_path, seed)
+    first = random_team(tmp_path / "1", seed)
+    assert unordered(first) == unordered(random_team(tmp_path / "2", seed))  # whoever is faster
 
 
 def test_the_random_teams_are_really_teams(tmp_path: Path) -> None:

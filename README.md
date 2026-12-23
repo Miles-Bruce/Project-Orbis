@@ -582,17 +582,19 @@ genesis:
     model: {provider: anthropic, model: claude-opus-5-5, max_output_tokens: 4000}
     tools: [read_file, write_file]     # the most it can have: low-risk tools, never memory
   max_agents: 12                       # for one task, corrections and reviews included
+  max_parallel: 3                      # working at the same time
   max_share: 0.7                       # most of what is left that one round may use
   ask_first: true                      # show me every team before it starts
 ```
 
 - **You are asked first.** You see every piece, the full instructions of every new agent, and the most the team can use.
 - **One budget.** It is divided before anyone starts, so a team can't spend more than your task allows.
-- **Order.** An agent starts when those it needs have passed their checks. It gets their files and a short note from each.
+- **Side by side.** Up to `max_parallel` agents (3, unless you change it) work at the same time. One starts when those it
+  needs have passed their checks. It gets their files and a short note from each.
 - **More rounds.** If something failed or is missing, the planner can ask for more agents, for just that part.
 - **No spreading.** Created agents can't create agents. They exist for one task, and the trace keeps their full text.
 
-They work one at a time for now. Plan and status: [docs/milestone-8.md](docs/milestone-8.md).
+Plan and status: [docs/milestone-8.md](docs/milestone-8.md).
 
 ## Use it as a library
 
@@ -660,7 +662,7 @@ Full analysis: [docs/threat-model.md](docs/threat-model.md).
 
 ## Known limitations
 
-- One agent works at a time, also in a team. A2A works only as a server for programs on the same computer
+- Only the agents of a created team can work at the same time; helpers (`delegate`) work one by one. A2A works only as a server for programs on the same computer
   (`orbis a2a serve`); ORBIS can't hand work to outside agents. Only local MCP servers (stdio) are supported.
 - Teams and reviews have been tried with one small real model, on short tasks only. A reviewer agent can be
   wrong or fooled. A child run can't be resumed on its own, and tasks sent through `orbis mcp serve` can't use

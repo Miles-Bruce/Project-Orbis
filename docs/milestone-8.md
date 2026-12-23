@@ -154,8 +154,8 @@ Each step is its own pull request, and useful or testable by itself.
 | 4 | Live view, `orbis agents`, an example that runs free and offline | You can watch it and keep a good agent |
 | 5 | The real test (below) | Whether it is any good |
 
-**Status, 2026-12-24:** steps 0, 1 and 2 are built and tested with scripted models. `max_parallel` has no effect yet.
-Two details are stricter than planned: agents that already exist also get only low-risk tools in a created team, and an
+**Status, 2026-12-24:** steps 0 to 3 are built and tested with scripted models. 3,000 random plans never went over
+a limit of the root task, and a repeated one came out the same whoever was faster. Two details are stricter than planned: agents that already exist also get only low-risk tools in a created team, and an
 agent's note is its final message, not a separate file it has to write.
 
 ## Exit test
