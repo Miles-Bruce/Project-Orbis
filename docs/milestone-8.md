@@ -156,7 +156,8 @@ Each step is its own pull request, and useful or testable by itself.
 
 **Status, 2026-12-24:** steps 0 to 4 are built and tested with scripted models. 3,000 random plans never went over
 a limit of the root task, and a repeated one came out the same whoever was faster. The first exit test is
-[examples/genesis](../examples/genesis/README.md). Step 5, the real test, waits for the owner to choose a model.
+[examples/genesis](../examples/genesis/README.md). Step 5, the real test, is
+[ready to run](../evaluations/genesis/README.md) and waits for the owner to choose a model.
 
 Two details are stricter than planned: agents that already exist also get only low-risk tools in a created team, and an
 agent's note is its final message, not a separate file it has to write.
