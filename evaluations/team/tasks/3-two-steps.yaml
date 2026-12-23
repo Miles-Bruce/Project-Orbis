@@ -17,7 +17,7 @@ inputs:
       Noor,20
       Ivy,30
 allowed_tools: [read_file, write_file, delegate]
-limits: {max_steps: 30, max_tool_calls: 40, max_tokens: 200000, max_cost_usd: 0.01, timeout_seconds: 240, max_attempts: 2}
+limits: {max_steps: 30, max_tool_calls: 40, max_tokens: 200000, max_cost_usd: 0.01, timeout_seconds: 480, max_attempts: 2}
 verification:
   - {type: file_matches, path: best.txt, pattern: '\AIvy: 140\s*\Z'}
   - {type: file_contains_all, path: letter.txt, texts: ["Dear Ivy,", "140"]}

@@ -18,7 +18,7 @@ inputs:
       Call on 30 June 2026. The garden needs new plants. Priya offered to order them, then Marc said he passes the
       shop anyway, so Marc buys them, before 3 July or on that day. Priya waters them.
 allowed_tools: [read_file, write_file, delegate]
-limits: {max_steps: 30, max_tool_calls: 40, max_tokens: 200000, max_cost_usd: 0.01, timeout_seconds: 240, max_attempts: 2}
+limits: {max_steps: 30, max_tool_calls: 40, max_tokens: 200000, max_cost_usd: 0.01, timeout_seconds: 480, max_attempts: 2}
 verification:
   - {type: file_matches, path: out1.txt, pattern: '\AOwner: Asha\s*\nDue: 2026-03-09\s*\Z'}
   - {type: file_matches, path: out2.txt, pattern: '\AOwner: Lena\s*\nDue: 2026-05-22\s*\Z'}

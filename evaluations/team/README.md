@@ -13,12 +13,16 @@ this test and deleted afterwards.
 - **Tasks:** [one small piece of work](tasks/1-total.yaml), [three separate pieces](tasks/2-notes.yaml), and
   [two steps that depend on each other](tasks/3-two-steps.yaml). Machine checks decide, not another model.
 - **Sides:** one agent that reads and writes, against a coordinator that can only read and delegate, with one
-  helper. Same task file, same limits: 240 seconds, 2 attempts, 200,000 tokens for the whole team.
-- **Repeats:** 3 for each task and side, 18 runs in all, taking turns.
+  helper. Same task file, same limits: 480 seconds, 2 attempts, 200,000 tokens for the whole team.
+- **Repeats:** 2 for each task and side, 12 runs in all, taking turns.
 - **Reviewer:** 8 short reports written in advance about the same data, 4 correct and 4 with one planted
   mistake, one review each. "Caught" means the verdict names a problem. A missing or broken verdict is counted
   separately, although ORBIS treats it as not passed.
 - **Allowed before the counted runs:** one run of `examples/hello-file` to see that the model and Ollama work.
+- **Changed after that one run, before the first counted one:** a step took about 45 seconds, so the limit went from
+  240 to 480 seconds, and the repeats from 3 to 2 to stay within two hours. Ollama gave the model 4,096 tokens of
+  room and cuts what doesn't fit, so the agents use a copy of the same model with 8,192 (`orbis-eval-4b`). The
+  expectations below are the first ones, with "of 3" to be read as a share.
 - **Not allowed:** changing a task, a check, an agent file or a limit after the first counted run. A failed or
   timed-out run counts as failed and is not repeated.
 
