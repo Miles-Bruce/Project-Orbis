@@ -282,6 +282,32 @@ def test_the_most_it_can_cost_uses_the_agents_own_limit_and_the_policys_default(
     assert "$5.40" in " ".join(lines)  # 2 tasks, 5 runs: $0.50 (the default) and $0.04
 
 
+def test_how_often_an_improvement_is_noticed() -> None:
+    # One task, checked against every possible pair of results.
+    for runs, before, after, tries in ((4, 0.5, 0.9, 1), (6, 0.3, 0.8, 1), (6, 0.5, 1.0, 3)):
+        expected = sum(
+            comb(runs, x) * before**x * (1 - before) ** (runs - x)
+            * comb(runs, y) * after**y * (1 - after) ** (runs - y)
+            for x, y in itertools.product(range(runs + 1), repeat=2)
+            if chance_of([(x, y)], runs)[0] <= LUCK / tries
+        )  # fmt: skip
+        assert compare.noticed(runs, before, after, tries) == pytest.approx(expected)
+    assert compare.noticed(36, 0.5, 0.5) < LUCK  # no difference: hardly ever noticed
+    assert compare.noticed(36, 0.5, 0.8) == pytest.approx(0.8, abs=0.05)  # as simulated with three tasks
+
+
+@pytest.mark.parametrize(
+    ("runs", "tries", "says"),
+    [(2, 1, "Few runs"), (5, 1, "must really pass about"), (5, 40, "Few runs"), (100, 1, "pass about 65%")],
+)
+def test_the_plan_says_how_large_an_improvement_must_be(runs: int, tries: int, says: str) -> None:
+    given = example()
+    more = Given(given.suite.model_copy(update={"runs": runs}), given.tasks, given.old, given.new)
+    lines = " ".join(compare.plan(more, compare.HarnessPolicy(), scripted=False, tries=tries))
+    assert says in lines
+    assert "4 of 5" not in " ".join(compare.plan(more, compare.HarnessPolicy(), scripted=True, tries=tries))
+
+
 def test_a_suite_too_small_to_show_anything_says_so() -> None:
     given = compare.load(HERE / "suite.yaml", HERE / "old.yaml", HERE / "new.yaml")
     for runs, small in ((1, True), (2, False)):
