@@ -572,13 +572,13 @@ def test_a_helpers_sensitive_call_asks_the_same_person(tmp_path: Path, yes: bool
 
     def person(request: ApprovalRequest) -> ApprovalDecision:
         asked.append(request)
-        time.sleep(1.2)  # longer than the child's share of the root's time: waiting is not working time
+        time.sleep(3.3)  # longer than the child's share of the root's time: waiting is not working time
         return ApprovalDecision(yes, "test")
 
     result = team.harness.run(
         make_task(
             allowed_tools=["write_file", "launch", "delegate"],
-            limits={"max_steps": 9, "timeout_seconds": 2},
+            limits={"max_steps": 9, "timeout_seconds": 6},
         ),
         make_genome(name="coordinator", tools=["delegate"]),
         adapter=ScriptedAdapter(
