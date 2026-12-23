@@ -11,6 +11,8 @@ Rules:
   marked them low risk. A server's own claims about its tools never lower the risk.
 - Memory scopes = genome.memory_scope ∩ task.memory_scope (if set) ∩ policy.memory.agents[agent]. A run
   granted a memory tool with no scope to use it on (or memory_store with no writable scope) is rejected.
+- Teams: helpers = policy.team.delegates[agent], without agents already above in the chain or reviewing the
+  task. A run granted ``delegate`` with no helper, or asking for a review that can't happen, is rejected.
 """
 
 from __future__ import annotations
@@ -21,6 +23,7 @@ from .contracts import LIMIT_FIELDS, AgentGenome, HarnessPolicy, ResolvedLimits,
 from .errors import PolicyViolation
 from .memory.agent_tools import MEMORY_TOOLS, MemoryAccess, memory_problems, resolve_access
 from .pricing import lookup_price, price_key
+from .team import AgentRegistry, Lineage, TeamAccess, resolve_team
 from .tools import ToolRegistry
 
 
@@ -31,6 +34,7 @@ class RunPlan:
     autonomy: str
     notes: tuple[str, ...] = ()
     memory: MemoryAccess | None = None  # the memory scopes the run may use (None: no memory)
+    team: TeamAccess | None = None  # the helpers the run may use (None: it can't delegate)
 
 
 def resolve_plan(
@@ -41,6 +45,8 @@ def resolve_plan(
     *,
     provider: str,
     model: str,
+    agents: AgentRegistry | None = None,
+    lineage: Lineage | None = None,
 ) -> RunPlan:
     errors: list[str] = []
     notes: list[str] = []
@@ -108,11 +114,19 @@ def resolve_plan(
     else:
         notes += memory_notes
 
+    team, team_problems = resolve_team(task, genome, policy, agents, effective, lineage)
+    errors += team_problems
+
     if errors:
         raise PolicyViolation("run rejected:\n  - " + "\n  - ".join(errors))
 
     return RunPlan(
-        tools=tuple(effective), limits=limits, autonomy=autonomy, notes=tuple(notes), memory=memory
+        tools=tuple(effective),
+        limits=limits,
+        autonomy=autonomy,
+        notes=tuple(notes),
+        memory=memory,
+        team=team,
     )
 
 

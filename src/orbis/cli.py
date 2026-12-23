@@ -8,7 +8,7 @@ import os
 import sqlite3
 import sys
 import time
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -37,6 +37,8 @@ from .project import ApplyRefused
 from .redaction import Redactor
 from .serve import TaskService, load_serve_config
 from .store import Event, RunRecord, Store
+from .team import AgentRegistry
+from .team_view import load_tree, render_tree, tree_problems
 from .trace import render, safe, summarize, to_jsonl
 
 
@@ -49,8 +51,23 @@ def _safe(exc: object) -> str:
     return Redactor.from_env(HarnessPolicy().secret_names()).text(str(exc))
 
 
-def _harness(args: argparse.Namespace) -> Harness:
-    return Harness(state_dir=args.state_dir or default_state_dir(), policy=_load_policy(args))
+def _harness(args: argparse.Namespace, *, agents: bool = False) -> Harness:
+    """``agents=True`` for commands that run agents: only they need the team's agent files to be there."""
+    policy = _load_policy(args)
+    registry = AgentRegistry.load(policy, _policy_path(args).parent) if agents else None
+    return Harness(state_dir=args.state_dir or default_state_dir(), policy=policy, agents=registry)
+
+
+def _who() -> Callable[[Event], str]:
+    """Names the agent in front of a child run's events, so a team's lines can be told apart."""
+    children: dict[str, str] = {}
+
+    def label(event: Event) -> str:
+        if event.type == "run.created" and event.payload.get("parent"):
+            children[event.run_id] = f"[{safe(str(event.payload.get('agent')).split('@')[0], 20)}] "
+        return children.get(event.run_id, "")
+
+    return label
 
 
 # ------------------------------------------------------------------------------------- commands
@@ -66,13 +83,14 @@ def cmd_run(args: argparse.Namespace) -> int:
         adapter = ScriptedAdapter.from_file(args.script)
     elif args.replay:
         adapter = ReplayAdapter.from_file(args.replay, mode="lenient" if args.lenient else "strict")
-    with _harness(args) as harness:
+    with _harness(args, agents=True) as harness:
         start = time.time()
+        who = _who()
 
         def show(event: Event) -> None:
             if args.quiet or args.json:
                 return
-            _print(f"{event.ts - start:7.2f}s  {event.type:<20} {summarize(event)}")
+            _print(f"{event.ts - start:7.2f}s  {who(event)}{event.type:<20} {summarize(event)}")
 
         if not (args.quiet or args.json):
             model = f"{genome.model.provider}/{genome.model.model}"
@@ -101,12 +119,13 @@ def cmd_run(args: argparse.Namespace) -> int:
 
 def cmd_resume(args: argparse.Namespace) -> int:
     adapter: ModelAdapter | None = ScriptedAdapter.from_file(args.script) if args.script else None
-    with _harness(args) as harness:
+    with _harness(args, agents=True) as harness:
         start = time.time()
+        who = _who()
 
         def show(event: Event) -> None:
             if not (args.quiet or args.json):
-                _print(f"{event.ts - start:7.2f}s  {event.type:<20} {summarize(event)}")
+                _print(f"{event.ts - start:7.2f}s  {who(event)}{event.type:<20} {summarize(event)}")
 
         if not (args.quiet or args.json):
             _print(f"ORBIS {__version__}: resuming run {args.run}")
@@ -222,6 +241,7 @@ def _report(result: RunResult, as_json: bool) -> None:
                     "checks": [
                         {"check": c.check, "passed": c.passed, "detail": c.detail} for c in result.checks
                     ],
+                    **({"children": result.children} if result.children else {}),
                     "final_hash": result.final_hash,
                     "workspace": str(result.workspace),
                 },
@@ -241,7 +261,10 @@ def _report(result: RunResult, as_json: bool) -> None:
     _print(f"run id: {result.run_id}")
     _print(f"workspace: {result.workspace}")
     _print(f"final trace hash: {result.final_hash}")
-    _print(f"inspect: orbis trace {result.run_id}")
+    if result.children:
+        kinds = ", ".join(f"{safe(c['kind'], 12)} {safe(c['agent'], 30)}" for c in result.children)
+        _print(f"child runs: {len(result.children)} ({kinds}); their use is included above")
+    _print(f"inspect: orbis trace {result.run_id}{' --tree' if result.children else ''}")
 
 
 def _run_line(r: RunRecord) -> str:
@@ -279,6 +302,19 @@ def cmd_status(args: argparse.Namespace) -> int:
 def cmd_trace(args: argparse.Namespace) -> int:
     with Store(args.state_dir or default_state_dir()) as store:
         r = store.find_run(args.run)
+        if args.tree:
+            if args.json:
+                raise ContractError("use either --tree or --json, not both")
+            node = load_tree(store, r.run_id)
+            _print(render_tree(node))
+            if not args.verify:
+                return 0
+            problems = tree_problems(store, node)
+            for problem in problems:
+                _print(f"TRACE TAMPERED: {problem}")
+            if not problems:
+                _print("all traces intact, and linked to each other")
+            return 1 if problems else 0
         events = store.events(r.run_id)
         if args.verify:
             report = store.verify_chain(r.run_id)
@@ -325,10 +361,15 @@ def cmd_schema(args: argparse.Namespace) -> int:
     return 0
 
 
+def _policy_path(args: argparse.Namespace) -> Path:
+    given: Path | None = getattr(args, "policy", None)
+    return given or Path(args.state_dir or default_state_dir()) / "policy.yaml"
+
+
 def _load_policy(args: argparse.Namespace) -> HarnessPolicy:
     """--policy, else <state-dir>/policy.yaml if it exists, else the defaults; then any --project-root."""
-    given = getattr(args, "policy", None)
-    path = given or Path(args.state_dir or default_state_dir()) / "policy.yaml"
+    path = _policy_path(args)
+    given = getattr(args, "policy", None) is not None
     policy = load_policy(path) if given or path.exists() else HarnessPolicy()
     roots = getattr(args, "project_root", None) or []
     return with_project_roots(policy, roots) if roots else policy
@@ -791,6 +832,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("run", help="run id (or a unique part of it)")
     p.add_argument("--json", action="store_true", help="export events as JSON Lines")
     p.add_argument("--verify", action="store_true", help="check the trace's hash chain for tampering")
+    p.add_argument("--tree", action="store_true", help="show the run and its child runs: who, why, what used")
     p.set_defaults(func=cmd_trace)
 
     p = sub.add_parser("cancel", help="ask a running run to stop")

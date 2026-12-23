@@ -242,6 +242,32 @@ class FilesUnchanged(_Strict):
         return value
 
 
+REVIEW_FOLDER = "orbis-review"  # where a reviewer writes its verdict, so no reviewed file may be there
+
+
+class AgentReview(_Strict):
+    """Another agent judges files against criteria (M4). Weaker evidence than the machine checks, so a task
+    can't rely on it alone, and the harness (never the reviewed agent) starts it, after they have passed."""
+
+    type: Literal["agent_review"]
+    agent: Slug = Field(description="An agent from the operator's team.agents.")
+    paths: list[RelPath] = Field(
+        min_length=1, max_length=20, description="The files to review. The reviewer sees only these."
+    )
+    criteria: list[Annotated[str, Field(min_length=1, max_length=1000)]] = Field(
+        min_length=1, max_length=20, description="What must be true of the files."
+    )
+
+    @field_validator("paths")
+    @classmethod
+    def _unique(cls, value: list[str]) -> list[str]:
+        if len({p.casefold() for p in value}) != len(value):
+            raise ValueError("each path may be listed only once")
+        if any(p.split("/")[0].casefold() == REVIEW_FOLDER for p in value):
+            raise ValueError(f"files in {REVIEW_FOLDER}/ can't be reviewed: the verdict is written there")
+        return value
+
+
 VerifierSpec = Annotated[
     FileExists
     | FileAbsent
@@ -250,7 +276,8 @@ VerifierSpec = Annotated[
     | FileContainsAll
     | FileMatches
     | JsonMatchesSchema
-    | FilesUnchanged,
+    | FilesUnchanged
+    | AgentReview,
     Field(discriminator="type"),
 ]
 
@@ -340,6 +367,15 @@ class TaskContract(_Strict):
         ):
             raise ValueError(
                 "files_unchanged without paths means 'everything outside write_paths'; set write_paths"
+            )
+        return self
+
+    @model_validator(mode="after")
+    def _review_is_never_alone(self) -> TaskContract:
+        if all(isinstance(v, AgentReview) for v in self.verification):
+            raise ValueError(
+                "agent_review is one model's opinion, so it can't be the only check; add a verifier that "
+                "checks the files themselves"
             )
         return self
 
@@ -573,6 +609,48 @@ class MemorySettings(_Strict):
         return self
 
 
+class TeamSettings(_Strict):
+    """Agent teams (M4): which agents can be used as helpers or reviewers, and who may use whom."""
+
+    agents: dict[Slug, str] = Field(
+        min_length=1,
+        description="The registry: name -> agent genome file (relative paths are relative to the policy "
+        "file's folder). The name must be the genome's own name.",
+    )
+    delegates: dict[Slug, list[Slug]] = Field(
+        default_factory=dict,
+        description="Agent name -> the registered agents it may hand work to. Default: nobody.",
+    )
+    max_runs: int = Field(
+        8, ge=1, le=100, description="Most child runs under one root task, reviews included."
+    )
+    max_depth: int = Field(
+        1, ge=1, le=5, description="How deep a chain of helpers may go. 1: helpers can't have helpers."
+    )
+    max_share: float = Field(
+        0.8,
+        gt=0,
+        lt=1,
+        description="Most of what its parent has left (turns, tool calls, tokens, cost, time) that one "
+        "child may be given.",
+    )
+
+    @model_validator(mode="after")
+    def _known_agents(self) -> TeamSettings:
+        for name, path in self.agents.items():
+            if not path.strip():
+                raise ValueError(f"team agent {name!r} needs a genome file path")
+        for caller, helpers in self.delegates.items():
+            if len(set(helpers)) != len(helpers):
+                raise ValueError(f"team.delegates.{caller} lists an agent more than once")
+            if caller in helpers:
+                raise ValueError(f"team.delegates.{caller} lists itself; an agent can't be its own helper")
+            unknown = sorted(set(helpers) - set(self.agents))
+            if unknown:
+                raise ValueError(f"team.delegates.{caller} names {unknown}, which are not in team.agents")
+        return self
+
+
 def _default_prices() -> dict[str, Price]:
     return {k: Price(input_per_mtok=i, output_per_mtok=o) for k, (i, o) in DEFAULT_PRICES.items()}
 
@@ -629,6 +707,12 @@ class HarnessPolicy(_Strict):
         None,
         exclude_if=_is_none,
         description="The memory store's limits and grants (M3). Without it, no agent may use memory.",
+    )
+    team: TeamSettings | None = Field(
+        None,
+        exclude_if=_is_none,
+        description="Agent teams (M4): the registry and who may use whom. Without it, no agent may delegate "
+        "and no task may ask for a review.",
     )
     secret_env_vars: list[str] = Field(
         default_factory=lambda: [

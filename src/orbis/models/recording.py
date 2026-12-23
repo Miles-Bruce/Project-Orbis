@@ -9,7 +9,9 @@ A recording is a JSON Lines file:
   error the call raised);
 - for runs that use MCP tools: one ``mcp_server`` line per server (the tool definitions the run used) and one
   ``mcp_call`` line per tool call (arguments, and the result or error), so replay never starts a server;
-- for runs with sensitive tools: one ``approval`` line per human decision, so replay never asks anyone.
+- for runs with sensitive tools: one ``approval`` line per human decision, so replay never asks anyone;
+- for teams (M4): one ``child_run`` line per child run, holding that child's whole recording (and so on for
+  its own children), so one file replays the whole team.
 
 Replay serves the recorded responses in order. Before answering each turn it checks that the harness is
 asking exactly what it asked when the recording was made. In strict mode (the default) any difference stops
@@ -32,7 +34,7 @@ import time
 from pathlib import Path
 from typing import Any, Literal
 
-from ..errors import ContractError, ModelError
+from ..errors import ContractError, ModelError, ReplayDiverged
 from ..pricing import ModelUsage
 from ..redaction import Redactor
 from .base import (
@@ -48,7 +50,7 @@ from .base import (
 
 FORMAT = "1"
 MAX_RECORDING_BYTES = 50_000_000
-EXTRA_KINDS = ("mcp_server", "mcp_call", "memory_call", "approval")
+EXTRA_KINDS = ("mcp_server", "mcp_call", "memory_call", "approval", "child_run")
 
 
 # --------------------------------------------------------------------------------- serialisation
@@ -211,6 +213,9 @@ class RecordingAdapter(ModelAdapter):
     def fallback_models(self) -> tuple[str, ...]:
         return self.inner.fallback_models()
 
+    def for_child(self, agent: str) -> ModelAdapter | None:
+        return self.inner.for_child(agent)  # the harness records the child, then embeds that recording
+
     def complete(self, request: ModelRequest, *, timeout: float) -> ModelResponse:
         self.turn += 1
         normalized = normalize_request(request)
@@ -264,6 +269,7 @@ class ReplayAdapter(ModelAdapter):
         self.provider = str(header["provider"])
         self.model = str(header["model"])
         self.served = 0
+        self.children_served = 0
         self.divergences: list[str] = []
 
     @classmethod
@@ -279,6 +285,13 @@ class ReplayAdapter(ModelAdapter):
             records = [json.loads(ln) for ln in lines]
         except ValueError as exc:
             raise ContractError(f"recording {p} is not valid JSON Lines: {exc}") from None
+        return cls.from_records(records, mode=mode, source=str(p))
+
+    @classmethod
+    def from_records(
+        cls, records: list[Any], *, mode: Literal["strict", "lenient"] = "strict", source: str = "recording"
+    ) -> ReplayAdapter:
+        p = source
         if not records or not isinstance(records[0], dict) or records[0].get("orbis_recording") != FORMAT:
             raise ContractError(f"{p} is not an ORBIS recording (format {FORMAT})")
         header, turns = records[0], []
@@ -296,10 +309,22 @@ class ReplayAdapter(ModelAdapter):
                 raise ContractError(f"recording {p} is damaged at turn {i}")
             if ("response" in t) == ("error" in t):
                 raise ContractError(f"recording {p} turn {i} must have exactly one of response or error")
-        return cls(header, turns, mode=mode, source=str(p), extras=extras)
+        return cls(header, turns, mode=mode, source=p, extras=extras)
 
     def fallback_models(self) -> tuple[str, ...]:
         return tuple(self.header.get("fallback_models") or ())
+
+    def for_child(self, agent: str) -> ReplayAdapter:
+        n = self.children_served
+        self.children_served += 1
+        recorded = self.extras["child_run"]
+        if n >= len(recorded) or recorded[n].get("agent") != agent:
+            had = f"{recorded[n].get('agent')!r}" if n < len(recorded) else "none"
+            raise ReplayDiverged(f"replay diverged at child run {n + 1}: recorded {had}, now {agent!r}")
+        records = recorded[n].get("records")
+        if not isinstance(records, list):
+            raise ReplayDiverged(f"recording child run {n + 1} has no valid recording")
+        return ReplayAdapter.from_records(records, mode=self.mode, source=f"{self.source} (child {n + 1})")
 
     def complete(self, request: ModelRequest, *, timeout: float) -> ModelResponse:
         index = self.served

@@ -1,8 +1,7 @@
 # Milestone 4: bounded agent teams
 
-> Status: **proposed** 2026-12-23, waiting for the owner's review. The owner asked for the parts that work with
-> scripted models to be built meanwhile, on the branch `m4-agent-teams`, using the recommended answer to each
-> open decision below. Nothing is merged into `main` before the review.
+> Status: **built with scripted models** (2026-12-23). The owner approved the plan and every recommendation below
+> on 2026-12-23 ([D-024](decisions.md)). What is met and what isn't: [acceptance status](#acceptance-status-2026-12-23).
 
 ## Goal
 
@@ -148,6 +147,74 @@ totals. Each parent's trace holds the final hash of each child's trace, so the c
 A scripted model does what its script says. A scripted team that succeeds proves the harness, not the idea of
 teams.
 
+## The comparison: one agent or a team?
+
+**Question it can answer now, for free:** what does the harness itself add when work goes through helpers?
+**Question it can't answer without a real model:** does a team do the work better?
+
+Method: the same task, inputs and checks, done once by one agent and once by a coordinator with one helper per
+file. Both follow fixed scripts: read a file, write its summary, next. The scripts are written to be fair to
+both: neither makes mistakes, and neither repeats a read. Tokens are the scripted adapter's estimate (4
+characters per token), and every turn is charged for the whole conversation so far, as a real provider does
+without a cache.
+
+| Job | Files |
+|---|---|
+| A | 1 small file (1 KB) |
+| B | 4 small files (1 KB each) |
+| C | 4 large files (40 KB each) |
+
+**Expected, written before the program existed (2026-12-23).** I had already seen the totals of
+`examples/team`, so A and B are not blind guesses.
+
+| | Model turns, one agent | Model turns, team | Tokens, team ÷ one agent |
+|---|---|---|---|
+| A | 3 | 5 | 3 to 4 times as many |
+| B | 9 | 17 | 1.5 to 2.5 times as many |
+| C | 9 | 17 | **fewer**: 0.4 to 0.6 times |
+
+- Each child run adds less than half a second on this laptop.
+- C is the one case where I expect a team to use less: one agent carries every large file it has read through
+  all its later turns, and a helper only carries its own. A provider's prompt cache makes that repeated input
+  much cheaper, so on a real model the gain in **cost** should be much smaller than the gain in tokens.
+
+**Results** (2026-12-23, `python -m orbis.team_bench --runs 5`, Windows 11 laptop, medians; every run passed its
+checks):
+
+| Job | Turns, one agent | Turns, team | Tokens, one agent | Tokens, team | Team ÷ one | Expected | Seconds, one / team |
+|---|---|---|---|---|---|---|---|
+| A | 3 | 5 | 1,814 | 3,943 | **2.17** | 3 to 4 | 0.13 / 0.26 |
+| B | 9 | 17 | 10,742 | 13,950 | **1.30** | 1.5 to 2.5 | 0.41 / 0.83 |
+| C | 9 | 17 | 205,751 | 91,959 | **0.45** | 0.4 to 0.6 | 1.36 / 1.42 |
+
+- Turns were as expected. For A and B I guessed too high: a team costs less extra than I thought, but it still
+  costs extra for the same result.
+- C came out as expected: fewer tokens, because no agent carries four large files at once.
+- A child run added about 0.1 seconds.
+- **What this doesn't show:** anything about quality. Both sides follow scripts that never go wrong. On real
+  models, a prompt cache would shrink C's advantage in cost, and a coordinator would have to notice by itself
+  that a job is like C and not like A.
+
+To compare real models on your own task: `python -m orbis.team_bench --task … --policy … --one … --team …`. It
+prints the most it can cost and does nothing more until you add `--yes`.
+
+## Acceptance status (2026-12-23)
+
+| # | Exit test | Status | Shown by |
+|---|---|---|---|
+| 1 | In CI, scripted: a coordinator, a builder and a reviewer complete the example inside its budget, and it replays identically from one recording | **Met** | `test_the_team_corrects_its_report_after_a_review_and_replays` |
+| 2a | A worst-case team never goes over any limit of the root task | **Met** for turns, tool calls, tokens and cost; time by a shared deadline | `test_a_worst_case_team_never_goes_over_the_roots_limits`, `test_a_childs_time_is_part_of_its_callers` |
+| 2b | An endless chain of helpers is stopped | **Met** | `test_helpers_of_helpers_need_the_operators_depth`, `test_work_cannot_go_in_circles`, `test_the_number_of_child_runs_is_capped`, `test_the_same_work_is_not_asked_twice` |
+| 2c | A helper can't get a tool, a file or memory its caller's task doesn't allow | **Met** | `test_a_helper_cannot_get_a_tool_the_task_does_not_allow`, `test_files_are_handed_over_and_the_helper_sees_no_others`, `test_forms_that_break_a_rule_start_nothing`, `test_memory_never_reaches_a_helper_by_default` |
+| 3 | On real models, a team is compared with one agent | **Not met.** The program is ready; it needs a model that costs money or a large download (decision 8) | |
+
+Also known:
+
+- A replay of a team in which something ran out of **time** can diverge: a recording can't repeat a slow
+  model. The same is true of a single run.
+- An evidence bundle holds the root run only (see the README's known limitations).
+- Independence of the reviewer is by agent name. Two agents that use the same model can share its blind spots.
+
 ## Threat model additions
 
 | ID | Threat | Defence |
@@ -161,8 +228,8 @@ teams.
 
 ## Open decisions
 
-Each has a recommendation, used on the branch so that you can judge the result. All are easy to change before
-release unless marked.
+The owner accepted every recommendation on 2026-12-23. For decision 8 the owner chose a free local model,
+downloaded for the test and deleted afterwards.
 
 | # | Question | Recommendation |
 |---|---|---|

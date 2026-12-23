@@ -7,7 +7,32 @@ file formats, commands or the library API.
 
 ## [Unreleased]
 
-Nothing yet.
+Milestone 4, agent teams ([plan](docs/milestone-4.md)).
+
+### Added
+
+- Policy `team:` section: the agents that can be used as helpers or reviewers, who may use whom, and caps on
+  the number and depth of child runs. Every agent file is loaded and checked before a run starts.
+- `delegate`: an agent hands a piece of its task to a helper as a form (objective, reason, files, deliverables,
+  checks, tools, limits). The helper runs in its own workspace with its own trace, on a slice of what its caller
+  has left; everything it uses counts against the caller's limits. Its files come back only if its checks pass.
+  Work can't go in circles, be asked twice, go deeper or start more runs than the policy allows, or give a
+  helper a tool its caller's task doesn't allow.
+- One recording holds a whole team, and replay runs every child again from it for free. A run interrupted inside
+  a delegation can be resumed: an unfinished helper is charged its whole slice and never started again without a
+  person's yes; a finished one is charged what it used and its files are handed over. A child run can't be
+  resumed on its own.
+- `children:` in script files: the turns of each child run, so a team runs offline.
+- `agent_review` in a task's `verification`: after every machine check has passed, the harness lets another agent
+  judge named files against criteria. It sees only those files and the criteria, writes a verdict in a fixed
+  form, can't have worked on the task, and can't be the only check. Only a clear pass, from a reviewer that read
+  every file, passes. Findings go back to the working agent as untrusted data.
+- `orbis trace <run> --tree`: every run of a team, with who, why, checks and use; with `--verify` it checks
+  every trace and the links between them.
+- [examples/team/](examples/team/README.md): a coordinator, a builder and a reviewer, offline and free.
+- `orbis.AgentRegistry` in the library: `Harness(policy=..., agents=AgentRegistry.load(policy, folder))`.
+- `python -m orbis.team_bench`: the same job by one agent and by a team, compared. Free with fixed scripts; with
+  real models only after it has printed the most it can cost and you add `--yes`.
 
 ## [0.4.0] - 2026-12-23
 

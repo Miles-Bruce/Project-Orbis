@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import json
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Any, Literal
 
@@ -46,10 +46,21 @@ class ScriptTurn(BaseModel):
     refusal_category: str | None = None
 
 
+class ScriptChild(BaseModel):
+    """The turns of one child run (M4)."""
+
+    model_config = ConfigDict(extra="forbid")
+    agent: str
+    turns: list[ScriptTurn] = Field(min_length=1)
+
+
 class Script(BaseModel):
     model_config = ConfigDict(extra="forbid")
     orbis_script: Literal["1"]
     turns: list[ScriptTurn] = Field(min_length=1)
+    children: list[ScriptChild] = Field(
+        default_factory=list, description="Child runs of the whole team, in the order they start."
+    )
 
     @field_validator("orbis_script", mode="before")
     @classmethod
@@ -82,10 +93,13 @@ class ScriptedAdapter(ModelAdapter):
         turns: list[ScriptTurn] | list[dict[str, Any]],
         *,
         on_request: Callable[[ModelRequest, int], None] | None = None,
+        children: Sequence[ScriptChild | dict[str, Any]] = (),
     ) -> None:
         self.turns = [t if isinstance(t, ScriptTurn) else ScriptTurn.model_validate(t) for t in turns]
         self.on_request = on_request
         self.requests: list[ModelRequest] = []
+        # Shared with the children's own adapters: one list, in starting order, for the whole team.
+        self.children = [c if isinstance(c, ScriptChild) else ScriptChild.model_validate(c) for c in children]
 
     @classmethod
     def from_file(cls, path: str | Path) -> ScriptedAdapter:
@@ -97,7 +111,17 @@ class ScriptedAdapter(ModelAdapter):
             raise ContractError(f"cannot read script {p}: {exc.strerror or exc}") from None
         except (yaml.YAMLError, ValidationError) as exc:
             raise ContractError(f"invalid script {p}: {exc}") from None
-        return cls(script.turns)
+        return cls(script.turns, children=script.children)
+
+    def for_child(self, agent: str) -> ScriptedAdapter:
+        if not self.children:
+            raise ModelError(f"the script has no turns for a child run of {agent!r}")
+        script = self.children.pop(0)
+        if script.agent != agent:
+            raise ModelError(f"the script's next child run is for {script.agent!r}, not {agent!r}")
+        child = ScriptedAdapter(script.turns, on_request=self.on_request)
+        child.children = self.children
+        return child
 
     def complete(self, request: ModelRequest, *, timeout: float) -> ModelResponse:
         index = len(self.requests)

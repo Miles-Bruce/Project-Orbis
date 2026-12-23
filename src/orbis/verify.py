@@ -18,6 +18,7 @@ from typing import Any
 from .checkpoint import file_sha256, workspace_hashes
 from .contracts import (
     MAX_VERIFIER_SCHEMA_BYTES,
+    AgentReview,
     FileAbsent,
     FileContains,
     FileContainsAll,
@@ -42,6 +43,7 @@ class CheckResult:
     check: str
     passed: bool
     detail: str
+    findings: tuple[str, ...] = ()  # a reviewer's own words: untrusted data
 
 
 def _read_text(ws: Workspace, path: str) -> str:
@@ -129,6 +131,8 @@ def _unchanged(spec: FilesUnchanged, ws: Workspace, start: Mapping[str, str] | N
 
 def check_one(spec: VerifierSpec, ws: Workspace, start: Mapping[str, str] | None = None) -> CheckResult:
     """Run one verifier. ``start`` is ``{path: sha256}`` of the workspace when the run began."""
+    if isinstance(spec, AgentReview):  # needs a model, so only the harness can run it; never passes here
+        return CheckResult(f"{spec.type} {spec.agent}", False, "the review did not run")
     label = spec.type if isinstance(spec, FilesUnchanged) else f"{spec.type} {spec.path}"
     try:
         if isinstance(spec, FileExists):

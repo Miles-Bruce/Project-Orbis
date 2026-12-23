@@ -31,8 +31,10 @@ improve over time. That is built step by step on top of this harness. See the [r
 > ([details](#use-orbis-from-other-ai-tools-mcp-server)).
 > Milestone 3 is built and tested: a memory that lasts between runs, exact and split into scopes, with
 > keyword search and memory tools for agents ([details](#the-memory-store)). It has been tested with a
-> scripted model only. Multi-agent teams and A2A interoperability are **planned, not built**. Do not use
-> ORBIS for anything important yet.
+> scripted model only.
+> Milestone 4 is built and tested with scripted models only: small agent teams on one budget, and a reviewer
+> agent ([details](#agent-teams)). **Whether a team does better work than one agent has not been shown.** A2A
+> interoperability is **planned, not built**. Do not use ORBIS for anything important yet.
 
 ## What works today
 
@@ -60,6 +62,8 @@ improve over time. That is built step by step on top of this harness. See the [r
   the harness contains a model that obeys it.
 - **Memory between runs:** agents store and recall notes in scopes the operator grants; every read is
   re-checked by SHA-256, and saving needs a person's yes by default (Milestone 3, see below).
+- **Small agent teams:** an agent hands a piece of its task to another agent the operator listed, on a slice
+  of its own budget; another agent can review the result (Milestone 4, see below).
 - **Usable from other AI tools:** `orbis mcp serve` offers one MCP tool, `run_task_contract`, under the
   operator's rules (Milestone 2.5, see below).
 
@@ -140,6 +144,7 @@ ORBIS does before you pay for, or download, a real model. Run them from the repo
 | [local](examples/local/) | Agent and policy files for a free local model through Ollama | needs Ollama; see [below](#running-on-a-free-local-model-ollama) |
 | [mcp-server](examples/mcp-server/) | Other AI tools hand ORBIS a task through its own MCP server | see [its README](examples/mcp-server/README.md) |
 | [memory](examples/memory/) | One run stores a note in memory (a person approves), a later run finds it | see [its README](examples/memory/README.md) |
+| [team](examples/team/) | A coordinator, a builder and a reviewer make one report on one budget | see [its README](examples/team/README.md) |
 
 To run the same task on a real model, leave out `--script` (see the next two sections).
 
@@ -454,6 +459,48 @@ labelled as untrusted data, saying who stored it and in which run. Agents can't 
 memory from the recording without touching the store. Tasks sent through `orbis mcp serve` get no memory.
 Try it: [examples/memory/](examples/memory/README.md).
 
+## Agent teams
+
+An agent can hand a piece of its task to another agent, and a task can ask for a review by another agent. The
+operator's policy says which agents exist and who may use whom; by default, nobody can use anybody.
+
+```yaml
+team:                                  # in the policy
+  agents: {builder: agents/builder.yaml, reviewer: agents/reviewer.yaml}
+  delegates: {coordinator: [builder]}  # who may hand work to whom
+  max_runs: 8                          # child runs for one task, reviews included
+  max_depth: 1                         # helpers can't have helpers
+```
+
+| Rule | What it means |
+|---|---|
+| One budget | A helper gets a slice of what its caller has left, and all it uses counts against the caller. So the limits of the one task a person wrote hold for the whole team |
+| No new powers | A helper gets only tools that its caller's task allows, only the files named, and never memory |
+| No loops | No circles, no asking twice for the same work, and caps on depth and on the number of runs |
+| Files only for passed checks | A helper's files come back only if its own checks passed, and its result is labelled untrusted data |
+| Only your verifiers decide | A helper's "done" proves nothing about the task |
+
+Agents work one at a time. The `delegate` tool is a form (agent, objective, reason, files, deliverables,
+checks, tools, limits), so every hand-over is on record with its reason. A review is a verifier in the task:
+
+```yaml
+verification:
+  - {type: file_contains, path: report.md, text: "Total revenue: "}
+  - {type: agent_review, agent: reviewer, paths: [data.csv, report.md], criteria: ["Every number is in data.csv."]}
+```
+
+ORBIS starts the reviewer itself, after every machine check has passed, with only those files and criteria. It
+must not have worked on the task. It is still a model: it can be wrong, or be fooled by text in the files. So a
+review can never be a task's only check.
+
+`orbis trace <run> --tree` shows every run of a team: who, why, checks, use. Try it:
+[examples/team/](examples/team/README.md).
+
+**Do you need a team? Often not.** With fixed scripts and small files, going through helpers took 1.3 to 2.2
+times as many tokens for the same result. It took fewer (0.45 times) only when each helper could keep a large
+file to itself ([measurements](docs/milestone-4.md#the-comparison-one-agent-or-a-team)). Whether real models
+do better work as a team is not measured yet.
+
 ## Use it as a library
 
 ```python
@@ -512,6 +559,7 @@ validate them too. Key ideas:
 | It changes your real files | It only ever has a copy; `orbis apply` asks you, and refuses if your files changed meanwhile |
 | It loops forever or overspends | Turn, tool, token, cost and time limits stop it |
 | It says "done" when it isn't | Independent verifiers decide; failures are retried only within limits |
+| Agents create helpers without end, or spend through them | Caps on depth and runs, and one budget for the whole team |
 | Someone edits the log afterwards | The hash chain no longer verifies |
 | An API key leaks into the log | Configured secrets and common key shapes are redacted before storage |
 
@@ -519,8 +567,11 @@ Full analysis: [docs/threat-model.md](docs/threat-model.md).
 
 ## Known limitations
 
-- One agent, one task at a time. No delegation or A2A yet. Only local MCP servers (stdio) are
-  supported.
+- One agent works at a time, also in a team. No A2A yet. Only local MCP servers (stdio) are supported.
+- Teams and reviews have been tested with scripted models only. A reviewer agent can be wrong or fooled. A
+  child run can't be resumed on its own, and tasks sent through `orbis mcp serve` can't use teams.
+- An evidence bundle holds one run. For a team it holds the root run, with the children's final hashes (and,
+  if the run was recorded, their recordings), but not the children's own traces.
 - Tools run in the ORBIS process. That is fine for the two file tools, and it is why no tool can run
   shell commands or code yet.
 - The trace is tamper-*evident*, not tamper-*proof*: someone with write access to `.orbis/orbis.db` can

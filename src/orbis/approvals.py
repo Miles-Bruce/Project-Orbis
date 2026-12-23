@@ -33,6 +33,7 @@ class ApprovalRequest:
     source: str  # where the tool comes from, e.g. "MCP server 'notes'"
     arguments: str  # redacted, single-line, shortened JSON, safe to display
     timeout_seconds: float
+    agent: str = ""  # who asks; for a helper, also whom it works for
 
 
 @dataclass(frozen=True)
@@ -101,7 +102,8 @@ class TerminalApprover:
         out.write(
             "\n"
             f"APPROVAL NEEDED  run {request.run_id}\n"
-            f"  tool:      {safe(request.tool, 80)}  ({safe(request.source, 80)}, risk: {request.risk})\n"
+            + (f"  agent:     {safe(request.agent, 200)}\n" if request.agent else "")
+            + f"  tool:      {safe(request.tool, 80)}  ({safe(request.source, 80)}, risk: {request.risk})\n"
             f"  arguments: {safe(request.arguments, 1500)}\n"
             f"Allow this one call? Type y and press Enter to allow; anything else denies. "
             f"(Denied automatically after {wait}.) > "

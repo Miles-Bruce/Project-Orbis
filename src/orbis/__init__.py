@@ -14,7 +14,7 @@ Quick start::
     print(result.status, result.run_id)
 """
 
-__version__ = "0.4.0"
+__version__ = "0.5.0.dev0"
 
 from .approvals import ApprovalDecision, ApprovalRequest, TerminalApprover
 from .contracts import (
@@ -35,9 +35,11 @@ from .errors import (
 )
 from .harness import Harness, RunResult
 from .models import ModelAdapter, ReplayAdapter, ScriptedAdapter
+from .team import AgentRegistry
 
 __all__ = [
     "AgentGenome",
+    "AgentRegistry",
     "ApprovalDecision",
     "ApprovalRequest",
     "ContractError",
