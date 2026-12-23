@@ -78,6 +78,7 @@ from .memory.agent_tools import MemoryBackend, MemoryLive, MemoryReplay, with_me
 from .models import (
     ModelAdapter,
     ModelRequest,
+    ModelResponse,
     ModelTimeout,
     ToolCall,
     ToolResult,
@@ -102,7 +103,7 @@ from .project import (
     save_originals,
     workspace_changes,
 )
-from .redaction import Redactor
+from .redaction import Redactor, valid_unicode
 from .review import label, run_review
 from .store import Checkpoint, Event, RunRecord, Store, new_run_id
 from .team import AgentRegistry, Lineage
@@ -486,6 +487,18 @@ class _Settled:
     interrupted: Interrupted | None = None  # for a delegation: what to charge and hand over
 
 
+def _readable(response: ModelResponse) -> ModelResponse:
+    """The reply with anything that isn't valid Unicode replaced, before it is used, stored or sent back."""
+    return dataclasses.replace(
+        response,
+        text=valid_unicode(response.text),
+        tool_calls=tuple(
+            ToolCall(*map(valid_unicode, (c.id, c.name, c.arguments))) for c in response.tool_calls
+        ),
+        provider_content=valid_unicode(response.provider_content),
+    )
+
+
 class _Run:
     def __init__(
         self,
@@ -838,7 +851,7 @@ class _Run:
             self.deadline += child.waited  # waiting for a person is nobody's working time
             self.waited += child.waited
             if isinstance(self.adapter, RecordingAdapter) and child.recording_path is not None:
-                lines = child.recording_path.read_text(encoding="utf-8").splitlines()
+                lines = child.recording_path.read_text(encoding="utf-8").split("\n")
                 self.adapter.record_extra(
                     "child_run",
                     {"agent": child.genome.name, "records": [json.loads(ln) for ln in lines if ln.strip()]},
@@ -1034,6 +1047,7 @@ class _Run:
                 except ModelError as exc:
                     raise _Stop("failed", f"model error: {exc}") from None
 
+                response = _readable(response)
                 self.account(response.usage, prices)
                 self.report_divergences()
                 self.emit(

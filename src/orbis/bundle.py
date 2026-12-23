@@ -294,7 +294,9 @@ def _opened(path: Path) -> Iterator[Path]:
 
 def _read_events(path: Path) -> list[Event]:
     events = []
-    for line in path.read_text(encoding="utf-8").splitlines():
+    for line in path.read_text(encoding="utf-8").split("\n"):
+        if not line:
+            continue
         d = json.loads(line)
         events.append(
             Event(

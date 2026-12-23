@@ -31,6 +31,8 @@ def normalize_relative_path(raw: str) -> str:
         raise ValueError(f"path is longer than {MAX_PATH_CHARS} characters")
     if any(ord(ch) < 32 or ord(ch) == 127 for ch in raw):
         raise ValueError("path contains control characters")
+    if any("\ud800" <= ch <= "\udfff" for ch in raw):
+        raise ValueError("path is not valid Unicode")
     if "\\" in raw:
         raise ValueError("use forward slashes (/) in paths, not backslashes")
     if raw.startswith("/"):
