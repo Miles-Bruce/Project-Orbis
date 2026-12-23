@@ -1,7 +1,7 @@
 """Makes the test's tasks. The right answers are worked out here by plain code, never by a model.
 
-A task is about project diaries. Entries come in order. Each order's units and due date are changed several times,
-and some changes are withdrawn, so a careful reader has to follow the whole diary.
+A task is about project diaries. Entries come in order. Each order's units and due date are changed several
+times, and some changes are withdrawn, so a careful reader has to follow the whole diary.
 """
 
 from __future__ import annotations
@@ -114,8 +114,8 @@ def make(
             "Plan the buying for the orders in diaries/: how much to buy, what it costs, and in which order."
         )
         requirements = [
-            "buy.txt: for each order a line '<name>: buy <n> units'. It is the units finally agreed minus the "
-            "units in stock.csv, and never below 0.",
+            "buy.txt: for each order a line '<name>: buy <n> units'. It is the units finally agreed minus "
+            "the units in stock.csv, and never below 0.",
             "cost.txt: for each order a line '<name>: <n> euros'. It is the units to buy times the price in "
             "prices.csv, minus 100 euros if 150 or more units are bought. Then a line 'Total: <n> euros'.",
             "order.txt: one line, 'First to last: <name>, <name>, ...', by the due date finally agreed.",
