@@ -23,7 +23,7 @@ So the measuring has to be sound before anything may propose changes.
    who accepted it. With a warning when the same tasks are used again and again until something wins.
 3. **Proposed changes:** an agent reads the failed runs and proposes new instructions for another agent. The
    proposal is a file. It is compared like any other change, on tasks its author has not seen.
-4. **Skills:** reusable instructions with a version and a known origin, compared in the same way.
+4. **[Skills](milestone-7-skills.md):** reusable instructions with a version and a known origin, compared in the same way.
 
 ## The rule for "better"
 
@@ -72,7 +72,7 @@ ever show "better".
 | 1 | A real comparison on a small local model, with expectations written down first | Later; needs the owner's yes to a download |
 | 2 | The record of versions | Built |
 | 3 | Tasks kept apart (*held out*), and an agent that proposes instructions | Built, tested offline |
-| 4 | Skills | [Proposed](milestone-7-skills.md) |
+| 4 | Skills | [First part built](milestone-7-skills.md), tested offline |
 
 ## Exit test
 
@@ -122,7 +122,7 @@ yes, or memory, can't be made. A verdict holds for the tasks in the suite, not f
 | 1 | Approve this plan? | Yes. *(Approved)* |
 | 2 | A real comparison: with a free local model, downloaded and deleted again as before? | **Yes, once.** About 3.3 GB. Without it nobody knows if the rule is useful in practice. *(Not now; ask again)* |
 | 3 | Let an agent propose changes to another agent? | **Yes, but only its instructions,** and always with your yes. Not its tools, limits, model or policy |
-| 4 | Skills: our own format, or an existing open one? | **Look at the existing ones first,** when we get there. Not decided here |
+| 4 | Skills: our own format, or an existing open one? | The open Agent Skills format. *(Approved, [D-027](decisions.md))* |
 | 5 | Share improvements or memories between users ("collective memory")? | **Not in M7.** It means other people's text in your agents and your data at others. It needs its own plan |
 | 6 | A web dashboard? | **No.** The terminal and the report file are enough for now |
 

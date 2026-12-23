@@ -1,7 +1,7 @@
 # Milestone 7, step 4: skills
 
-> Status: **proposed**, 2026-12-23. The first part is built on a branch and not merged. The owner decides on the
-> format and the merge.
+> Status: **the owner approved the format and the first part on 2026-12-23** ([D-027](decisions.md)). It is built and
+> tested offline. No real model has used a skill in ORBIS yet.
 
 ## What a skill is here
 
@@ -10,7 +10,7 @@ compare an agent with the old and the new text, like any other change (`orbis co
 
 ## Our own format, or an existing one?
 
-**Recommendation: the open Agent Skills format,** a folder with a `SKILL.md`
+**The open Agent Skills format,** a folder with a `SKILL.md`
 ([specification](https://agentskills.io/specification), read on 2026-12-23).
 
 | | Agent Skills | A format of our own |
@@ -61,10 +61,3 @@ you accepted, not that it is good or who wrote it.
 | T61 | **A skill carries bad instructions** | The whole text is shown before use; hidden characters are refused; tools, limits, policy and checks still hold. **Residual:** a person can overlook a bad sentence |
 | T62 | **A skill changes after it was accepted** | The SHA-256 in the agent file; a changed text is refused |
 | T63 | **A skill gives itself tools or runs code** | `allowed-tools` is ignored, and nothing in the folder is run |
-
-## Open decisions
-
-| # | Question | Recommendation |
-|---|---|---|
-| 1 | Use the open Agent Skills format? | **Yes** |
-| 2 | Merge the first part? | **Yes**, when the checks are green |
