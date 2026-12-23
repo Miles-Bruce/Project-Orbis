@@ -115,7 +115,7 @@ def write_level(folder: Path, rows: int) -> None:
 
 
 def pilot(results: Path, state: Path, tasks: Path) -> str:
-    """The hasty agent on the practice tasks only. The table size at which it passes closest to half is used."""
+    """The hasty agent on the practice tasks only. Uses the table size at which it passes closest to half."""
     file = results / "pilot.json"
     if not file.exists():
         agent, passed, rows = load_genome(AGENTS / "hasty.yaml"), {}, []
