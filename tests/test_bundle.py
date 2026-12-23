@@ -7,6 +7,7 @@ different final hash, which is why the final hash should be kept elsewhere.
 
 from __future__ import annotations
 
+import contextlib
 import json
 import socket
 import zipfile
@@ -292,3 +293,45 @@ def test_cli_export_and_verify(tmp_path: Path, capsys: pytest.CaptureFixture[str
     (out / "task.yaml").write_text("orbis_task: '1'\n", encoding="utf-8")
     assert main(["verify-bundle", str(out)]) == 1
     assert "FAIL  files" in capsys.readouterr().out
+
+
+# ------------------------------------------------------------------ a bundle can hold anything
+
+
+def _rechain(folder: Path, change: Callable[[list[dict[str, Any]]], None]) -> None:
+    """Change the trace, then make its chain and the manifest fit again, as far as that is possible."""
+    file = folder / "trace.jsonl"
+    events = [json.loads(line) for line in file.read_text(encoding="utf-8").splitlines()]
+    change(events)
+    prev = GENESIS_HASH
+    for e in events:
+        body = _canonical(e["payload"]).encode("utf-8", "replace").decode("utf-8")
+        e["prev_hash"] = prev
+        e["hash"] = prev = event_hash(prev, e["run_id"], e["seq"], e["ts"], e["type"], e["actor"], body)
+    file.write_text("\n".join(json.dumps(e) for e in events) + "\n", encoding="utf-8")
+    manifest = json.loads((folder / "manifest.json").read_text(encoding="utf-8"))
+    manifest["final_hash"] = prev
+    (folder / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+    _rehash(folder)
+
+
+@pytest.mark.parametrize("payload", [None, 5, "text", [], {"documents": 3}, {"tools": "\ud800"}])
+@pytest.mark.parametrize("which", [0, 1, -1])
+def test_a_trace_in_an_odd_form_fails_the_check_without_a_crash(
+    exported: tuple[Path, Any], payload: Any, which: int, capsys: pytest.CaptureFixture[str]
+) -> None:
+    path, _ = exported
+    _rechain(path, lambda events: events[which].update(payload=payload))
+    assert not verify_bundle(path).ok
+    assert main(["verify-bundle", str(path)]) == 1
+
+
+def test_a_damaged_zip_is_refused_without_a_crash(tmp_path: Path) -> None:
+    h, result = _run(tmp_path)
+    with h:
+        good = h.export(result.run_id, tmp_path / "good.zip", as_zip=True).read_bytes()
+    bad = tmp_path / "bad.zip"
+    for position in range(0, len(good), 97):
+        bad.write_bytes(good[:position] + bytes([good[position] ^ 0x55]) + good[position + 1 :])
+        with contextlib.suppress(BundleError):
+            verify_bundle(bad)

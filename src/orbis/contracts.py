@@ -967,6 +967,10 @@ def _read_yaml(path: Path) -> Any:
         raise ContractError(f"{path} is not valid YAML: {exc}") from None
     except UnicodeDecodeError:
         raise ContractError(f"{path} is not UTF-8 text") from None
+    except OSError as exc:  # for example a folder
+        raise ContractError(f"cannot read {path}: {exc.strerror or exc}") from None
+    except (RecursionError, ValueError):  # nested thousands deep, a number with thousands of digits, 31 June
+        raise ContractError(f"{path} holds something YAML can't express in Python") from None
 
 
 _KINDS: dict[str, tuple[str, type[BaseModel]]] = {

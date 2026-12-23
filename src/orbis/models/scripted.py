@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import Any, Literal
 
 import yaml
-from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from ..errors import ContractError, ModelError
 from ..pricing import ModelUsage
@@ -109,7 +109,11 @@ class ScriptedAdapter(ModelAdapter):
             script = Script.model_validate(data)
         except OSError as exc:
             raise ContractError(f"cannot read script {p}: {exc.strerror or exc}") from None
-        except (yaml.YAMLError, ValidationError) as exc:
+        except (
+            yaml.YAMLError,
+            ValueError,
+            RecursionError,
+        ) as exc:
             raise ContractError(f"invalid script {p}: {exc}") from None
         return cls(script.turns, children=script.children)
 

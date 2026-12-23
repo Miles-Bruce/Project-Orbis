@@ -11,9 +11,11 @@ kept somewhere else (ORBIS prints it at the end of every run).
 from __future__ import annotations
 
 import json
+import lzma
 import shutil
 import tempfile
 import zipfile
+import zlib
 from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -266,6 +268,22 @@ class BundleReport:
         return bool(self.checks) and all(c.ok for c in self.checks)
 
 
+def _unpack(path: Path, root: Path) -> None:
+    with zipfile.ZipFile(path) as zf:
+        infos = [i for i in zf.infolist() if not i.is_dir()]
+        if sum(i.file_size for i in infos) > MAX_UNZIPPED_BYTES:
+            raise BundleError("the zip would unpack to more than 2 GB; refused")
+        for info in infos:
+            try:
+                rel = normalize_relative_path(info.filename)
+            except ValueError as exc:
+                raise BundleError(f"the zip contains an unsafe name {info.filename!r}: {exc}") from None
+            dest = root / rel
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            with zf.open(info) as src, open(dest, "wb") as fh:
+                shutil.copyfileobj(src, fh)
+
+
 @contextmanager
 def _opened(path: Path) -> Iterator[Path]:
     """A bundle folder, or a zip unpacked safely into a temporary folder."""
@@ -276,19 +294,19 @@ def _opened(path: Path) -> Iterator[Path]:
         raise BundleError(f"{path} is neither a bundle folder nor a zip file")
     with tempfile.TemporaryDirectory(prefix="orbis-verify-") as tmp:
         root = Path(tmp)
-        with zipfile.ZipFile(path) as zf:
-            infos = [i for i in zf.infolist() if not i.is_dir()]
-            if sum(i.file_size for i in infos) > MAX_UNZIPPED_BYTES:
-                raise BundleError("the zip would unpack to more than 2 GB; refused")
-            for info in infos:
-                try:
-                    rel = normalize_relative_path(info.filename)
-                except ValueError as exc:
-                    raise BundleError(f"the zip contains an unsafe name {info.filename!r}: {exc}") from None
-                dest = root / rel
-                dest.parent.mkdir(parents=True, exist_ok=True)
-                with zf.open(info) as src, open(dest, "wb") as fh:
-                    shutil.copyfileobj(src, fh)
+        try:
+            _unpack(path, root)
+        except (
+            zipfile.BadZipFile,
+            zlib.error,
+            lzma.LZMAError,
+            EOFError,
+            OSError,
+            ValueError,
+            RuntimeError,
+        ) as exc:
+            # RuntimeError: a password is needed, or (NotImplementedError) an unknown compression method.
+            raise BundleError(f"the zip is damaged or can't be read: {exc}") from None
         yield root
 
 
@@ -327,7 +345,12 @@ def _chain(events: list[Event], final_hash: str) -> Check:
 
 def verify_bundle(path: Path) -> BundleReport:
     with _opened(path) as root:
-        return _verify(root)
+        try:
+            return _verify(root)
+        except (AttributeError, KeyError, TypeError, ValueError, RecursionError) as exc:
+            # A bundle comes from someone else: a trace or manifest can hold anything, in any shape.
+            what = f"the bundle's files are not in the form ORBIS writes ({type(exc).__name__}: {exc})"
+            return BundleReport(None, None, (Check("content", False, what),))
 
 
 def _verify(root: Path) -> BundleReport:

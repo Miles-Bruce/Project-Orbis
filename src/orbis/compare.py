@@ -185,6 +185,19 @@ def _same_agent(genome: AgentGenome) -> str:
     return hash_document({k: v for k, v in document_data(genome).items() if k != "version"})
 
 
+_HOLDS = {
+    "started": {"suite", "old", "new", "base", "tasks", "scripted", "try"},
+    "finished": {"verdict", "why", "gained", "stopped"},
+    "accepted": {"by", "note"},
+}
+
+
+def _entries(store: Store) -> list[Event]:
+    """The record without entries that were damaged so much that they can't be used. The store's check of the
+    record reports the damage; it must not stop a person from reading the rest."""
+    return [e for e in store.comparison_log() if e.type in _HOLDS and _HOLDS[e.type] <= set(e.payload)]
+
+
 def tries(store: Store, given: Given) -> int:
     """How many times something was compared with this old version on any of these tasks, this time included.
 
@@ -193,7 +206,7 @@ def tries(store: Store, given: Given) -> int:
     doesn't count if its answers were scripted, or if it ended for a reason outside the agents."""
     base, tasks = _same_agent(given.old), {content_hash(t) for t in given.tasks.values()}
     counted = set()
-    for event in store.comparison_log():
+    for event in _entries(store):
         p = event.payload
         if event.type == "started" and not p["scripted"] and p["base"] == base and tasks & set(p["tasks"]):
             counted.add(event.run_id)
@@ -219,9 +232,13 @@ class Past:
 def history(store: Store) -> list[Past]:
     """All comparisons, oldest first."""
     found: dict[str, dict[str, Event]] = {}
-    for event in store.comparison_log():
+    for event in _entries(store):
         found.setdefault(event.run_id, {})[event.type] = event
-    return [Past(i, e["started"], e.get("finished"), e.get("accepted")) for i, e in found.items()]
+    return [
+        Past(i, e["started"], e.get("finished"), e.get("accepted"))
+        for i, e in found.items()
+        if "started" in e
+    ]
 
 
 def accept(store: Store, past: Past, by: str, note: str) -> Event:
@@ -263,7 +280,13 @@ def run(
     store.log_comparison(comparison, "started", start)
     rows: list[Row] = []
     for number, (name, task), side in _order(given):
-        rows.append(_one(harness, given, name, task, side, number, scripts))
+        try:
+            rows.append(_one(harness, given, name, task, side, number, scripts))
+        except Exception as exc:  # a bug or a full disk says nothing about the agents, so it is no try
+            why = [f"{name}, {side}, run {number}: internal error: {type(exc).__name__}"]
+            stop = {"verdict": "incomplete", "why": why, "gained": [], "stopped": False, "runs": []}
+            store.log_comparison(comparison, "finished", stop)
+            raise
         if on_row:
             on_row(rows[-1])
         if rows[-1].outside:
