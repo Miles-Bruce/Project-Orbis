@@ -72,6 +72,9 @@ def check(package: Path, version: str, folder: Path) -> None:
     assert orbis("version").strip() == f"orbis {version}"
     assert "| Total revenue: 12200" in orbis("demo")
     assert [p.name for p in empty.iterdir()] == [".orbis"]
+    orbis("new", "mine")
+    started = ("--agent", "mine/agent.yaml", "--policy", "mine/policy.yaml", "--script", "mine/script.yaml")
+    assert "status: succeeded" in orbis("run", "mine/task.yaml", *started)
 
 
 if __name__ == "__main__":

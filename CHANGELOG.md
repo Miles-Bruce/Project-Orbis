@@ -7,6 +7,11 @@ file formats, commands or the library API.
 
 ## [Unreleased]
 
+### Added
+
+- `orbis new my-agent` creates a folder with a small working agent: a task with checks, the agent, your policy, a
+  free offline script and a short guide. It never replaces a file. Useful after `pip install`, which has no examples.
+
 ### Fixed
 
 - A missing Anthropic key is noticed before a run starts, with advice, and doesn't count as a try in `orbis compare`.

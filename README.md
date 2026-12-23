@@ -122,6 +122,18 @@ all: turns 14/30 [##----]  tokens 11,688/200,000 [------]  $0.0000/$1.00
 record are real. `--plain` prints lines instead of a changing view, `--fast` skips the pauses. With `--live`,
 `orbis run` shows the same view for your own tasks.
 
+## Make your own agent
+
+```bash
+orbis new my-agent
+cd my-agent
+orbis run task.yaml --agent agent.yaml --policy policy.yaml --script script.yaml
+```
+
+The new folder holds a small agent that turns meeting notes into a to-do list, with checks that prove whether it did.
+With `--script` it runs free and offline: the pre-written agent forgets a job, ORBIS notices, and it is corrected. The
+folder's `README.md` explains each file, how to use a real model, and how to make the agent your own.
+
 ## Quick start (free, offline, about 2 minutes)
 
 After installing from a clone (above), run the prompt-injection drill with a pre-written script instead of a real model (no account, no cost):

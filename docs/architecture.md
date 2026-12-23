@@ -337,6 +337,7 @@ Project-Orbis/
 │   ├── team_view.py         # orbis trace --tree (M4)
 │   ├── live.py              # the live view: orbis run --live (M5)
 │   ├── demo.py, demo_files/ # orbis demo: examples/team/ inside the package (M5)
+│   ├── starter.py, starter_files/ # orbis new: a small working agent to change into your own
 │   ├── team_bench.py        # one agent or a team: python -m orbis.team_bench (M4)
 │   ├── store.py             # layer 5: SQLite runs + hash-chained events
 │   ├── trace.py             # layer 5: readable trace, JSONL export
