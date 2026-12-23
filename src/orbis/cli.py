@@ -15,7 +15,7 @@ from collections.abc import Callable, Iterator, Sequence
 from pathlib import Path
 from typing import Any
 
-from . import __version__, compare, created, demo, propose, skills, starter
+from . import __version__, compare, created, demo, propose, sandbox, sandbox_check, skills, starter
 from .a2a_server import CARD_PATH, build_server
 from .approvals import TerminalApprover
 from .bundle import BundleError, verify_bundle
@@ -1046,6 +1046,38 @@ def _positive(text: str) -> int:
     return value
 
 
+def cmd_sandbox_install(args: argparse.Namespace) -> int:
+    folder = sandbox.default_folder()
+    sandbox.check_wasmtime()  # before downloading anything
+    if args.file is not None:
+        archive = args.file.read_bytes()
+    else:
+        _print(f"Downloading {sandbox.SOURCE}")
+        archive = sandbox.download()
+    _print("Checking it and preparing it for this computer (up to a minute) ...")
+    about = sandbox.install(archive, folder).about()
+    _print(f"The box is ready in {_safe(folder)}: Python {about['python']}, wasmtime {about['wasmtime']}.")
+    _print("Try it: orbis sandbox test")
+    _print("Agents can use it only if the policy has a sandbox section: see docs/sandbox.md")
+    return 0
+
+
+def cmd_sandbox_test(args: argparse.Namespace) -> int:
+    box = sandbox.Box.open()
+    _print(f"Running {len(sandbox_check.ATTACKS)} hostile programs in the box (about half a minute).")
+    broken = 0
+    for attack in sandbox_check.try_all(box):
+        broken += bool(attack.problems)
+        verdict = "NOT HELD" if attack.problems else "held"
+        why = "; ".join(attack.problems) or attack.how
+        _print(f"  {verdict:<8}  {attack.name}" + (f": {safe(why, 300)}" if why else ""))
+    if broken:
+        _print("\nThe box did NOT hold. Let no agent run programs here, and please report it (SECURITY.md).")
+        return 1
+    _print("\nThe box held. This shows that known attacks fail, not that no attack can work.")
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="orbis",
@@ -1302,6 +1334,14 @@ def build_parser() -> argparse.ArgumentParser:
     q.add_argument("--port", type=int, help="instead of the policy's port (0: any free one)")
     q.add_argument("--script", type=Path, help="scripted model for every run (offline, free)")
     q.set_defaults(func=cmd_a2a_serve)
+
+    p = sub.add_parser("sandbox", help="the closed box in which agents may run Python programs")
+    box = p.add_subparsers(dest="sandbox_command", required=True)
+    q = box.add_parser("install", help="download the box's Python (6 MB), check it and prepare it")
+    q.add_argument("--file", type=Path, help="use this file instead of downloading it")
+    q.set_defaults(func=cmd_sandbox_install)
+    q = box.add_parser("test", help="run hostile programs in the box, and say whether it holds")
+    q.set_defaults(func=cmd_sandbox_test)
 
     p = sub.add_parser("version", help="print the ORBIS version")
     p.set_defaults(func=cmd_version)

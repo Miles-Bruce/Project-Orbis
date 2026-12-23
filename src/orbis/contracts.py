@@ -248,6 +248,23 @@ class FilesUnchanged(_Strict):
         return value
 
 
+class ProgramCase(_Strict):
+    input: str = Field("", max_length=100_000, description="What the program is given to read (stdin).")
+    output: str = Field(
+        max_length=100_000,
+        description="What it must print. Line endings and empty space at the end don't count.",
+    )
+
+
+class ProgramOutput(_Strict):
+    """Run a Python program from the workspace in the sandbox and compare what it prints (M9). Every case gets
+    a fresh copy of the files, and what the program writes there is thrown away."""
+
+    type: Literal["program_output"]
+    path: RelPath = Field(pattern=r"\.py$", description="The Python program.")
+    cases: list[ProgramCase] = Field(min_length=1, max_length=20)
+
+
 REVIEW_FOLDER = "orbis-review"  # where a reviewer writes its verdict, so no reviewed file may be there
 
 
@@ -283,6 +300,7 @@ VerifierSpec = Annotated[
     | FileMatches
     | JsonMatchesSchema
     | FilesUnchanged
+    | ProgramOutput
     | AgentReview,
     Field(discriminator="type"),
 ]
@@ -776,6 +794,18 @@ class GenesisSettings(_Strict):
     )
 
 
+class SandboxSettings(_Strict):
+    """The sandbox (M9): a closed box in which agents' Python programs run."""
+
+    run_risk: Literal["sensitive", "low"] = Field(
+        "sensitive",
+        description="'sensitive' (default): a person sees each program and approves it before it runs, and "
+        "bounded runs can't use run_python. 'low': agents run programs in the box without asking.",
+    )
+    max_seconds: float = Field(10.0, gt=0, le=600, description="Longest time for one program.")
+    max_memory_mb: int = Field(256, ge=64, le=4000, description="Most memory for one program.")
+
+
 def _default_prices() -> dict[str, Price]:
     return {k: Price(input_per_mtok=i, output_per_mtok=o) for k, (i, o) in DEFAULT_PRICES.items()}
 
@@ -848,6 +878,12 @@ class HarnessPolicy(_Strict):
         None,
         exclude_if=_is_none,
         description="Agents that create agents (M8). Without it, no agent may create others.",
+    )
+    sandbox: SandboxSettings | None = Field(
+        None,
+        exclude_if=_is_none,
+        description="Running agents' Python programs in a closed box (M9; install it with `orbis sandbox "
+        "install`). Without it, no program of an agent ever runs.",
     )
     secret_env_vars: list[str] = Field(
         default_factory=lambda: [

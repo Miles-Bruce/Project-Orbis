@@ -43,12 +43,15 @@ Security = "https://github.com/Miles-Bruce/Project-Orbis/security/policy"
 [project.optional-dependencies]
 # Provider SDKs are optional so the core never depends on one company.
 anthropic = ["anthropic>=2.0,<3"]
+# The closed box for agents' Python programs (approved by the owner, D-031). Each version is tested first.
+sandbox = ["wasmtime>=51,<52"]
 dev = [
     "pytest>=8",
     "ruff>=0.6",
     "mypy>=1.10",
     "types-PyYAML",
     "anthropic>=2.0,<3",
+    "wasmtime>=51,<52",
 ]
 
 [project.scripts]

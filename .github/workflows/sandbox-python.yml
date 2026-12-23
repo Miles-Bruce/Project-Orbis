@@ -6,6 +6,7 @@ on:
   push:
     branches: [m9-sandbox]
     paths: [.github/workflows/sandbox-python.yml, tools/pack_sandbox_python.py]
+  # "Run workflow" on GitHub also publishes the file, where `orbis sandbox install` finds it.
   workflow_dispatch:
 
 permissions:
@@ -59,3 +60,37 @@ jobs:
         with:
           name: orbis-sandbox-python
           path: orbis-python-*.zip
+
+  # Only the exact files that sandbox.py names are published. This release is not a version of ORBIS.
+  publish:
+    name: Publish it as a release
+    needs: build
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: "3.13"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        with:
+          name: orbis-sandbox-python
+          path: box
+      - name: Check that ORBIS accepts it
+        run: |
+          python -m pip install -q -e ".[sandbox]"
+          python -m orbis sandbox install --file "box/orbis-python-$PYTHON_VERSION-wasi.zip"
+          python -m orbis sandbox test
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "sandbox-python-$PYTHON_VERSION" "box/orbis-python-$PYTHON_VERSION-wasi.zip" \
+            --target "$GITHUB_SHA" --prerelease --latest=false \
+            --title "Python $PYTHON_VERSION for the sandbox" \
+            --notes "Python $PYTHON_VERSION compiled to WebAssembly by this repository's workflow sandbox-python.yml. 'orbis sandbox install' downloads and checks it. This is not a version of ORBIS."

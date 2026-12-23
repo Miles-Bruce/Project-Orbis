@@ -27,10 +27,14 @@ from .contracts import (
     FileMatches,
     FilesUnchanged,
     JsonMatchesSchema,
+    ProgramOutput,
     VerifierSpec,
 )
 from .errors import WorkspaceError
 from .paths import within_write_paths
+from .programs import ProgramRunner
+from .sandbox import SandboxError
+from .trace import safe
 from .workspace import Workspace
 
 MAX_VERIFY_BYTES = 5_000_000
@@ -129,8 +133,37 @@ def _unchanged(spec: FilesUnchanged, ws: Workspace, start: Mapping[str, str] | N
     return CheckResult(label, False, shown)
 
 
-def check_one(spec: VerifierSpec, ws: Workspace, start: Mapping[str, str] | None = None) -> CheckResult:
-    """Run one verifier. ``start`` is ``{path: sha256}`` of the workspace when the run began."""
+def _program_output(spec: ProgramOutput, ws: Workspace, programs: ProgramRunner | None) -> CheckResult:
+    """Each case in a fresh box, until one is wrong. The program never sees what it should print, and the
+    detail names only the input."""
+    label = f"{spec.type} {spec.path}"
+    if programs is None:
+        return CheckResult(label, False, "this run may not run programs")
+    if not ws.resolve(spec.path).is_file():
+        return CheckResult(label, False, "file does not exist")
+    for n, case in enumerate(spec.cases, 1):
+        given = f" (input: {safe(case.input, 200)})" if case.input else ""
+        which = f"case {n} of {len(spec.cases)}{given}"
+        result = programs.run(spec.path, ws, case.input)
+        if result.ended != "exit" or result.code != 0:
+            said = result.stderr.strip().splitlines()[-1:]
+            return CheckResult(
+                label, False, f"{which}: {result.describe()}", tuple(safe(line, 500) for line in said)
+            )
+        actual, expected = _normalize(result.stdout), _normalize(case.output)
+        if actual != expected:
+            return CheckResult(label, False, f"{which}: {_first_difference(actual, expected)}")
+    return CheckResult(label, True, f"it prints what it should in all {len(spec.cases)} case(s)")
+
+
+def check_one(
+    spec: VerifierSpec,
+    ws: Workspace,
+    start: Mapping[str, str] | None = None,
+    programs: ProgramRunner | None = None,
+) -> CheckResult:
+    """Run one verifier. ``start`` is ``{path: sha256}`` of the workspace when the run began. ``programs``
+    runs the agent's programs in the sandbox, if this run may do that."""
     if isinstance(spec, AgentReview):  # needs a model, so only the harness can run it; never passes here
         return CheckResult(f"{spec.type} {spec.agent}", False, "the review did not run")
     label = spec.type if isinstance(spec, FilesUnchanged) else f"{spec.type} {spec.path}"
@@ -177,12 +210,17 @@ def check_one(spec: VerifierSpec, ws: Workspace, start: Mapping[str, str] | None
             return CheckResult(label, bool(result["passed"]), str(result["detail"]))
         if isinstance(spec, FilesUnchanged):
             return _unchanged(spec, ws, start)
-    except (WorkspaceError, _CheckError) as exc:
+        if isinstance(spec, ProgramOutput):
+            return _program_output(spec, ws, programs)
+    except (WorkspaceError, _CheckError, SandboxError) as exc:
         return CheckResult(label, False, str(exc))
     return CheckResult(label, False, f"unsupported verifier {spec.type!r}")
 
 
 def run_verifiers(
-    specs: Sequence[VerifierSpec], ws: Workspace, start: Mapping[str, str] | None = None
+    specs: Sequence[VerifierSpec],
+    ws: Workspace,
+    start: Mapping[str, str] | None = None,
+    programs: ProgramRunner | None = None,
 ) -> list[CheckResult]:
-    return [check_one(spec, ws, start) for spec in specs]
+    return [check_one(spec, ws, start, programs) for spec in specs]
