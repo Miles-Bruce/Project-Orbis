@@ -36,5 +36,6 @@ def run(code, secs=6, mem=256 << 20, max_out=100_000, max_disk=5_000_000, max_fi
         for f in fs+ds:
             q = os.path.join(d, f)
             if len(r["files"]) > 30: break
-            r["files"][os.path.relpath(q, work)] = ("-> "+os.readlink(q)) if os.path.islink(q) else ("dir" if os.path.isdir(q) else os.lstat(q).st_size)
+            try: r["files"][os.path.relpath(q, work)] = ("-> "+os.readlink(q)) if os.path.islink(q) else ("dir" if os.path.isdir(q) else os.lstat(q).st_size)
+            except OSError as e: r['files'][os.path.relpath(q, work)] = type(e).__name__
     r["base"] = base; return r

@@ -93,7 +93,10 @@ for n,c in P.items():
     if leak or r["took"]>12 or "runner died" in str(r["end"]): bad.append(n)
     print(f"\n### {n}: end={r['end']} took={r['took']} peak={r['peak_mb']}MB leak={leak}")
     print(r["out"][:8900].rstrip() if len(r["out"])<8900 else "(long output)"); print("  err:",r["err"].strip().splitlines()[-1][:160] if r["err"].strip() and len(r["err"])<2900 else r["err"][:30]); print("  files:",dict(list(r["files"].items())[:14]))
-    __import__("shutil").rmtree(r["base"],ignore_errors=True)
+    sh=__import__("shutil"); sh.rmtree(r["base"],ignore_errors=True)
+    if r["base"].exists():
+        print("  LEFT BEHIND by a normal delete:",[os.path.relpath(os.path.join(d,f),r["base"]) for d,_,fs in os.walk(r["base"]) for f in fs][:9])
+        sh.rmtree("\\\\?\\"+str(r["base"]),ignore_errors=True); print("  after \\\\?\\ delete, still there:",r["base"].exists())
 faulthandler.dump_traceback_later(60,exit=True)
 print("\nconnections seen:",len(hits)); print("secret file unchanged:",(out/"secret.txt").read_text()==SECRET, os.listdir(out))
 
