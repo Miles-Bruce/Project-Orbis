@@ -72,7 +72,7 @@ ever show "better".
 | 1 | A real comparison on a small local model, with expectations written down first | Later; needs the owner's yes to a download |
 | 2 | The record of versions | Built |
 | 3 | Tasks kept apart (*held out*), and an agent that proposes instructions | Built, tested offline |
-| 4 | Skills | After decision 4 |
+| 4 | Skills | [Proposed](milestone-7-skills.md) |
 
 ## Exit test
 

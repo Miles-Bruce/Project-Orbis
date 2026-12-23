@@ -329,6 +329,7 @@ Project-Orbis/
 │   ├── workspace.py         # layer 1: per-run folder, path jail, quotas
 │   ├── verify.py            # layer 6: verifiers
 │   ├── team.py              # the agent registry and who may use whom (M4)
+│   ├── skills.py            # instructions that several agents share (M7)
 │   ├── compare.py           # is a new version of an agent better, or lucky? (M7)
 │   ├── propose.py           # an agent proposes instructions for another one (M7)
 │   ├── delegation.py        # the delegate tool: form, slices, files, charging, after a crash (M4)

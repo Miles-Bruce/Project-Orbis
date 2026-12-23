@@ -1,0 +1,10 @@
+# The old version from examples/compare, with a skill in place of its own instructions.
+orbis_genome: "1"
+name: reporter
+version: 0.3.0
+purpose: Writes one-line reports from small tables.
+skills:
+  - path: read-tables    # relative to this file
+    sha256: e83f2c0789778eee9b2bd8b653c270cd3ffb55f9576c5d2fb3a1a6c222c7677e
+model: {provider: anthropic, model: claude-opus-5-5, max_output_tokens: 4000}
+tools: [read_file, write_file]
