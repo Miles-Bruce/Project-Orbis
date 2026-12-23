@@ -13,9 +13,11 @@ import yaml
 
 from orbis import compare
 from orbis.cli import main
-from orbis.compare import LUCK, Row, chance_of, chance_of_fewer_tokens, changes, judge
+from orbis.compare import LUCK, Given, Row, chance_of, chance_of_fewer_tokens, changes, judge
 from orbis.contracts import Suite, load_suite
 from orbis.errors import ContractError
+from orbis.harness import Harness
+from orbis.store import Store
 
 from .conftest import EXAMPLES, make_genome
 
@@ -313,8 +315,143 @@ def test_a_model_can_not_fake_the_report_through_its_answer() -> None:
     got = judge(suite(1), ["t"], [*rows("t", "old", 0, 1), bad])
     report = {
         "old": {"agent": "a@0.1.0"}, "new": {"agent": "a@0.2.0"}, "gained": [], "changed_fields": [],
-        "summary": {"t": {}}, "scripted": False, **got,
+        "summary": {"t": {}}, "scripted": False, "comparison_id": "c",
+        "record_intact": True, **got,
     }  # fmt: skip
     lines = compare.render(report)
     assert [ln for ln in lines if ln.startswith("verdict:")] == ["verdict: incomplete"]
     assert not any("\x1b" in ln or "\n" in ln for ln in lines)
+
+
+# ------------------------------------------------------------------------------------ the record of versions
+
+
+def example() -> Given:
+    return compare.load(HERE / "suite.yaml", HERE / "old.yaml", HERE / "new.yaml")
+
+
+def pretend(
+    monkeypatch: pytest.MonkeyPatch, passes: dict[str, int], status: str = "failed", reason: str = ""
+) -> None:
+    """Runs that end at once: each side passes its first ``passes[side]`` rounds of every task."""
+
+    def one(harness: Any, given: Any, name: str, task: Any, side: Any, number: int, scripts: Any) -> Row:
+        if number <= passes[side]:
+            return Row(name, side, number, "r", "succeeded", "", 100, 0.0, 1.0, 0, "h")
+        return Row(name, side, number, "r", status, reason, 100, 0.0, 1.0, 0, "h")
+
+    monkeypatch.setattr(compare, "_one", one)
+
+
+def test_a_repeated_comparison_has_to_show_more(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """5 of 5 instead of 2 of 5, on both tasks: enough on the first tries only."""
+    pretend(monkeypatch, {"old": 2, "new": 5})
+    with Harness(state_dir=tmp_path) as harness:
+        reports = [compare.run(harness, example()) for _ in range(9)]
+    chance = reports[0]["chance_if_equal_at_least"]
+    assert [r["try"] for r in reports] == list(range(1, 10))
+    assert [r["verdict"] == "better" for r in reports] == [chance <= LUCK / n for n in range(1, 10)]
+    assert reports[0]["verdict"] == "better" and reports[-1]["verdict"] == "no difference shown"
+    assert "after 9 tries" in reports[-1]["why"][0]
+    # Bad news needs no extra proof.
+    pretend(monkeypatch, {"old": 5, "new": 2})
+    with Harness(state_dir=tmp_path) as harness:
+        assert compare.run(harness, example())["verdict"] == "worse"
+
+
+def test_what_counts_as_a_try(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    given = example()
+    with Harness(state_dir=tmp_path) as harness:
+        store = harness.store
+
+        def tries(g: Given = given) -> int:
+            return compare.tries(store, g)
+
+        pretend(monkeypatch, {"old": 0, "new": 0}, "failed", "model error: the server is down")
+        compare.run(harness, given)
+        assert tries() == 1  # says nothing about the agents
+
+        def stop(*args: Any) -> Row:
+            raise KeyboardInterrupt
+
+        monkeypatch.setattr(compare, "_one", stop)
+        with pytest.raises(KeyboardInterrupt):
+            compare.run(harness, given)
+        assert tries() == 2  # a person stopped it, perhaps because it went badly
+
+        pretend(monkeypatch, {"old": 0, "new": 0}, "cancelled")
+        compare.run(harness, given)
+        assert tries() == 3
+
+        def old(**change: Any) -> Given:
+            return Given(given.suite, given.tasks, given.old.model_copy(update=change), given.new)
+
+        assert tries(old(version="9.9.9")) == 3  # a new number alone doesn't start a new count
+        assert tries(old(instructions="Something else.")) == 1
+        one_task = dict(list(given.tasks.items())[:1])
+        assert tries(Given(given.suite, one_task, given.old, given.new)) == 3  # shares a task
+        assert tries(Given(given.suite, {}, given.old, given.new)) == 1
+
+
+def test_scripted_comparisons_are_listed_but_never_counted_or_accepted(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    state = ["--state-dir", str(tmp_path)]
+    assert main([*state, "comparisons", "list"]) == 0 and "no comparisons yet" in capsys.readouterr().out
+    assert main([*state, "compare", *FILES, *SCRIPTS, "--json"]) == 0
+    report = json.loads(capsys.readouterr().out)
+    assert main([*state, "comparisons", "list"]) == 0
+    line = capsys.readouterr().out
+    assert (
+        report["comparison_id"] in line and "better (scripted)" in line and "0.1.0 -> reporter@0.2.0" in line
+    )
+    with Store(tmp_path) as store:
+        assert compare.tries(store, example()) == 1
+        assert store.comparison_log()[-1].hash == report["record_hash"]
+        assert len(store.comparison_log()[-1].payload["runs"]) == 20
+    assert main([*state, "comparisons", "accept", report["comparison_id"], "--by", "Asha"]) == 2
+    assert "scripted" in capsys.readouterr().err
+
+
+def test_accepting_is_written_down_once_and_changes_no_file(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    before = {p: p.read_bytes() for p in HERE.rglob("*.yaml")}
+    state = ["--state-dir", str(tmp_path)]
+    pretend(monkeypatch, {"old": 0, "new": 5})
+    assert main([*state, "compare", *FILES, "--yes", "--json"]) == 0
+    found = json.loads(capsys.readouterr().out)["comparison_id"]
+    say = [*state, "comparisons", "accept", found, "--by", "Asha", "--note", "reads the table\x1b[2J"]
+    assert main(say) == 0 and "better" in capsys.readouterr().out
+    assert main(say) == 2 and "accepted already" in capsys.readouterr().err
+    assert main([*state, "comparisons", "accept", "nothing", "--by", "Asha"]) == 2
+    capsys.readouterr()
+    assert main([*state, "comparisons", "list"]) == 0
+    out = capsys.readouterr().out
+    assert "accepted by Asha: reads the table" in out and "\x1b" not in out
+    assert {p: p.read_bytes() for p in HERE.rglob("*.yaml")} == before
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        "DELETE FROM comparison_log WHERE seq = 2",
+        "DELETE FROM comparison_log WHERE seq = (SELECT max(seq) FROM comparison_log)",
+        "DELETE FROM comparison_log",
+        "UPDATE comparison_log SET payload = replace(payload, 'no difference shown', 'better')",
+    ],
+)
+def test_a_changed_record_is_noticed(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch, change: str
+) -> None:
+    pretend(monkeypatch, {"old": 5, "new": 5})
+    with Harness(state_dir=tmp_path) as harness:
+        for _ in range(2):
+            compare.run(harness, example())
+        assert harness.store.verify_comparison_log().checked == 4
+        harness.store._conn.execute(change)
+        assert not harness.store.verify_comparison_log().ok
+        report = compare.run(harness, example())
+        assert not report["record_intact"] and "WARNING" in "\n".join(compare.render(report))
+    assert main(["--state-dir", str(tmp_path), "comparisons", "list"]) == 1
+    assert "this record was changed" in capsys.readouterr().err

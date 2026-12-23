@@ -13,6 +13,8 @@ file formats, commands or the library API.
   times each, and a rule fixed beforehand says whether the new one is better, cheaper, worse, or not shown to be
   different. It names gained powers first, changes no file, and starts no real model without `--yes`.
   [Example](examples/compare/README.md).
+- `orbis comparisons list` and `accept`: a hash-chained record of every comparison and of the versions a person
+  accepted. Repeating a comparison raises the bar, so trying until something wins doesn't work.
 - A new file type, the suite (`orbis_suite`), for `orbis validate` and `orbis schema` too.
 
 ## [0.5.0] - 2026-12-23

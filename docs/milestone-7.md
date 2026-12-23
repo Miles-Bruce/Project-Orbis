@@ -48,6 +48,10 @@ tasks add up):
 | 60% to 90% | 5% | 29% | 62% | 80% |
 | 30% to 90% | 37% | 82% | 99% | 100% |
 
+**Trying again raises the bar.** The 5% is shared by all tries against the same old version on the same tasks: on the
+second try luck may have 2.5%, on the fifth 1%. Otherwise, whoever tries twenty changes finds a "better" one by luck.
+A comparison that is stopped halfway is a try too.
+
 So a small improvement needs many runs or many tasks. `orbis compare` says beforehand when a suite is too small to
 ever show "better".
 
@@ -66,8 +70,8 @@ ever show "better".
 |---|---|---|
 | 0 | The suite file, `orbis compare`, the rule and the report; tested offline | Built |
 | 1 | A real comparison on a small local model, with expectations written down first | Later; needs the owner's yes to a download |
-| 2 | The record of versions | Next |
-| 3 | Tasks kept apart (*held out*), and an agent that proposes instructions | After step 2 |
+| 2 | The record of versions | Built |
+| 3 | Tasks kept apart (*held out*), and an agent that proposes instructions | Next |
 | 4 | Skills | After decision 4 |
 
 ## Exit test
@@ -83,14 +87,14 @@ ever show "better".
 
 | ID | Threat | Defence |
 |---|---|---|
-| T56 | **A change is accepted because it was lucky** | The rule is fixed in the suite before the runs; an exact test; "no difference shown" is a normal answer. **Residual:** repeating a comparison until it wins. Step 2 counts repeats |
+| T56 | **A change is accepted because it was lucky** | The rule is fixed in the suite before the runs; an exact test; "no difference shown" is a normal answer. All tries share the 5%. **Residual:** a new state folder starts a new count |
 | T57 | **A "better" agent is better because it may do more** | Every changed field is listed, and gained powers first. More refused tool calls block the verdict |
 | T58 | **A comparison spends more than expected** | The most it can cost and take is printed first, and nothing runs without `--yes` |
 | T59 | **A proposed agent carries hidden instructions** *(step 3)* | Only the instructions may change; the whole difference is shown with hidden characters visible; a person accepts it |
 
 ## Status, 2026-12-23
 
-**Step 0 is built:** [compare.py](../src/orbis/compare.py) and
+**Steps 0 and 2 are built:** [compare.py](../src/orbis/compare.py) and
 [the example](../examples/compare/README.md).
 
 - **Exit test 1:** met, in `tests/test_compare.py`. The false alarms are not simulated but added up over every
@@ -98,7 +102,11 @@ ever show "better".
 - **Exit tests 2 and 3:** not started. **No real model has been compared this way yet,** so nobody knows how
   useful the rule is in practice.
 
-**Known limits.** Repeating a comparison until it wins is not noticed yet (step 2). Comparisons that need a person's
+**The record** (step 2) is in `orbis.db`, in one hash-chained log: every comparison from its start, its verdict, and
+which version a person accepted. `orbis comparisons list` shows it and says if it was changed.
+
+**Known limits.** The count of tries is for one state folder: another folder, or a deleted `orbis.db`, starts at 1.
+Small edits to the old version start a new count too. Comparisons that need a person's
 yes, or memory, can't be made. A verdict holds for the tasks in the suite, not for other work.
 
 ## Open decisions

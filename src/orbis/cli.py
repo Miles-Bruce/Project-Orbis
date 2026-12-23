@@ -193,7 +193,12 @@ def cmd_compare(args: argparse.Namespace) -> int:
     scripts = compare.load_scripts(given, args.old_scripts, args.new_scripts) if args.old_scripts else None
     with _harness(args, agents=True) as harness:
         notes = sys.stderr if args.json else sys.stdout
-        for line in compare.plan(given, harness.policy, scripted=scripts is not None):
+        for line in compare.plan(
+            given,
+            harness.policy,
+            scripted=scripts is not None,
+            tries=1 if scripts else compare.tries(harness.store, given),
+        ):
             print(line, file=notes, flush=True)
         if scripts is None and not args.yes:
             print("Nothing was run. Add --yes to do it.", file=notes)
@@ -213,6 +218,49 @@ def cmd_compare(args: argparse.Namespace) -> int:
         with args.out.open("x", encoding="utf-8") as file:
             file.write(text + "\n")
     _print(text if args.json else "\n" + "\n".join(compare.render(report)))
+    return 0
+
+
+def cmd_comparisons_list(args: argparse.Namespace) -> int:
+    with _harness(args) as harness:
+        chain = harness.store.verify_comparison_log()
+        found = compare.history(harness.store)
+    if not found:
+        _print("no comparisons yet")
+    for past in found:
+        p = past.started.payload
+        day = time.strftime("%Y-%m-%d %H:%M", time.gmtime(past.started.ts))
+        verdict = past.verdict or "stopped before the end"
+        extra = " (scripted)" if p["scripted"] else f" (try {p['try']})" if p["try"] > 1 else ""
+        _print(
+            f"{past.id}  {day}  {safe(p['old']['agent'], 80)} -> {safe(p['new']['agent'], 80)}  "
+            f"on {safe(p['suite'])}: {verdict}{extra}"
+        )
+        if past.accepted:
+            who, note = (safe(past.accepted.payload[k], 200) for k in ("by", "note"))
+            _print(f"    accepted by {who}{': ' + note if note else ''}")
+    if not chain.ok:
+        print(
+            f"WARNING: this record was changed (entry {chain.first_bad_seq}: {chain.reason})", file=sys.stderr
+        )
+        return 1
+    return 0
+
+
+def cmd_comparisons_accept(args: argparse.Namespace) -> int:
+    with _harness(args) as harness:
+        found = [p for p in compare.history(harness.store) if p.id == args.comparison]
+        if not found:
+            raise ContractError(f"no comparison with id {args.comparison!r}")
+        past = found[0]
+        if past.finished:
+            _print(f"{safe(past.started.payload['new']['agent'], 80)}: {past.verdict}")
+            for line in past.finished.payload["gained"]:
+                _print(f"  CAREFUL: it {safe(line, 200)}")
+            for line in past.finished.payload["why"]:
+                _print(f"  - {safe(line, 300)}")
+        compare.accept(harness.store, past, args.by, args.note)
+        _print(f"written down: accepted by {safe(args.by)}. No file was changed.")
     return 0
 
 
@@ -920,6 +968,16 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--out", type=Path, help="also write the full report, with every run, to a new JSON file")
     p.add_argument("--json", action="store_true", help="print the full report as JSON")
     p.set_defaults(func=cmd_compare)
+
+    p = sub.add_parser("comparisons", help="the record of comparisons, and of which versions you accepted")
+    comparisons = p.add_subparsers(dest="comparisons_command", required=True)
+    q = comparisons.add_parser("list", help="every comparison, its verdict, and whether the record is intact")
+    q.set_defaults(func=cmd_comparisons_list)
+    q = comparisons.add_parser("accept", help="write down that you chose the new version (changes no file)")
+    q.add_argument("comparison", help="the comparison's id")
+    q.add_argument("--by", required=True, help="who decided")
+    q.add_argument("--note", default="", help="why")
+    q.set_defaults(func=cmd_comparisons_accept)
 
     p = sub.add_parser("resume", help="continue an interrupted run from its last checkpoint")
     p.add_argument("run", help="run id (or a unique part of it)")

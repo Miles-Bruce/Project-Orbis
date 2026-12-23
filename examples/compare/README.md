@@ -19,6 +19,7 @@ comparison works, not that the new instructions help a real model.**
 - It uses 61% more tokens, because it reads the table. Set `max_token_increase` to 0.2, and the verdict becomes
   "mixed". Such a limit belongs in the file **before** the first run; changing it afterwards to get the verdict
   you want makes the comparison worthless.
+- `orbis comparisons list` shows this comparison, and every other one.
 - Set `runs` to 1, and ORBIS says that this can never show anything.
 
 With real models, leave out the two script folders. ORBIS then prints the most it can cost and stops. Add `--yes` to
