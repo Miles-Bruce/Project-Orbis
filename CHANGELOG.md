@@ -39,11 +39,8 @@ Milestone 4, agent teams ([plan](docs/milestone-4.md)), on the branch `m4-agent-
 
 ### Fixed
 
-Found by trying to break the code (branch `night-review`); the first two affect earlier versions too:
+Found by trying to break the code (branch `night-review`):
 
-- Text that isn't valid Unicode (half of a surrogate pair, which JSON can carry) in a model's reply, a tool's
-  output or a path stopped a run with an internal error. It is now replaced, or refused in a path.
-- Unusual line separators (such as U+2028) in a model's text made a recording unreadable.
 - Secrets are redacted in dictionary keys too, not only in values.
 - A reviewer's verdict that gives a key twice ("fail" and "pass") no longer counts as a pass.
 - A damaged recording without a provider or model is refused with a clear message.
@@ -56,7 +53,7 @@ Found by trying to break the code (branch `night-review`); the first two affect 
 
 ## [0.4.0] - 2026-12-23
 
-Prepared, not published yet. Release notes: [docs/releases/v0.4.0.md](docs/releases/v0.4.0.md).
+Release notes: [docs/releases/v0.4.0.md](docs/releases/v0.4.0.md).
 
 Milestone 3, the memory store ([plan and acceptance status](docs/milestone-3.md#acceptance-status-2026-12-23)).
 
@@ -122,6 +119,13 @@ Milestone 3, the memory store ([plan and acceptance status](docs/milestone-3.md#
 - The memory store's defaults are now 2 KiB average pieces (512 B to 16 KiB) and zstd level 19, chosen by the
   benchmark's fixed rule. First results, losses included:
   [evaluations/memory/results/2026-12-22-win11-laptop.md](evaluations/memory/results/2026-12-22-win11-laptop.md).
+
+### Fixed
+
+- Text that isn't valid Unicode (half of a surrogate pair, which JSON can carry) in a model's reply or a tool's
+  output stopped a run with an internal error. It is now replaced; in a path it is refused. v0.3.1 has this bug.
+- Unusual line separators (such as U+2028) in a model's text made a recording or an exported bundle unreadable.
+  v0.3.1 has this bug.
 
 ## [0.3.1] - 2026-12-22
 
