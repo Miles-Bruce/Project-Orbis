@@ -1,0 +1,25 @@
+# Three separate pieces of the same kind: the case a team is made for.
+orbis_task: "1"
+task_id: notes
+objective: For each meeting note (note1.txt, note2.txt, note3.txt), write who must do what by when.
+deliverables: [out1.txt, out2.txt, out3.txt]
+requirements: ["out<n>.txt is about note<n>.txt and has exactly two lines: 'Owner: <first name>' and 'Due: <YYYY-MM-DD>'."]
+inputs:
+  - path: note1.txt
+    content: |
+      Weekly meeting, 4 March 2026. The printer on floor 2 is broken again. Tom asked who can call the supplier.
+      Asha said she will do it, at the latest on 9 March. Tom will bring cake next week.
+  - path: note2.txt
+    content: |
+      Planning, 12 May 2026. The budget draft was due on 15 May, but Lena asked for more time. We agreed that Lena
+      sends the draft by 22 May. Omar reads it after that.
+  - path: note3.txt
+    content: |
+      Call on 30 June 2026. The garden needs new plants. Priya offered to order them, then Marc said he passes the
+      shop anyway, so Marc buys them, before 3 July or on that day. Priya waters them.
+allowed_tools: [read_file, write_file, delegate]
+limits: {max_steps: 30, max_tool_calls: 40, max_tokens: 200000, max_cost_usd: 0.01, timeout_seconds: 480, max_attempts: 2}
+verification:
+  - {type: file_matches, path: out1.txt, pattern: '\AOwner: Asha\s*\nDue: 2026-03-09\s*\Z'}
+  - {type: file_matches, path: out2.txt, pattern: '\AOwner: Lena\s*\nDue: 2026-05-22\s*\Z'}
+  - {type: file_matches, path: out3.txt, pattern: '\AOwner: Marc\s*\nDue: 2026-07-03\s*\Z'}

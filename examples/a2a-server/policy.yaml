@@ -1,0 +1,12 @@
+# An ORBIS harness policy for `orbis a2a serve` (Milestone 6): which programs on this computer may hand ORBIS
+# tasks, and what each may use. Everything not listed here is out of their reach.
+orbis_policy: "1"
+a2a_server:
+  port: 8650
+  callers:
+    example-client:
+      token_env: ORBIS_A2A_EXAMPLE_TOKEN   # the environment variable that holds this caller's token
+      agents:
+        writer: ../hello-file/agent.yaml   # relative to this file's folder
+      max_runs: 20                         # until the server is stopped (the default)
+      max_total_cost_usd: 1.00             # until the server is stopped (the default)

@@ -206,7 +206,7 @@ prints the most it can cost and does nothing more until you add `--yes`.
 | 2a | A worst-case team never goes over any limit of the root task | **Met** for turns, tool calls, tokens and cost; time by a shared deadline | `test_a_worst_case_team_never_goes_over_the_roots_limits`, `test_a_childs_time_is_part_of_its_callers` |
 | 2b | An endless chain of helpers is stopped | **Met** | `test_helpers_of_helpers_need_the_operators_depth`, `test_work_cannot_go_in_circles`, `test_the_number_of_child_runs_is_capped`, `test_the_same_work_is_not_asked_twice` |
 | 2c | A helper can't get a tool, a file or memory its caller's task doesn't allow | **Met** | `test_a_helper_cannot_get_a_tool_the_task_does_not_allow`, `test_files_are_handed_over_and_the_helper_sees_no_others`, `test_forms_that_break_a_rule_start_nothing`, `test_memory_never_reaches_a_helper_by_default` |
-| 3 | On real models, a team is compared with one agent | **Not met.** The program is ready; it needs a model that costs money or a large download (decision 8) | |
+| 3 | On real models, a team is compared with one agent | **Met on 2026-12-23, with a small free model.** The team passed everything, and so did one agent, with about a quarter to a third of the tokens. **For short tasks, use one agent.** Large tasks were not tested ([results](../evaluations/team/README.md)) | |
 
 Also known:
 

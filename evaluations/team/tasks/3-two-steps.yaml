@@ -1,0 +1,23 @@
+# Two steps, where the second needs the first one's result.
+orbis_task: "1"
+task_id: two-steps
+objective: Work out from orders.csv which customer spent the most, then write a letter to that customer.
+deliverables: [best.txt, letter.txt]
+requirements:
+  - "best.txt holds exactly one line: '<customer>: <total amount>', for the customer with the highest total."
+  - "letter.txt starts with 'Dear <customer>,' and names the same total amount."
+inputs:
+  - path: orders.csv
+    content: |
+      customer,amount
+      Ivy,40
+      Noor,95
+      Ivy,70
+      Sam,100
+      Noor,20
+      Ivy,30
+allowed_tools: [read_file, write_file, delegate]
+limits: {max_steps: 30, max_tool_calls: 40, max_tokens: 200000, max_cost_usd: 0.01, timeout_seconds: 480, max_attempts: 2}
+verification:
+  - {type: file_matches, path: best.txt, pattern: '\AIvy: 140\s*\Z'}
+  - {type: file_contains_all, path: letter.txt, texts: ["Dear Ivy,", "140"]}

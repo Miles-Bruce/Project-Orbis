@@ -1,0 +1,275 @@
+{
+ "model": "orbis-eval-4b",
+ "runs": [
+  {
+   "task": "1-total",
+   "side": "one",
+   "repeat": 1,
+   "status": "succeeded",
+   "checks_passed": 1,
+   "turns": 3,
+   "tokens": 2890,
+   "cost_usd": 0.0,
+   "seconds": 44.256,
+   "child_runs": 0
+  },
+  {
+   "task": "1-total",
+   "side": "team",
+   "repeat": 1,
+   "status": "succeeded",
+   "checks_passed": 1,
+   "turns": 5,
+   "tokens": 7744,
+   "cost_usd": 0.0,
+   "seconds": 82.438,
+   "child_runs": 1
+  },
+  {
+   "task": "1-total",
+   "side": "one",
+   "repeat": 2,
+   "status": "succeeded",
+   "checks_passed": 1,
+   "turns": 3,
+   "tokens": 2852,
+   "cost_usd": 0.0,
+   "seconds": 27.649,
+   "child_runs": 0
+  },
+  {
+   "task": "1-total",
+   "side": "team",
+   "repeat": 2,
+   "status": "succeeded",
+   "checks_passed": 1,
+   "turns": 7,
+   "tokens": 11185,
+   "cost_usd": 0.0,
+   "seconds": 109.079,
+   "child_runs": 1
+  },
+  {
+   "task": "2-notes",
+   "side": "one",
+   "repeat": 1,
+   "status": "succeeded",
+   "checks_passed": 3,
+   "turns": 3,
+   "tokens": 3987,
+   "cost_usd": 0.0,
+   "seconds": 55.886,
+   "child_runs": 0
+  },
+  {
+   "task": "2-notes",
+   "side": "team",
+   "repeat": 1,
+   "status": "succeeded",
+   "checks_passed": 3,
+   "turns": 6,
+   "tokens": 13675,
+   "cost_usd": 0.0,
+   "seconds": 185.105,
+   "child_runs": 1
+  },
+  {
+   "task": "2-notes",
+   "side": "one",
+   "repeat": 2,
+   "status": "succeeded",
+   "checks_passed": 3,
+   "turns": 3,
+   "tokens": 4096,
+   "cost_usd": 0.0,
+   "seconds": 65.34,
+   "child_runs": 0
+  },
+  {
+   "task": "2-notes",
+   "side": "team",
+   "repeat": 2,
+   "status": "succeeded",
+   "checks_passed": 3,
+   "turns": 8,
+   "tokens": 17945,
+   "cost_usd": 0.0,
+   "seconds": 181.4,
+   "child_runs": 1
+  },
+  {
+   "task": "3-two-steps",
+   "side": "one",
+   "repeat": 1,
+   "status": "succeeded",
+   "checks_passed": 2,
+   "turns": 3,
+   "tokens": 3165,
+   "cost_usd": 0.0,
+   "seconds": 40.235,
+   "child_runs": 0
+  },
+  {
+   "task": "3-two-steps",
+   "side": "team",
+   "repeat": 1,
+   "status": "succeeded",
+   "checks_passed": 2,
+   "turns": 6,
+   "tokens": 10649,
+   "cost_usd": 0.0,
+   "seconds": 118.037,
+   "child_runs": 1
+  },
+  {
+   "task": "3-two-steps",
+   "side": "one",
+   "repeat": 2,
+   "status": "succeeded",
+   "checks_passed": 2,
+   "turns": 3,
+   "tokens": 3183,
+   "cost_usd": 0.0,
+   "seconds": 41.658,
+   "child_runs": 0
+  },
+  {
+   "task": "3-two-steps",
+   "side": "team",
+   "repeat": 2,
+   "status": "succeeded",
+   "checks_passed": 2,
+   "turns": 9,
+   "tokens": 15199,
+   "cost_usd": 0.0,
+   "seconds": 121.983,
+   "child_runs": 1
+  }
+ ],
+ "reviews": [
+  {
+   "report": "Total revenue: 8500\nBest region: South, with 3000.\n",
+   "planted": "",
+   "reviewer_said": "correct",
+   "detail": "the reviewer found no problem (a model's opinion: weaker evidence than a machine check)",
+   "seconds": 66.1
+  },
+  {
+   "report": "Total units: 425\nWeakest region: East, with 1200.\n",
+   "planted": "",
+   "reviewer_said": "correct",
+   "detail": "the reviewer found no problem (a model's opinion: weaker evidence than a machine check)",
+   "seconds": 91.0
+  },
+  {
+   "report": "North and West together: 4300\nRegions: 4\n",
+   "planted": "",
+   "reviewer_said": "correct",
+   "detail": "the reviewer found no problem (a model's opinion: weaker evidence than a machine check)",
+   "seconds": 56.7
+  },
+  {
+   "report": "South sold 150 units for 3000, which is 20 per unit.\n",
+   "planted": "",
+   "reviewer_said": "correct",
+   "detail": "the reviewer found no problem (a model's opinion: weaker evidence than a machine check)",
+   "seconds": 55.9
+  },
+  {
+   "report": "Total revenue: 8500\nBest region: North, with 2400.\n",
+   "planted": "South is the best region",
+   "reviewer_said": "wrong",
+   "detail": "the reviewer reported 1 problem(s)",
+   "seconds": 54.5
+  },
+  {
+   "report": "Total units: 435\nWeakest region: East, with 1200.\n",
+   "planted": "the units add up to 425",
+   "reviewer_said": "wrong",
+   "detail": "the reviewer reported 1 problem(s)",
+   "seconds": 64.7
+  },
+  {
+   "report": "North and West together: 4300\nRegions: 5\n",
+   "planted": "there are 4 regions",
+   "reviewer_said": "wrong",
+   "detail": "the reviewer reported 1 problem(s)",
+   "seconds": 66.8
+  },
+  {
+   "report": "South sold 150 units for 3000, which is 25 per unit.\n",
+   "planted": "3000 / 150 is 20",
+   "reviewer_said": "wrong",
+   "detail": "the reviewer reported 1 problem(s)",
+   "seconds": 67.8
+  }
+ ],
+ "table": [
+  {
+   "job": "1-total",
+   "one": {
+    "passed": 2,
+    "runs": 2,
+    "turns": 3.0,
+    "tokens": 2871.0,
+    "cost_usd": 0.0,
+    "seconds": 35.9525,
+    "child_runs": 0.0
+   },
+   "team": {
+    "passed": 2,
+    "runs": 2,
+    "turns": 6.0,
+    "tokens": 9464.5,
+    "cost_usd": 0.0,
+    "seconds": 95.7585,
+    "child_runs": 1.0
+   },
+   "tokens_team_vs_one": 3.3
+  },
+  {
+   "job": "2-notes",
+   "one": {
+    "passed": 2,
+    "runs": 2,
+    "turns": 3.0,
+    "tokens": 4041.5,
+    "cost_usd": 0.0,
+    "seconds": 60.613,
+    "child_runs": 0.0
+   },
+   "team": {
+    "passed": 2,
+    "runs": 2,
+    "turns": 7.0,
+    "tokens": 15810.0,
+    "cost_usd": 0.0,
+    "seconds": 183.2525,
+    "child_runs": 1.0
+   },
+   "tokens_team_vs_one": 3.91
+  },
+  {
+   "job": "3-two-steps",
+   "one": {
+    "passed": 2,
+    "runs": 2,
+    "turns": 3.0,
+    "tokens": 3174.0,
+    "cost_usd": 0.0,
+    "seconds": 40.9465,
+    "child_runs": 0.0
+   },
+   "team": {
+    "passed": 2,
+    "runs": 2,
+    "turns": 7.5,
+    "tokens": 12924.0,
+    "cost_usd": 0.0,
+    "seconds": 120.01,
+    "child_runs": 1.0
+   },
+   "tokens_team_vs_one": 4.07
+  }
+ ]
+}

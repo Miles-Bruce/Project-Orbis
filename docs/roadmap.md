@@ -96,8 +96,9 @@ collective scope, local or generated benchmark corpora, and the AI-judge verifie
 ## M4: Bounded multi-agent teams (Agent Society v1)
 
 **Plan (approved 2026-12-23) and [status](milestone-4.md#acceptance-status-2026-12-23):**
-[milestone-4.md](milestone-4.md). Built on the branch `m4-agent-teams` with scripted models. The comparison with
-real models is still to do.
+[milestone-4.md](milestone-4.md). Built. On short tasks with one small real model, a team was not
+better than one agent and used 3 to 4 times the tokens ([results](../evaluations/team/README.md)). Larger tasks
+were not compared.
 
 - Agent registry with versioned genomes.
 - Delegation: a coordinator issues child Task Contracts with a budget slice and depth + 1.
@@ -114,7 +115,7 @@ real models is still to do.
 ## M5: One-command demo with live trace (the "wow" milestone)
 
 **Plan (approved 2026-12-23) and [status](milestone-5.md#acceptance-status-2026-12-23):**
-[milestone-5.md](milestone-5.md). Built on the branch `m5-demo`.
+[milestone-5.md](milestone-5.md). Built.
 
 - `orbis demo` runs a small team (for example coordinator, builder, reviewer) on a self-contained task.
 - **Live terminal view:** who is doing what, tool calls, verification results, tokens and cost per agent,
@@ -129,7 +130,8 @@ real models is still to do.
 
 ## M6: Interoperability
 
-**Plan (approved 2026-12-23):** [milestone-6.md](milestone-6.md).
+**Plan (approved 2026-12-23) and [status](milestone-6.md#status-2026-12-23):** [milestone-6.md](milestone-6.md).
+The first part is built: an A2A server for programs on the same computer. The rest is not started.
 
 - **A2A v1.0:** generate Agent Cards from genomes; accept A2A tasks (mapped onto Task Contracts so the same
   governance applies); delegate to external A2A agents as governed, high-risk tools.

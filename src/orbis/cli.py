@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import Any
 
 from . import __version__, demo
+from .a2a_server import CARD_PATH, build_server
 from .approvals import TerminalApprover
 from .bundle import BundleError, verify_bundle
 from .contracts import (
@@ -32,6 +33,7 @@ from .contracts import (
 from .errors import ContractError, OrbisError, ResumeRefused, RunNotFound
 from .harness import Harness, RunResult, default_state_dir
 from .live import LiveDisplay, LiveView, Screen, can_redraw
+from .local_http import ADDRESS
 from .mcp import inspect_server, tool_pin
 from .mcp_server import McpServerSession
 from .memory.store import MemoryStore
@@ -537,6 +539,36 @@ def cmd_mcp_serve(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_a2a_serve(args: argparse.Namespace) -> int:
+    """Answer A2A callers on this computer (M6)."""
+    state_dir = Path(args.state_dir or default_state_dir())
+    path = args.policy or state_dir / "policy.yaml"
+    if not path.is_file():
+        raise ContractError(
+            f"no harness policy at {path}; `orbis a2a serve` needs one with an a2a_server section (--policy)"
+        )
+    if args.script:
+        ScriptedAdapter.from_file(args.script)  # a broken script is an error now, not at the first call
+    server, service = build_server(
+        load_policy(path), path.resolve().parent, state_dir.resolve(), args.script, args.port
+    )
+    _print(
+        f"orbis a2a serve {__version__}: http://{ADDRESS}:{server.port}{CARD_PATH}\n"
+        f"Only programs on this computer with a token can call it. Callers: {', '.join(service.callers)}.\n"
+        + ("Scripted model (offline).\n" if args.script else "")
+        + "Ctrl+C stops it."
+    )
+    sys.stdout.flush()
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        _print("stopping")
+    finally:
+        server.server_close()
+        service.close()
+    return 0
+
+
 def _protocol_output() -> Any:
     """Keep stdout for protocol messages only (T37): take a private copy of it, then point file
     descriptor 1 and ``sys.stdout`` at stderr, so a stray print (ours, a library's or a child
@@ -983,6 +1015,14 @@ def build_parser() -> argparse.ArgumentParser:
     q = mem.add_parser("stats", help="sizes and savings per scope, with all overhead counted")
     q.add_argument("--json", action="store_true")
     q.set_defaults(func=cmd_memory_stats)
+
+    p = sub.add_parser("a2a", help="A2A: let programs on this computer hand ORBIS tasks")
+    a2a_sub = p.add_subparsers(dest="a2a_command", required=True)
+    q = a2a_sub.add_parser("serve", help="answer the callers listed in the policy, on 127.0.0.1 only")
+    q.add_argument("--policy", type=Path, help="harness policy (default: <state-dir>/policy.yaml)")
+    q.add_argument("--port", type=int, help="instead of the policy's port (0: any free one)")
+    q.add_argument("--script", type=Path, help="scripted model for every run (offline, free)")
+    q.set_defaults(func=cmd_a2a_serve)
 
     p = sub.add_parser("version", help="print the ORBIS version")
     p.set_defaults(func=cmd_version)

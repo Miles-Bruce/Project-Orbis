@@ -104,6 +104,25 @@ not available to A2A callers at all.
 | T54 | **The server is overloaded** by huge, slow or many requests | Limits on size, time and open connections; one run at a time, others are refused, not queued |
 | T55 | **An A2A caller tricks ORBIS into calling an address** | No push notifications; file links in messages are refused, never fetched |
 
+## Status, 2026-12-23
+
+Steps 0 to 3 are built, with the recommended answers below:
+[local_http.py](../src/orbis/local_http.py), [a2a_server.py](../src/orbis/a2a_server.py) and
+[the example](../examples/a2a-server/README.md).
+
+- **Exit test 1:** met, with a client program that uses nothing from ORBIS.
+- **Exit test 2:** met, in `tests/test_a2a_server.py`.
+- **Exit test 3:** met on 2026-12-23, by hand and not in CI. The official A2A client (`a2a-sdk` 1.4.1, Python
+  3.13) read the card, sent a task and got `TASK_STATE_COMPLETED` with its file. It also fetched and listed the
+  task, and turned this server's refusals (free text, an unknown task, cancelling a finished one, no token)
+  into its own matching errors. It ran in a temporary environment that has been deleted; ORBIS doesn't depend
+  on it.
+- **Exit test 4:** not started; it waits for decision 4.
+
+**Known limits.** Tasks are forgotten when the server stops (the runs stay in the run history). A program without a
+token can still fill the 16 connections for up to 15 seconds at a time, so it can make callers wait. While a caller
+waits for its answer, its connection stays open. Stopping the server cancels the running task before its next step.
+
 ## Open decisions
 
 | # | Question | Recommendation |

@@ -1,0 +1,8 @@
+orbis_genome: "1"
+name: reviewer
+version: 0.1.0
+purpose: Checks documents against the data they were made from, and reports what is wrong.
+instructions: >
+  Read every file first. Work out each number yourself before you compare it.
+model: {provider: ollama, model: orbis-eval-4b, max_output_tokens: 4000}
+tools: [read_file, write_file]

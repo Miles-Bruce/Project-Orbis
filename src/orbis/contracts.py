@@ -552,6 +552,53 @@ class McpServeSettings(_Strict):
         return value
 
 
+class A2ACaller(_Strict):
+    """One program that may call ORBIS over A2A (M6), and everything it may use."""
+
+    token_env: str = Field(
+        pattern=r"^[A-Z_][A-Z0-9_]{0,63}$",
+        description="The environment variable that holds this caller's token (at least 32 characters).",
+    )
+    agents: dict[Slug, str] = Field(
+        min_length=1,
+        description="The only agents this caller can choose: name -> agent genome file (relative paths are "
+        "relative to the policy file's folder).",
+    )
+    max_runs: int = Field(20, ge=1, le=1000, description="Most runs until the server is stopped.")
+    max_total_cost_usd: float = Field(
+        1.0,
+        ge=0,
+        description="Most estimated cost until the server is stopped. Each run's worst case is checked "
+        "against what is left before it starts.",
+    )
+    max_result_chars: int = Field(
+        50_000, ge=0, le=1_000_000, description="Most characters of deliverables returned for one task."
+    )
+
+    @field_validator("agents")
+    @classmethod
+    def _paths_given(cls, value: dict[str, str]) -> dict[str, str]:
+        for name, path in value.items():
+            if not path.strip():
+                raise ValueError(f"agent {name!r} needs a genome file path")
+        return value
+
+
+class A2AServerSettings(_Strict):
+    """``orbis a2a serve`` (M6). The server listens on this computer only (127.0.0.1); that is fixed in the
+    code, so there is no setting for it."""
+
+    port: int = Field(8650, ge=1024, le=65535)
+    callers: dict[Slug, A2ACaller] = Field(min_length=1, description="Who may call: name -> what it may use.")
+
+    @model_validator(mode="after")
+    def _own_tokens(self) -> A2AServerSettings:
+        names = [c.token_env.upper() for c in self.callers.values()]
+        if len(set(names)) != len(names):
+            raise ValueError("every caller needs its own token_env")
+        return self
+
+
 class MemoryGrant(_Strict):
     """Which memory scopes one agent may read and write (M3)."""
 
@@ -703,6 +750,11 @@ class HarnessPolicy(_Strict):
         exclude_if=_is_none,
         description="Settings for `orbis mcp serve`, ORBIS's own MCP server. Without them it won't start.",
     )
+    a2a_server: A2AServerSettings | None = Field(
+        None,
+        exclude_if=_is_none,
+        description="Settings for `orbis a2a serve` (M6). Without them it won't start.",
+    )
     memory: MemorySettings | None = Field(
         None,
         exclude_if=_is_none,
@@ -781,10 +833,11 @@ class HarnessPolicy(_Strict):
 
     def secret_names(self) -> list[str]:
         """Every environment variable whose value must be redacted: the configured list, each endpoint's
-        API key variable, and every variable passed to an MCP server."""
+        API key variable, every variable passed to an MCP server, and every A2A caller's token."""
         names = list(self.secret_env_vars)
         extra = [e.api_key_env for e in self.endpoints.values() if e.api_key_env]
         extra += [n for s in self.mcp_servers.values() for n in s.pass_env]
+        extra += [c.token_env for c in self.a2a_server.callers.values()] if self.a2a_server else []
         for name in extra:
             if name not in names:
                 names.append(name)

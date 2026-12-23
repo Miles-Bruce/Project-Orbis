@@ -36,6 +36,9 @@ Milestone 4, agent teams ([plan](docs/milestone-4.md)).
 - `orbis demo` (Milestone 5): a small team makes a report while you watch. Offline, free, no API key. The agents'
   words are pre-written, and it says so.
 - `orbis run --live` and `orbis resume --live`: one view that changes in place, for one agent or a team.
+- `orbis a2a serve` (Milestone 6, branch `m6-interop`): another program on this computer can hand ORBIS a task
+  over A2A 1.0. Off by default, on 127.0.0.1 only, a token for each caller, with its own agents and limits. No
+  new dependency. [Example](examples/a2a-server/README.md).
 
 ### Fixed
 

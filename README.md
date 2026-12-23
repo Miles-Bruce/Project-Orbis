@@ -32,10 +32,11 @@ improve over time. That is built step by step on top of this harness. See the [r
 > Milestone 3 is built and tested: a memory that lasts between runs, exact and split into scopes, with
 > keyword search and memory tools for agents ([details](#the-memory-store)). It has been tested with a
 > scripted model only.
-> Milestone 4 is built and tested with scripted models only: small agent teams on one budget, and a reviewer
-> agent ([details](#agent-teams)). **Whether a team does better work than one agent has not been shown.** A2A
-> interoperability is **planned, not built**. `orbis demo` (Milestone 5) shows a team at work, with pre-written
-> agents. Do not use ORBIS for anything important yet.
+> Milestone 4 is built and tested: small agent teams on one budget, and a reviewer agent
+> ([details](#agent-teams)). **A team has not been shown to do better work than one agent:** in a small test with
+> one local model, both passed short tasks and the team used 3 to 4 times the tokens. `orbis demo` (Milestone 5)
+> shows a team at work, with pre-written agents. Milestone 6 is begun: other programs on the same computer can
+> hand ORBIS a task over A2A. Do not use ORBIS for anything important yet.
 
 ## What works today
 
@@ -311,6 +312,12 @@ How it is kept safe and honest:
 Step-by-step, including adding it to Claude Code for free with a scripted model:
 [examples/mcp-server/](examples/mcp-server/).
 
+**Other programs on this computer, over A2A** (Milestone 6, in development): `orbis a2a serve` lets an agent
+that speaks [A2A 1.0](https://a2a-protocol.org/latest/specification/) hand ORBIS a task. It is off unless the
+policy has an `a2a_server` section, listens on 127.0.0.1 only, and needs a token for each caller. Each caller
+has its own agents and limits, and sees only its own tasks. Try it offline:
+[examples/a2a-server/](examples/a2a-server/README.md).
+
 ## Approving sensitive tool calls
 
 In a `supervised` run (the default), each call to a `sensitive` tool pauses the run and asks you in the
@@ -522,8 +529,9 @@ review can never be a task's only check.
 
 **Do you need a team? Often not.** With fixed scripts and small files, going through helpers took 1.3 to 2.2
 times as many tokens for the same result. It took fewer (0.45 times) only when each helper could keep a large
-file to itself ([measurements](docs/milestone-4.md#the-comparison-one-agent-or-a-team)). Whether real models
-do better work as a team is not measured yet.
+file to itself ([measurements](docs/milestone-4.md#the-comparison-one-agent-or-a-team)). On a small
+real model, a team and one agent both passed three short tasks, and the team used 3 to 4 times the tokens
+([results](evaluations/team/README.md)). Large tasks are not tested with a real model yet.
 
 ## Use it as a library
 
@@ -591,9 +599,11 @@ Full analysis: [docs/threat-model.md](docs/threat-model.md).
 
 ## Known limitations
 
-- One agent works at a time, also in a team. No A2A yet. Only local MCP servers (stdio) are supported.
-- Teams and reviews have been tested with scripted models only. A reviewer agent can be wrong or fooled. A
-  child run can't be resumed on its own, and tasks sent through `orbis mcp serve` can't use teams.
+- One agent works at a time, also in a team. A2A works only as a server for programs on the same computer
+  (`orbis a2a serve`); ORBIS can't hand work to outside agents. Only local MCP servers (stdio) are supported.
+- Teams and reviews have been tried with one small real model, on short tasks only. A reviewer agent can be
+  wrong or fooled. A child run can't be resumed on its own, and tasks sent through `orbis mcp serve` can't use
+  teams.
 - An evidence bundle holds one run. For a team it holds the root run, with the children's final hashes (and,
   if the run was recorded, their recordings), but not the children's own traces.
 - Tools run in the ORBIS process. That is fine for the two file tools, and it is why no tool can run

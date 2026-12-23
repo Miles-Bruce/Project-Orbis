@@ -1,0 +1,8 @@
+orbis_genome: "1"
+name: solo
+version: 0.1.0
+purpose: Writes short, exact documents from data files.
+instructions: >
+  Read the input files you need, write every deliverable with write_file, exactly in the form asked for, then reply with one sentence and no tool calls.
+model: {provider: ollama, model: orbis-eval-4b, max_output_tokens: 4000}
+tools: [read_file, write_file]
