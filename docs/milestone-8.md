@@ -154,6 +154,10 @@ Each step is its own pull request, and useful or testable by itself.
 | 4 | Live view, `orbis agents`, an example that runs free and offline | You can watch it and keep a good agent |
 | 5 | The real test (below) | Whether it is any good |
 
+**Status, 2026-12-24:** steps 0, 1 and 2 are built and tested with scripted models. `max_parallel` has no effect yet.
+Two details are stricter than planned: agents that already exist also get only low-risk tools in a created team, and an
+agent's note is its final message, not a separate file it has to write.
+
 ## Exit test
 
 1. **In CI, free, with pre-written answers:** a planner creates at least 5 specialists, some working at the same time,

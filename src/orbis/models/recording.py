@@ -213,8 +213,10 @@ class RecordingAdapter(ModelAdapter):
     def fallback_models(self) -> tuple[str, ...]:
         return self.inner.fallback_models()
 
-    def for_child(self, agent: str) -> ModelAdapter | None:
-        return self.inner.for_child(agent)  # the harness records the child, then embeds that recording
+    def for_child(self, agent: str, piece: str | None = None) -> ModelAdapter | None:
+        return (
+            self.inner.for_child(agent, piece) if piece else self.inner.for_child(agent)
+        )  # the harness records the child, then embeds that recording
 
     def complete(self, request: ModelRequest, *, timeout: float) -> ModelResponse:
         self.turn += 1
@@ -269,6 +271,7 @@ class ReplayAdapter(ModelAdapter):
         self.provider = str(header["provider"])
         self.model = str(header["model"])
         self.served = 0
+        self.children_left = list(self.extras["child_run"])
         self.children_served = 0
         self.divergences: list[str] = []
 
@@ -316,14 +319,16 @@ class ReplayAdapter(ModelAdapter):
     def fallback_models(self) -> tuple[str, ...]:
         return tuple(self.header.get("fallback_models") or ())
 
-    def for_child(self, agent: str) -> ReplayAdapter:
+    def for_child(self, agent: str, piece: str | None = None) -> ReplayAdapter:
         n = self.children_served
         self.children_served += 1
-        recorded = self.extras["child_run"]
-        if n >= len(recorded) or recorded[n].get("agent") != agent:
-            had = f"{recorded[n].get('agent')!r}" if n < len(recorded) else "none"
-            raise ReplayDiverged(f"replay diverged at child run {n + 1}: recorded {had}, now {agent!r}")
-        records = recorded[n].get("records")
+        recorded = next((c for c in self.children_left if c.get("piece") == piece), None)
+        if recorded is None or recorded.get("agent") != agent:
+            had = f"{recorded.get('agent')!r}" if recorded is not None else "none"
+            of = f" for the piece {piece!r}" if piece else ""
+            raise ReplayDiverged(f"replay diverged at child run {n + 1}{of}: recorded {had}, now {agent!r}")
+        self.children_left.remove(recorded)
+        records = recorded.get("records")
         if not isinstance(records, list):
             raise ReplayDiverged(f"recording child run {n + 1} has no valid recording")
         return ReplayAdapter.from_records(records, mode=self.mode, source=f"{self.source} (child {n + 1})")

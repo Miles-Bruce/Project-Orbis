@@ -68,6 +68,10 @@ ToolName = Annotated[
     ),
     AfterValidator(_check_tool_name),
 ]
+# An agent's own name. "new:" marks one that a planner created while ORBIS ran (M8). Agent files and policies
+# can't use the mark, so a created agent never has a name that somebody gave a permission to.
+CREATED = "new:"
+AgentName = Annotated[str, Field(pattern=r"^(?:new:)?[a-z0-9][a-z0-9-]{0,63}$")]
 McpToolKey = Annotated[str, Field(pattern=r"^[A-Za-z0-9_-]{1,64}$")]
 # Memory scopes (M3). In genomes and policy grants: "private" (the agent's own scope) or "project:<name>".
 # In the store itself, private scopes carry the agent's name: "private:<agent>" or "project:<name>".
@@ -434,7 +438,7 @@ class Skill(_Strict):
 
 class AgentGenome(_Strict):
     orbis_genome: Literal["1"]
-    name: Slug
+    name: AgentName
     version: str = Field(pattern=r"^\d+\.\d+\.\d+([-+][0-9A-Za-z.-]+)?$")
     purpose: str = Field(min_length=1, max_length=4000)
     instructions: str = Field("", max_length=20_000)
@@ -744,6 +748,34 @@ class TeamSettings(_Strict):
         return self
 
 
+class GenesisTemplate(_Strict):
+    """What every created agent is made from. Its creator can't go beyond it."""
+
+    model: ModelSpec
+    tools: list[ToolName] = Field(
+        default_factory=lambda: ["read_file", "write_file"],
+        min_length=1,
+        description="The most tools a created agent can have. Only low-risk ones, and no memory.",
+    )
+
+
+class GenesisSettings(_Strict):
+    """Agent Genesis (M8): which agents may create others, and how far that may go."""
+
+    planners: list[Slug] = Field(min_length=1, description="The agents that may use create_team.")
+    template: GenesisTemplate
+    max_agents: int = Field(
+        12, ge=1, le=100, description="Most child runs under one root task, corrections and reviews included."
+    )
+    max_parallel: int = Field(3, ge=1, le=16, description="Most agents working at the same time.")
+    max_share: float = Field(
+        0.7, gt=0, lt=1, description="Most of what the planner has left that one round of agents may use."
+    )
+    ask_first: bool = Field(
+        True, description="Show a person every team, with its new agents' instructions, before it starts."
+    )
+
+
 def _default_prices() -> dict[str, Price]:
     return {k: Price(input_per_mtok=i, output_per_mtok=o) for k, (i, o) in DEFAULT_PRICES.items()}
 
@@ -811,6 +843,11 @@ class HarnessPolicy(_Strict):
         exclude_if=_is_none,
         description="Agent teams (M4): the registry and who may use whom. Without it, no agent may delegate "
         "and no task may ask for a review.",
+    )
+    genesis: GenesisSettings | None = Field(
+        None,
+        exclude_if=_is_none,
+        description="Agents that create agents (M8). Without it, no agent may create others.",
     )
     secret_env_vars: list[str] = Field(
         default_factory=lambda: [
@@ -1031,6 +1068,8 @@ def load_genome(path: str | Path) -> AgentGenome:
     doc = load_document(path)
     if not isinstance(doc, AgentGenome):
         raise ContractError(f"{path} is not an agent genome (expected 'orbis_genome')")
+    if doc.name.startswith(CREATED):
+        raise ContractError(f"{path}: the name {doc.name!r} is only for agents created while ORBIS runs")
     return doc
 
 
