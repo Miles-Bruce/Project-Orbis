@@ -278,7 +278,7 @@ class ReplayAdapter(ModelAdapter):
         try:
             if p.stat().st_size > MAX_RECORDING_BYTES:
                 raise ContractError(f"recording {p} is larger than {MAX_RECORDING_BYTES} bytes")
-            lines = [ln for ln in p.read_text(encoding="utf-8").splitlines() if ln.strip()]
+            lines = [ln for ln in p.read_text(encoding="utf-8").split("\n") if ln.strip()]
         except OSError as exc:
             raise ContractError(f"cannot read recording {p}: {exc.strerror or exc}") from None
         try:
