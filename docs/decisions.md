@@ -2,6 +2,13 @@
 
 Each entry records what was decided, by whom, when, and why. Newest first.
 
+## D-026: plan for Milestone 7 accepted (owner, 2026-12-23)
+
+1. **The [plan](milestone-7.md) is accepted:** measure first (`orbis compare`), and only then let anything propose
+   changes. An agent may propose instructions only, and a person accepts them.
+2. **Step 0 is merged** after v0.5.0 is published, so it isn't part of that release.
+3. **The comparison with a real model is not decided yet.** It needs a download of about 3.3 GB.
+
 ## D-025: v0.5.0 published (owner, 2026-12-23)
 
 **v0.5.0 is published** as a pre-release ([notes](releases/v0.5.0.md)), with M4, M5 and M6's first part. The reason not to

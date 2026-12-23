@@ -1,7 +1,7 @@
 # Milestone 7: agents that get better, with proof
 
-> Status: **proposed on 2026-12-23.** The owner has not approved it yet. Step 0 is built on the branch
-> `m7-evolution`, because it is offline, needs no new dependency and is easy to undo. It is not merged.
+> Status: **the owner approved the plan on 2026-12-23** ([D-026](decisions.md)). The test with a real model (decision 2)
+> is left for later and needs its own yes. Step 0 is built.
 
 ## Goal
 
@@ -64,10 +64,10 @@ ever show "better".
 
 | Step | What | Now? |
 |---|---|---|
-| 0 | The suite file, `orbis compare`, the rule and the report; tested offline | Yes |
-| 1 | A real comparison on a small local model, with expectations written down first | After decision 2 |
-| 2 | The record of versions | After decision 1 |
-| 3 | Tasks kept apart (*held out*), and an agent that proposes instructions | After decision 3 |
+| 0 | The suite file, `orbis compare`, the rule and the report; tested offline | Built |
+| 1 | A real comparison on a small local model, with expectations written down first | Later; needs the owner's yes to a download |
+| 2 | The record of versions | Next |
+| 3 | Tasks kept apart (*held out*), and an agent that proposes instructions | After step 2 |
 | 4 | Skills | After decision 4 |
 
 ## Exit test
@@ -90,7 +90,7 @@ ever show "better".
 
 ## Status, 2026-12-23
 
-**Step 0 is built,** on the branch `m7-evolution`: [compare.py](../src/orbis/compare.py) and
+**Step 0 is built:** [compare.py](../src/orbis/compare.py) and
 [the example](../examples/compare/README.md).
 
 - **Exit test 1:** met, in `tests/test_compare.py`. The false alarms are not simulated but added up over every
@@ -105,8 +105,8 @@ yes, or memory, can't be made. A verdict holds for the tasks in the suite, not f
 
 | # | Question | Recommendation |
 |---|---|---|
-| 1 | Approve this plan? | Yes |
-| 2 | A real comparison: with a free local model, downloaded and deleted again as before? | **Yes, once.** About 3.3 GB. Without it nobody knows if the rule is useful in practice |
+| 1 | Approve this plan? | Yes. *(Approved)* |
+| 2 | A real comparison: with a free local model, downloaded and deleted again as before? | **Yes, once.** About 3.3 GB. Without it nobody knows if the rule is useful in practice. *(Not now; ask again)* |
 | 3 | Let an agent propose changes to another agent? | **Yes, but only its instructions,** and always with your yes. Not its tools, limits, model or policy |
 | 4 | Skills: our own format, or an existing open one? | **Look at the existing ones first,** when we get there. Not decided here |
 | 5 | Share improvements or memories between users ("collective memory")? | **Not in M7.** It means other people's text in your agents and your data at others. It needs its own plan |
