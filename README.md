@@ -171,6 +171,7 @@ ORBIS does before you pay for, or download, a real model. Run them from the repo
 | [memory](examples/memory/) | One run stores a note in memory (a person approves), a later run finds it | see [its README](examples/memory/README.md) |
 | [compare](examples/compare/) | Is a new version of an agent better, or was it lucky? | see [its README](examples/compare/README.md) |
 | [skills](examples/skills/) | Instructions that several agents share, in the open Agent Skills format | see [its README](examples/skills/README.md) |
+| [genesis](examples/genesis/) | A planner creates five specialists to compare three offers, in two rounds | see [its README](examples/genesis/README.md) |
 | [team](examples/team/) | A coordinator, a builder and a reviewer make one report on one budget | see [its README](examples/team/README.md) |
 
 To run the same task on a real model, leave out `--script` (see the next two sections).
@@ -593,6 +594,15 @@ genesis:
   needs have passed their checks. It gets their files and a short note from each.
 - **More rounds.** If something failed or is missing, the planner can ask for more agents, for just that part.
 - **No spreading.** Created agents can't create agents. They exist for one task, and the trace keeps their full text.
+- **Keep a good one.** `orbis agents` lists the agents that were created. `orbis agents keep <run-id> <name>` shows one's
+  full text and saves it as an agent file. Your policy stays as it is until you change it.
+
+Watch it for free, without an AI model, from the repository's top folder. ORBIS asks you before each of the two rounds:
+
+```bash
+orbis run examples/genesis/task.yaml --agent examples/genesis/agents/planner.yaml \
+  --policy examples/genesis/policy.yaml --script examples/genesis/script.yaml --live
+```
 
 Plan and status: [docs/milestone-8.md](docs/milestone-8.md).
 

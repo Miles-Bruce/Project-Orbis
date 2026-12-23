@@ -83,6 +83,8 @@ class Row:
     tokens: int = 0
     cost: float = 0.0
     ended: bool = False
+    piece: str = ""  # what it does in a created team; several rows can be the same agent
+    planned: bool = False  # a piece of a created team that nobody works on yet
 
 
 class LiveView:
@@ -92,12 +94,13 @@ class LiveView:
         self.title = clean(title, 80)
         self.clock = clock
         self.start = clock()
-        self.rows: dict[str, Row] = {}
+        self.rows: dict[str, Row] = {}  # by run; planned pieces by "<planner's run>/<piece>"
+        self.working: set[str] = set()  # the runs of a created team that are under way
         self.root: str | None = None
         self.state = "running"
         self.limits: dict[str, Any] = {}
         self.totals: tuple[int, int, float] | None = None  # the trace's own final count
-        self.latest: deque[str] = deque(maxlen=MAX_LATEST)
+        self.latest: deque[tuple[str, str]] = deque(maxlen=MAX_LATEST)  # (agent, what happened)
 
     def update(self, event: Event) -> None:
         p, t = event.payload, event.type
@@ -123,19 +126,30 @@ class LiveView:
             row.state = f"using {clean(p.get('name'), 40)}"
         elif t == "tool.completed":
             self.say(row, clean(p.get("summary"), 160))
+            self.nobody_else()
         elif t == "tool.denied":
             self.say(row, f"REFUSED {clean(p.get('name'), 40)}: {clean(p.get('reason'), 160)}")
         elif t == "tool.failed":
+            self.nobody_else()
             self.say(row, f"failed {clean(p.get('name'), 40)}: {clean(p.get('error'), 160)}")
         elif t == "approval.requested":
             row.state = "NEEDS YOUR YES"  # short, so that it is never cut off
             self.say(row, f"asks to use {clean(p.get('name'), 40)}")
         elif t in ("approval.granted", "approval.denied"):
             self.say(row, f"{clean(p.get('name'), 40)} {t.removeprefix('approval.')} by a person")
+        elif t == "agent.created":
+            self.say(row, f"created {clean(p.get('agent'), 68)}")
+        elif t == "team.planned":
+            self.plan(event.run_id, row, p)
+        elif t == "delegation.started" and p.get("kind") == "piece":
+            self.start_piece(event.run_id, row, p)
         elif t == "delegation.started":
             row.state = f"waiting for {clean(p.get('agent'), 24)}"
         elif t == "delegation.finished" and p.get("kind") == "review":
             self.review(p)
+        elif t == "delegation.finished" and p.get("kind") == "piece":
+            self.working.discard(str(p.get("child_run")))
+            row.state = self.team_state()
         elif t == "verification.started":
             row.state = "being checked"
         elif t == "verification.result":
@@ -147,6 +161,37 @@ class LiveView:
             self.say(row, f"{t.removeprefix('run.')}: {clean(p.get('reason'), 160)}")
         elif t == "run.finished":
             self.finish(event, row)
+
+    def plan(self, run_id: str, row: Row, p: dict[str, Any]) -> None:
+        """A row for every piece of the round, before anyone starts."""
+        for piece in p.get("pieces") or []:
+            needs = ", ".join(clean(n, 32) for n in piece.get("needs") or [])
+            self.rows[f"{run_id}/{piece.get('id')}"] = Row(
+                clean(piece.get("agent"), 68),
+                row.depth + 1,
+                f"waiting for {needs or 'its turn'}",
+                piece=clean(piece.get("id"), 32),
+                planned=True,
+            )
+
+    def start_piece(self, run_id: str, row: Row, p: dict[str, Any]) -> None:
+        """The piece's row becomes the row of the run that does it, and keeps its place."""
+        planned, child = f"{run_id}/{p.get('piece')}", str(p.get("child_run"))
+        if planned in self.rows and child not in self.rows:
+            self.rows = {child if key == planned else key: r for key, r in self.rows.items()}
+            self.rows[child].planned, self.rows[child].state = False, "starting"
+        self.working.add(child)
+        row.state = self.team_state()
+
+    def team_state(self) -> str:
+        n = len(self.working)
+        return f"{n} agent{'' if n == 1 else 's'} at work" if n else "reading results"
+
+    def nobody_else(self) -> None:
+        """A round is over: what still waits will not start."""
+        for row in self.rows.values():
+            if row.planned and not row.ended:
+                row.state, row.ended = "NOT STARTED", True
 
     def review(self, p: dict[str, Any]) -> None:
         result = p.get("result")
@@ -160,11 +205,12 @@ class LiveView:
         p = event.payload
         row.state, row.ended = ENDS.get(str(p.get("status")), "ended"), True
         if event.run_id == self.root:
+            self.nobody_else()
             self.state = row.state
             self.totals = (int(p.get("steps", 0)), int(p.get("total_tokens", 0)), float(p.get("cost_usd", 0)))
 
     def say(self, row: Row, text: str) -> None:
-        self.latest.append(f"{pad(row.name, 14)} {text}")
+        self.latest.append((row.name, text))
 
     def used(self) -> tuple[int, int, float]:
         if self.totals is not None:
@@ -175,14 +221,22 @@ class LiveView:
     def lines(self, width: int = 80) -> list[str]:
         out = [f"{self.title}   {self.state}   {self.clock() - self.start:.1f} s"]
         rows = list(self.rows.values())
-        shown = rows if len(rows) <= MAX_ROWS else [rows[0], *rows[1 - MAX_ROWS :]]
+        extra = max(0, len(rows) - MAX_ROWS)  # hide those that have ended first, then the oldest
+        hidden = {id(r) for r in sorted(rows[1:], key=lambda r: not r.ended)[:extra]}
+        shown = [r for r in rows if id(r) not in hidden]
         for i, row in enumerate(shown):
             if i == 1 and len(shown) < len(rows):
                 out.append(f"  ... {len(rows) - len(shown)} earlier child run(s)")
             name = ("  " + "   " * (row.depth - 1) + "- " if row.depth else "") + row.name
+            wide = min(28, max(20, *(columns(r.name) + 5 for r in shown)))
+            if row.planned:  # it has used nothing, so there is room to say what it waits for
+                out.append(f"  {pad(name, wide)}{row.piece}: {row.state}")
+                continue
             use = f"turns {row.turns:>3}  tokens {row.tokens:>8,}  ${row.cost:.4f}"
-            room = max(12, width - 22 - columns(use) - 4)
-            out.append(f"  {pad(name, 20)}{pad(row.state, room)}  {use}")
+            room = max(12, width - 2 - wide - columns(use) - 4)
+            both = f"{row.piece}: {row.state}" if row.piece else row.state
+            state = both if columns(both) <= room else row.state  # how it goes matters more than for what
+            out.append(f"  {pad(name, wide)}{pad(state, room)}  {use}")
         turns, tokens, cost = self.used()
         most = self.limits
         if most:
@@ -193,7 +247,8 @@ class LiveView:
                 f"${cost:.4f}/${float(most.get('max_cost_usd', 0)):.2f}"
             )
         if self.latest:
-            out += ["latest:", *(f"  {line}" for line in self.latest)]
+            wide = min(24, max(14, *(columns(name) for name, _ in self.latest)))
+            out += ["latest:", *(f"  {pad(name, wide)} {text}" for name, text in self.latest)]
         return [fit(line, width) for line in out]
 
 

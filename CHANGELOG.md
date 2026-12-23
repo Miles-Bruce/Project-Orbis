@@ -14,6 +14,9 @@ Milestone 8, agents that create agents ([plan](docs/milestone-8.md)). Tested wit
 - The `create_team` tool and the policy section `genesis`: a planner splits a task, designs a specialist for each piece
   from the operator's template, and gets their checked files back. It can ask for more agents in further rounds. ORBIS
   checks the whole plan and asks a person before a team starts. Agents that don't need each other work at the same time.
+- `orbis agents` lists the agents that planners created, and `orbis agents keep` saves one as an ordinary agent file after
+  showing you its whole text. The live view and `orbis trace --tree` show who waits for whom and who created whom.
+  [Example](examples/genesis/README.md).
 - In a script file, `piece` says which piece of a created team the turns are for.
 
 ## [0.6.0] - 2026-12-23
