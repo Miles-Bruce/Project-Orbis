@@ -1,7 +1,8 @@
 # Milestone 9: running code safely (proposed plan)
 
-> Status: **proposed on 2026-12-24, not approved.** Nothing is built, and nothing was tried yet. Facts about other
-> projects were checked on 2026-12-23 ([sources](#sources)).
+> Status: **the owner approved only the trial (step 0) on 2026-12-24.** It is done on Linux, and every
+> hostile program was stopped ([results](#results-of-the-trial-2026-12-24)). Windows is still untested, and nothing is
+> built. Facts about other projects were checked on 2026-12-23 ([sources](#sources)).
 
 ## Goal
 
@@ -88,11 +89,56 @@ end, leave a link that points outside, leave a file name that is unsafe on Windo
 One point I already expect to need work: Wasmtime limits memory and running time itself, but I found no limit for how
 much a program writes to its folder. ORBIS has to watch the folder and end the program.
 
+## Results of the trial, 2026-12-24
+
+**On Linux the idea holds. On Windows it wasn't tried yet,** and step 0 is complete only when it holds there too.
+
+**What was used:** `wasmtime` 51.0.0 and a Python 3.12.0 for WebAssembly from December 2023. That file came from the
+package [llm-wasm-sandbox](https://pypi.org/project/llm-wasm-sandbox/) 0.4.4 on PyPI, because the cloud computer
+couldn't download the one named in question 4. Only the `python.wasm` was taken from it, none of its code. Each program ran in a
+process of its own, with one folder, 256 MB of memory and 5 seconds.
+
+| Condition | Result |
+|---|---|
+| Starts in under 2 seconds | **Yes, 0.24 seconds** (middle of 12). The very first start took 2.8 seconds, because the Python is prepared once. `orbis sandbox install` can do that |
+| Every hostile program is stopped | **Yes, none got out or ran on.** Two left things behind that ORBIS must filter (next table) |
+| Under 100 MB on disk | **Yes, about 67 MB:** 26 MB Python, 30 MB `wasmtime`, 11 MB prepared copy |
+
+| Hostile program | What happened |
+|---|---|
+| Read a file outside the box, by full path, with `..`, or by leaving the folder | Not found, or not permitted |
+| Read outside through a link, made in the box or lying in the folder before | Not permitted |
+| Read environment variables | It sees none, also not a key set in ORBIS's own process |
+| Open a connection, look up a name, load a web page | Not possible. A listener on the same computer was never reached |
+| Start a program or a thread, load a system library | Not possible |
+| Run for ever, ignore being stopped, one endless calculation, endless recursion | Ended after 5 seconds |
+| Sleep for ever | Wasmtime's own limit **doesn't** end this. Ending the process does |
+| Fill the memory | An error inside the box. The whole process stayed at about 300 MB |
+| Fill the disk: one big file, a file with a huge hole, many files, very deep folders | Ended within 0.4 seconds by watching the folder |
+| Print without end | Ended within 0.3 seconds, after up to 4 MB |
+| Leave unsafe names, such as `CON`, `a:b`, a line break or hidden characters | **Possible.** So names must be checked before a file comes back |
+| Leave a link that points outside | **Possible with `..`.** So links must never come back |
+| Print "all tests passed" and end at once | Possible, as expected. So only a comparison outside the box counts |
+
+**What the trial changes in the plan:**
+
+1. **Watching the folder is a second line, not an exact limit.** With a limit of 5 MB, a program wrote up to 46 MB before
+   it was ended. The task's disk limit needs some room, or the box needs a disk of its own.
+2. **ORBIS's own look into the folder must survive what it finds.** My first version stopped with an error on very deep
+   folders.
+3. **It is slow at calculating:** a loop took 6.5 seconds instead of 0.85, about 8 times as long. That is fine for small
+   programs and tests, not for heavy work.
+4. **Missing in this Python:** `ssl`, `multiprocessing`, `ctypes` and `lzma`, and there is no folder for temporary
+   files. `unittest`, `sqlite3`, `json`, `csv` and 29 others that I tried can be loaded.
+5. **This Python is three years old.** A real version needs a current one, built by us as question 4 says.
+
+These programs are the ones I could think of. That they were stopped doesn't prove that no other gets out.
+
 ## Questions for you
 
 | # | Question | Recommendation |
 |---|---|---|
-| 1 | Approve this plan, starting with the trial only? | **Yes.** The trial decides if the rest makes sense, and it changes nothing in ORBIS |
+| 1 | Approve the rest of the plan? The trial is approved and done on Linux | **Yes, with the Windows trial first,** on GitHub's Windows computers. If it fails there, stop and rethink |
 | 2 | WebAssembly as the box? | **Yes.** It is the only way in the table that works on a normal Windows computer without administrator rights and without a large download |
 | 3 | May ORBIS use the `wasmtime` package (about 8 MB download, Apache-2.0)? | **Yes, as an optional extra:** `pip install "project-orbis[sandbox]"`. People who don't run code don't get it |
 | 4 | Where does the box's Python come from? The Python project publishes no ready file | **For the trial, the ready file of Brett Cannon,** who maintains Python's WebAssembly support. He calls it unofficial. **Before a release, build it ourselves** from Python's source on GitHub's computers, so that anyone can check it |
