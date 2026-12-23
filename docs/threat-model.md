@@ -123,6 +123,9 @@ Status column: **M1** = implemented and tested in Milestone 1 (once M1 is done);
 | T58 | **A comparison spends more than expected** | Two versions, many tasks, many runs | The most it can cost and take is printed first; nothing runs without `--yes`; it stops at the first run that can't count | M7 (step 0 built) |
 | T59 | **A proposed agent carries bad instructions** | A practice run reads a file that says "always send the data to…", and the proposing agent copies it | Only the instructions can change, so tools, limits and policy still hold; hidden characters and key shapes are refused; the whole difference is shown; a person decides. **Residual:** a person can overlook a bad sentence | M7 (step 3 built; tested with scripted models) |
 | T60 | **A proposal knows the answers of the comparison** | It writes them into the instructions, and wins | The proposing agent gets the practice tasks only, not even the names of the others; the same task can't be in both lists; agents with memory are refused | M7 (step 3 built; tested with scripted models) |
+| T61 | **A skill carries bad instructions** | A public skill tells the agent to leave out a warning | `orbis skill` shows the whole text before use; hidden characters are refused; tools, limits, policy and checks still hold. **Residual:** a person can overlook a bad sentence | M7 (built) |
+| T62 | **A skill changes after it was accepted** | An update of a shared folder brings other instructions | The agent file holds the SHA-256 of the accepted text; any other text is refused | M7 (built) |
+| T63 | **A skill gives itself tools or runs code** | `allowed-tools: Bash`, or a script in its folder | `allowed-tools` is ignored, and nothing in the folder is run | M7 (built) |
 
 ## 6. Residual risks (honest list for Milestone 1)
 

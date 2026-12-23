@@ -2,6 +2,13 @@
 
 Each entry records what was decided, by whom, when, and why. Newest first.
 
+## D-027: a real-model test of comparisons, and skills in an open format (owner, 2026-12-23)
+
+1. **Two versions of an agent are compared with a real, free local model.** It is downloaded for the test and deleted
+   afterwards. The method was written down before the download.
+2. **Skills use the open [Agent Skills](https://agentskills.io/specification) format** ([plan](milestone-7-skills.md)).
+   ORBIS uses only a skill's text: it can't allow a tool, and its scripts are never run.
+
 ## D-026: plan for Milestone 7 accepted (owner, 2026-12-23)
 
 1. **The [plan](milestone-7.md) is accepted:** measure first (`orbis compare`), and only then let anything propose
