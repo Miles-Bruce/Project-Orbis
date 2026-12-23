@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 from typing import Any
 
@@ -72,7 +73,8 @@ def test_the_proposer_sees_the_practice_runs_and_nothing_about_the_comparison(tm
         everything = "\n".join(str(e.payload) for e in harness.store.events(proposal.run_id))
     assert "smallest-region: NOT passed" in seen and "wrote 20 bytes to report.txt" in seen
     for secret in ("best-region", "Best region", "6600", "Total revenue", "total.yaml"):
-        assert secret not in seen and secret not in everything
+        # As whole words: a hash in the trace can contain "6600" by chance.
+        assert not re.search(rf"\b{re.escape(secret)}\b", seen + "\n" + everything), secret
 
 
 @pytest.mark.parametrize(
