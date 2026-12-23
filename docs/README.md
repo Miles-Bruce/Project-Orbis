@@ -19,7 +19,7 @@ Read in this order:
 | 7 | [milestone-2.md](milestone-2.md) | The Milestone 2 plan: second provider, MCP tools, approvals, resume, evidence bundle, useful-job exit test (built; live Claude run deferred) |
 | 7b | [milestone-2-5.md](milestone-2-5.md) | ORBIS as an MCP server: other tools hand ORBIS a task through one tool (built) |
 | 7c | [milestone-3.md](milestone-3.md) | The Milestone 3 plan: the memory store and its honest benchmark plan (built) |
-| 7d | [milestone-4.md](milestone-4.md) | The Milestone 4 plan and status: bounded agent teams (built on a branch, waiting for review) |
+| 7d | [milestone-4.md](milestone-4.md) | The Milestone 4 plan and status: bounded agent teams (approved and built) |
 | 8 | [decisions.md](decisions.md) | What the owner decided, and when |
 | 9 | [positioning.md](positioning.md) | Who ORBIS is for, how it is used, how it compares, adoption risks (reviewed; §7 partly adopted) |
 

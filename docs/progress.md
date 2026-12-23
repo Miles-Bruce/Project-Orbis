@@ -2,21 +2,18 @@
 
 Where the build stands and how to continue. Updated with every working step.
 
-## Overnight build, 2026-12-23
-
-| # | Item | State | Where |
-|---|------|-------|-------|
-| 1 | Two fixes to `orbis memory forget` | done | branch `claude/project-thread-htwm8p` |
-| 2 | Finish M3 (step 6, docs): [acceptance status](milestone-3.md#acceptance-status-2026-12-23) | done | same branch |
-| 3 | Prepare v0.4.0 (no tag, not published): [notes](releases/v0.4.0.md) | done; publishing waits for the owner | same branch |
-| 4 | Plan M4: [milestone-4.md](milestone-4.md) | done; waits for the owner's review | same branch |
-| 5 | Build M4 with scripted models: [status](milestone-4.md#acceptance-status-2026-12-23) | done, except the comparison on real models, which waits for the owner | branch `m4-agent-teams`, made from the branch above |
-| 6 | Plan M5, build the parts that need no approval | in progress | branch `m5-demo`, made from `m4-agent-teams` |
+| Milestone | State | Where |
+|-----------|-------|-------|
+| M3, memory | released in [v0.4.0](releases/v0.4.0.md) | `main` |
+| M4, agent teams: [status](milestone-4.md#acceptance-status-2026-12-23) | built; the comparison on a real model is being prepared | `main` |
+| M5, the demo and the live view | built, waits for the owner | branch `m5-demo` |
+| Fixes from the review of 2026-12-23 | done, waits for the owner | branch `night-review` |
+| M6, working with other agents, first part | built, waits for the owner | branch `m6-interop` |
 
 What needs the owner's yes: [pending-approvals.md](pending-approvals.md).
 
 ## How to continue
 
-1. `git fetch`, then switch to the branch in the table.
+1. `git fetch`, then switch to the branch in the table. Each branch is made from the one above it.
 2. Run the checks in [CONTRIBUTING.md](../CONTRIBUTING.md#development-setup).
-3. Take the first item that isn't done.
+3. Changes reach `main` through a pull request, after its checks have passed.

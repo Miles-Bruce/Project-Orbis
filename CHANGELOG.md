@@ -7,7 +7,7 @@ file formats, commands or the library API.
 
 ## [Unreleased]
 
-Milestone 4, agent teams ([plan](docs/milestone-4.md)), on the branch `m4-agent-teams`.
+Milestone 4, agent teams ([plan](docs/milestone-4.md)).
 
 ### Added
 

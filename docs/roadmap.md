@@ -95,7 +95,7 @@ collective scope, local or generated benchmark corpora, and the AI-judge verifie
 
 ## M4: Bounded multi-agent teams (Agent Society v1)
 
-**Plan (waiting for the owner's review) and [status](milestone-4.md#acceptance-status-2026-12-23):**
+**Plan (approved 2026-12-23) and [status](milestone-4.md#acceptance-status-2026-12-23):**
 [milestone-4.md](milestone-4.md). Built on the branch `m4-agent-teams` with scripted models. The comparison with
 real models is still to do.
 
