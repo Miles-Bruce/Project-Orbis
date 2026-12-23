@@ -2,6 +2,11 @@
 
 Each entry records what was decided, by whom, when, and why. Newest first.
 
+## D-028: results added, and v0.6.0 prepared (owner, 2026-12-23)
+
+The results of the real-model test are merged, and **v0.6.0 is prepared** with all of Milestone 7
+([notes](releases/v0.6.0.md)). The owner publishes it.
+
 ## D-027: a real-model test of comparisons, and skills in an open format (owner, 2026-12-23)
 
 1. **Two versions of an agent are compared with a real, free local model.** It is downloaded for the test and deleted

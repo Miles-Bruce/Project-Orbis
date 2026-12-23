@@ -7,9 +7,15 @@ file formats, commands or the library API.
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-23
+
+Release notes: [docs/releases/v0.6.0.md](docs/releases/v0.6.0.md).
+
+Milestone 7: agents that get better, with proof ([plan](docs/milestone-7.md)).
+
 ### Added
 
-- `orbis compare` (Milestone 7, first step): the old and the new version of an agent do the same tasks, several
+- `orbis compare`: the old and the new version of an agent do the same tasks, several
   times each, and a rule fixed beforehand says whether the new one is better, cheaper, worse, or not shown to be
   different. It names gained powers first, changes no file, and starts no real model without `--yes`.
   [Example](examples/compare/README.md).
@@ -237,7 +243,8 @@ Release notes: [docs/releases/v0.3.0.md](docs/releases/v0.3.0.md).
 - The trace is tamper-evident, not tamper-proof. Evidence bundles are not signed.
 - Not on PyPI; install from GitHub.
 
-[Unreleased]: https://github.com/Miles-Bruce/Project-Orbis/compare/v0.5.0...HEAD
+[Unreleased]: https://github.com/Miles-Bruce/Project-Orbis/compare/v0.6.0...HEAD
+[0.6.0]: https://github.com/Miles-Bruce/Project-Orbis/releases/tag/v0.6.0
 [0.5.0]: https://github.com/Miles-Bruce/Project-Orbis/releases/tag/v0.5.0
 [0.4.0]: https://github.com/Miles-Bruce/Project-Orbis/releases/tag/v0.4.0
 [0.3.1]: https://github.com/Miles-Bruce/Project-Orbis/releases/tag/v0.3.1
