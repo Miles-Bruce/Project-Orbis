@@ -1,0 +1,32 @@
+# The task: what to do, with what, within which limits, and how the result is checked.
+# Change it to your own job. `orbis validate task.yaml` finds mistakes before you run it.
+orbis_task: "1"
+task_id: meeting-to-do
+objective: Turn the meeting notes in notes.txt into a to-do list in todo.md.
+deliverables: [todo.md]
+requirements:
+  - "One line for each job that somebody promised to do, in this form: '- [ ] Name: what, by when'."
+  - Leave out decisions and chat. Don't add jobs that are not in the notes.
+inputs:                 # files the agent finds in its own work folder; paste your own text here
+  - path: notes.txt
+    content: |
+      Monday meeting
+      Priya will update the website by Friday.
+      We agreed that the new logo stays blue.
+      Tom calls the printer on Tuesday about the flyers.
+      Lunch was good.
+      Aisha sends the invoice to the customer by Wednesday.
+allowed_tools: [read_file, write_file]
+limits:                 # the run stops when it reaches one of these
+  max_steps: 10
+  max_tokens: 60000
+  max_cost_usd: 0.10
+  timeout_seconds: 600
+  max_attempts: 2       # if a check fails, the agent hears what was wrong and may try once more
+# ORBIS runs these checks itself. The agent isn't shown them beforehand, and its own "done" doesn't count.
+verification:
+  - {type: file_matches, path: todo.md, pattern: '(?m)^- \[ \] Priya: .*website.*Friday'}
+  - {type: file_matches, path: todo.md, pattern: '(?m)^- \[ \] Tom: .*printer.*Tuesday'}
+  - {type: file_matches, path: todo.md, pattern: '(?m)^- \[ \] Aisha: .*invoice.*Wednesday'}
+  - {type: file_matches, path: todo.md, pattern: '\A(?!(?s:.*)(logo|[Ll]unch))'}    # must not mention these
+  - {type: files_unchanged, paths: [notes.txt]}

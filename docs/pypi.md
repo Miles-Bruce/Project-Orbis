@@ -17,6 +17,12 @@ You need Python 3.11 or newer. A virtual environment is recommended. The demo sh
 report: one plans, one writes, one reviews, and a mistake is found and corrected. The agents' words are pre-written;
 the permissions, the budget, the files, the checks and the record are real.
 
+Then make your own agent. This creates a folder with a small working one, and a guide to change it:
+
+```bash
+orbis new my-agent
+```
+
 ## What it does
 
 - **Limits in code:** tools, files, tokens, estimated cost and time. An agent can use only what the agent file, the

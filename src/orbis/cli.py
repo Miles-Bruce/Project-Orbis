@@ -15,7 +15,7 @@ from collections.abc import Callable, Iterator, Sequence
 from pathlib import Path
 from typing import Any
 
-from . import __version__, compare, demo, propose, skills
+from . import __version__, compare, demo, propose, skills, starter
 from .a2a_server import CARD_PATH, build_server
 from .approvals import TerminalApprover
 from .bundle import BundleError, verify_bundle
@@ -149,6 +149,18 @@ def _print_wrapped(text: str, first: str = "", rest: str = "") -> None:
         _print(
             textwrap.fill(line, width, initial_indent=first, subsequent_indent=rest, break_long_words=False)
         )
+
+
+def cmd_new(args: argparse.Namespace) -> int:
+    folder: Path = args.folder
+    starter.create(folder)
+    print(f"created {_safe(folder)} with {', '.join(starter.FILES)}\n")
+    print("Try it now, free and offline (the agent's answers are written in advance):")
+    if folder.resolve() != Path.cwd():
+        print(f'  cd "{_safe(folder)}"' if " " in str(folder) else f"  cd {_safe(folder)}")
+    print("  orbis run task.yaml --agent agent.yaml --policy policy.yaml --script script.yaml\n")
+    print("Then read README.md there: how to use a real model, and how to make the agent your own.")
+    return 0
 
 
 def cmd_demo(args: argparse.Namespace) -> int:
@@ -996,6 +1008,10 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--fast", action="store_true", help="no pauses between the steps")
     p.add_argument("--plain", action="store_true", help="print lines instead of the live view")
     p.set_defaults(func=cmd_demo)
+
+    p = sub.add_parser("new", help="create a folder with a small working agent, to change into your own")
+    p.add_argument("folder", type=Path, help="the new folder, for example my-agent")
+    p.set_defaults(func=cmd_new)
 
     p = sub.add_parser("run", help="run a task with an agent")
     p.add_argument("task", type=Path, help="task contract (YAML)")
