@@ -154,8 +154,11 @@ Each step is its own pull request, and useful or testable by itself.
 | 4 | Live view, `orbis agents`, an example that runs free and offline | You can watch it and keep a good agent |
 | 5 | The real test (below) | Whether it is any good |
 
-**Status, 2026-12-24:** steps 0 to 3 are built and tested with scripted models. 3,000 random plans never went over
-a limit of the root task, and a repeated one came out the same whoever was faster. Two details are stricter than planned: agents that already exist also get only low-risk tools in a created team, and an
+**Status, 2026-12-24:** steps 0 to 4 are built and tested with scripted models. 3,000 random plans never went over
+a limit of the root task, and a repeated one came out the same whoever was faster. The first exit test is
+[examples/genesis](../examples/genesis/README.md). Step 5, the real test, waits for the owner to choose a model.
+
+Two details are stricter than planned: agents that already exist also get only low-risk tools in a created team, and an
 agent's note is its final message, not a separate file it has to write.
 
 ## Exit test
@@ -198,7 +201,7 @@ The `delegate` tool stays as it is. An agent can have `delegate` or `create_team
 | T66 | **A created agent takes the name of one you trust,** because permissions go by name | Created names start with a mark that names in agent files and policies can't contain, so they never match a permission. A kept agent gets a normal name from you |
 | T67 | **Bad text in a file makes the planner write harmful instructions** | The template's tools are the most any created agent can have; no memory, no sensitive tools; hidden characters and key shapes are refused; you see the full text. **Residual:** a person can overlook a sentence, and with `ask_first: false` nobody looks |
 | T68 | **One agent's mistake spreads to all who build on it** | Only files that passed their checks are handed on; notes are marked as claims; your task's checks decide. **Residual:** the planner writes the checks of the pieces, and they can be weak |
-| T69 | **A bad agent is kept and used again** | `keep` shows the whole text and changes no policy |
+| T69 | **A bad agent is kept and used again** | `keep` shows the whole text, changes no policy, and refuses a name your policy already knows |
 
 Tasks that come from other programs (`orbis mcp serve`, `orbis a2a serve`) can't create agents.
 

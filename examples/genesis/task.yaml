@@ -1,0 +1,46 @@
+# Three offers for the same chairs, each written differently. Comparing them needs reading, arithmetic and care.
+orbis_task: "1"
+task_id: chair-offers
+objective: Recommend one of the three offers for 40 office chairs, in report.md.
+deliverables: [report.md]
+requirements:
+  - Compare the total price of each offer for 40 chairs, delivery included, in euros.
+  - Leave out offers that break a rule in rules.md, and say which rule.
+  - "End with a line 'Recommendation: <company>'."
+inputs:
+  - path: rules.md
+    content: |
+      # What we need
+      - 40 chairs, delivered within 4 weeks
+      - A warranty of at least 5 years
+      - The cheapest offer that meets both rules wins
+  - path: offers/alder.md
+    content: |
+      Alder Seating. We are pleased to offer 40 chairs at 95 EUR each.
+      Delivery is 350 EUR and takes 3 weeks. All our chairs have a 5 year warranty.
+  - path: offers/birch.md
+    content: |
+      Birch Office. 88 EUR per chair. From 30 chairs, delivery is free.
+      Because of high demand, delivery takes 6 weeks. The warranty is 5 years.
+  - path: offers/cedar.md
+    content: |
+      Cedar Works. Our price is 99 per chair plus 200 for delivery (all prices in US dollars).
+      We deliver in 2 weeks. The warranty is 7 years.
+  - path: rates.csv
+    content: |
+      from,to,rate
+      USD,EUR,0.90
+      GBP,EUR,1.15
+allowed_tools: [read_file, write_file, create_team]
+autonomy: supervised      # a person says yes to each team
+limits:                   # for everyone together: the planner and all agents it creates
+  max_steps: 50
+  max_tool_calls: 100
+  max_tokens: 400000
+  max_cost_usd: 1.00
+  timeout_seconds: 1800
+  max_attempts: 2
+verification:
+  - {type: file_contains_all, path: report.md, texts: ["4150", "3520", "3744"]}
+  - {type: file_matches, path: report.md, pattern: "(?m)^Recommendation: Cedar Works$"}
+  - {type: files_unchanged, paths: [rules.md, offers/alder.md, offers/birch.md, offers/cedar.md, rates.csv]}
