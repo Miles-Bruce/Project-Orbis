@@ -113,7 +113,12 @@ Steps 0 to 3 are built on the branch `m6-interop`, with the recommended answers 
 
 - **Exit test 1:** met, with a client program that uses nothing from ORBIS.
 - **Exit test 2:** met, in `tests/test_a2a_server.py`.
-- **Exit tests 3 and 4:** not started; they wait for decisions 8 and 4.
+- **Exit test 3:** met on 2026-12-23, by hand and not in CI. The official A2A client (`a2a-sdk` 1.4.1, Python
+  3.13) read the card, sent a task and got `TASK_STATE_COMPLETED` with its file. It also fetched and listed the
+  task, and turned this server's refusals (free text, an unknown task, cancelling a finished one, no token)
+  into its own matching errors. It ran in a temporary environment that has been deleted; ORBIS doesn't depend
+  on it.
+- **Exit test 4:** not started; it waits for decision 4.
 
 **Known limits.** Tasks are forgotten when the server stops (the runs stay in the run history). A program without a
 token can still fill the 16 connections for up to 15 seconds at a time, so it can make callers wait. While a caller
