@@ -1265,6 +1265,12 @@ def main(argv: Sequence[str] | None = None) -> int:
     except sqlite3.DatabaseError as exc:
         print(f"error: ORBIS's own database can't be used: {_safe(exc)}", file=sys.stderr)
         return 1
+    except UnicodeDecodeError:  # also from sqlite3, when a damaged database's own message isn't text
+        print(
+            "error: a file or ORBIS's own database holds bytes that aren't text; is it damaged?",
+            file=sys.stderr,
+        )
+        return 1
     except KeyboardInterrupt:
         print("interrupted", file=sys.stderr)
         return 130

@@ -20,6 +20,9 @@ file formats, commands or the library API.
 - A damaged record of comparisons is still listed, with a warning. Nothing is added to it if its end is unknown.
 - `orbis verify-bundle` and `--replay` refuse files in an unexpected form or a damaged zip with a message. Before,
   such a file could end the program with a Python error; it was never accepted.
+- A caller of `orbis mcp serve` could end the session with broken Unicode in its own request id. Now it gets an answer.
+- `orbis memory` commands say that a damaged `memory.db` is damaged instead of ending with a Python error. Content was
+  re-checked before, and is still never returned wrong.
 - A folder in place of a file, a file that isn't text, an unusable state folder and a full disk give a message
   instead of a Python error.
 
