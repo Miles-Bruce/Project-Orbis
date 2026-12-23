@@ -15,7 +15,7 @@ from orbis import compare
 from orbis.cli import main
 from orbis.compare import LUCK, Given, Row, chance_of, chance_of_fewer_tokens, changes, judge
 from orbis.contracts import Suite, load_suite
-from orbis.errors import ContractError
+from orbis.errors import ContractError, StoreError
 from orbis.harness import Harness
 from orbis.store import Store
 
@@ -462,3 +462,64 @@ def test_a_changed_record_is_noticed(
         assert not report["record_intact"] and "WARNING" in "\n".join(compare.render(report))
     assert main(["--state-dir", str(tmp_path), "comparisons", "list"]) == 1
     assert "this record was changed" in capsys.readouterr().err
+
+
+def test_an_internal_error_is_written_down_and_is_no_try(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def broken(*args: Any) -> Row:
+        raise RuntimeError("a bug")
+
+    monkeypatch.setattr(compare, "_one", broken)
+    with Harness(state_dir=tmp_path) as harness:
+        with pytest.raises(RuntimeError, match="a bug"):
+            compare.run(harness, example())
+        assert compare.tries(harness.store, example()) == 1
+        (past,) = compare.history(harness.store)
+        assert past.finished and past.finished.payload["verdict"] == "incomplete"
+        assert harness.store.verify_comparison_log().ok
+
+
+@pytest.mark.parametrize("payload", ["", "[1]", "{}", "not json", '{"suite": 1}'])
+def test_a_damaged_entry_does_not_hide_the_others(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch, payload: str
+) -> None:
+    pretend(monkeypatch, {"old": 5, "new": 5})
+    with Harness(state_dir=tmp_path) as harness:
+        for _ in range(2):
+            compare.run(harness, example())
+        harness.store._conn.execute("UPDATE comparison_log SET payload = ? WHERE seq = 1", (payload,))
+        assert len(compare.history(harness.store)) == 1
+    assert main(["--state-dir", str(tmp_path), "comparisons", "list"]) == 1
+    printed = capsys.readouterr()
+    assert "this record was changed" in printed.err and "no difference shown" in printed.out
+
+
+@pytest.mark.parametrize("value", ["", "x", "1 abc", "0 " + "0" * 64])
+def test_nothing_is_added_to_a_record_whose_end_is_unknown(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, value: str
+) -> None:
+    pretend(monkeypatch, {"old": 5, "new": 5})
+    with Harness(state_dir=tmp_path) as harness:
+        compare.run(harness, example())
+        done = harness.store._conn.execute(
+            "UPDATE meta SET value = ? WHERE key LIKE '%comparison%'", (value,)
+        ).rowcount
+        assert done == 1
+        with pytest.raises(StoreError, match="damaged, so nothing can be added"):
+            compare.run(harness, example())
+
+
+def test_a_report_that_can_not_be_written_is_refused_before_the_runs(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def never(*args: Any) -> Row:
+        raise AssertionError("a run was started")
+
+    monkeypatch.setattr(compare, "_one", never)
+    there = tmp_path / "there.json"
+    there.write_text("mine", encoding="utf-8")
+    for out, says in ((tmp_path / "no" / "x.json", "doesn't exist"), (there, "exists already")):
+        code = main(["--state-dir", str(tmp_path / "s"), "compare", *FILES, *SCRIPTS, "--out", str(out)])
+        assert code == 2 and says in capsys.readouterr().err
+    assert there.read_text(encoding="utf-8") == "mine"

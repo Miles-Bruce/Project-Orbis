@@ -71,11 +71,17 @@ improve over time. That is built step by step on top of this harness. See the [r
 
 ## Install
 
-ORBIS is not on the Python Package Index (PyPI) yet, so you install it from this repository. You need
-Python 3.11 or newer and git. Use a virtual environment, so ORBIS and its dependencies stay out of your
-system Python.
+You need Python 3.11 or newer. Use a virtual environment, so ORBIS and its dependencies stay out of your system
+Python:
 
-**To try the examples** (recommended to start; the examples are files in the repository):
+```bash
+python -m venv .venv
+# Windows:  .venv\Scripts\activate      macOS/Linux:  source .venv/bin/activate
+pip install "project-orbis[anthropic]"
+orbis demo
+```
+
+**To try the examples,** you also need git, because they are files in this repository:
 
 ```bash
 git clone https://github.com/Miles-Bruce/Project-Orbis.git
@@ -84,12 +90,6 @@ python -m venv .venv
 # Windows:  .venv\Scripts\activate      macOS/Linux:  source .venv/bin/activate
 pip install -e ".[anthropic]"
 orbis version
-```
-
-**To use ORBIS in your own project** without cloning it:
-
-```bash
-pip install "project-orbis[anthropic] @ git+https://github.com/Miles-Bruce/Project-Orbis.git"
 ```
 
 Leave out `[anthropic]` if you will only use local models or the scripted model: it adds Anthropic's SDK,
@@ -121,6 +121,18 @@ all: turns 14/30 [##----]  tokens 11,688/200,000 [------]  $0.0000/$1.00
 **No AI model is used:** the agents' words are pre-written. The permission checks, budget, files, checks and
 record are real. `--plain` prints lines instead of a changing view, `--fast` skips the pauses. With `--live`,
 `orbis run` shows the same view for your own tasks.
+
+## Make your own agent
+
+```bash
+orbis new my-agent
+cd my-agent
+orbis run task.yaml --agent agent.yaml --policy policy.yaml --script script.yaml
+```
+
+The new folder holds a small agent that turns meeting notes into a to-do list, with checks that prove whether it did.
+With `--script` it runs free and offline: the pre-written agent forgets a job, ORBIS notices, and it is corrected. The
+folder's `README.md` explains each file, how to use a real model, and how to make the agent your own.
 
 ## Quick start (free, offline, about 2 minutes)
 

@@ -52,7 +52,7 @@ jobs:
       - name: Tests (no network, no paid API calls)
         run: python -m pytest
 
-  # What a new user does: install the built package (not the source folder), then one command (M5's exit test).
+  # What a new user does: install the built packages (not the source folder), then one command (M5's exit test).
   install:
     name: Clean install and demo / ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
@@ -68,5 +68,7 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
         with:
           python-version: "3.13"
-      - name: Build the package, install it, run the demo in an empty folder
-        run: python tests/clean_install.py
+      - name: Build both packages, install each, and run the demo in an empty folder
+        run: |
+          python -m pip install -q "build==1.6.1"
+          python tests/clean_install.py

@@ -18,6 +18,31 @@ Milestone 8, agents that create agents ([plan](docs/milestone-8.md)). Tested wit
   showing you its whole text. The live view and `orbis trace --tree` show who waits for whom and who created whom.
   [Example](examples/genesis/README.md).
 - In a script file, `piece` says which piece of a created team the turns are for.
+- `orbis new my-agent` creates a folder with a small working agent: a task with checks, the agent, your policy, a
+  free offline script and a short guide. It never replaces a file. Useful after `pip install`, which has no examples.
+
+### Fixed
+
+- A missing Anthropic key is noticed before a run starts, with advice, and doesn't count as a try in `orbis compare`.
+- `orbis compare` and `orbis propose` check before the first run that `--out` can be written, and `compare` prints
+  its report first, so a result can't get lost at the end.
+- A damaged record of comparisons is still listed, with a warning. Nothing is added to it if its end is unknown.
+- `orbis verify-bundle` and `--replay` refuse files in an unexpected form or a damaged zip with a message. Before,
+  such a file could end the program with a Python error; it was never accepted.
+- A caller of `orbis mcp serve` could end the session with broken Unicode in its own request id. Now it gets an answer.
+- `orbis memory` commands say that a damaged `memory.db` is damaged instead of ending with a Python error. Content was
+  re-checked before, and is still never returned wrong.
+- A folder in place of a file, a file that isn't text, an unusable state folder and a full disk give a message
+  instead of a Python error.
+
+## [0.6.1] - 2026-12-24
+
+Release notes: [docs/releases/v0.6.1.md](docs/releases/v0.6.1.md).
+
+### Added
+
+- ORBIS can be installed with `pip install project-orbis`. Publishing a release on GitHub uploads the package to PyPI,
+  without a stored password or token ([how](docs/releasing.md)). Nothing else changed.
 
 ## [0.6.0] - 2026-12-23
 
@@ -255,7 +280,8 @@ Release notes: [docs/releases/v0.3.0.md](docs/releases/v0.3.0.md).
 - The trace is tamper-evident, not tamper-proof. Evidence bundles are not signed.
 - Not on PyPI; install from GitHub.
 
-[Unreleased]: https://github.com/Miles-Bruce/Project-Orbis/compare/v0.6.0...HEAD
+[Unreleased]: https://github.com/Miles-Bruce/Project-Orbis/compare/v0.6.1...HEAD
+[0.6.1]: https://github.com/Miles-Bruce/Project-Orbis/releases/tag/v0.6.1
 [0.6.0]: https://github.com/Miles-Bruce/Project-Orbis/releases/tag/v0.6.0
 [0.5.0]: https://github.com/Miles-Bruce/Project-Orbis/releases/tag/v0.5.0
 [0.4.0]: https://github.com/Miles-Bruce/Project-Orbis/releases/tag/v0.4.0
