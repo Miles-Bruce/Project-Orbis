@@ -1,0 +1,16 @@
+orbis_task: "1"
+task_id: best-region
+objective: Write report.txt with the name of the region that has the highest revenue in data.csv.
+deliverables: [report.txt]
+requirements: ["report.txt holds one line: 'Best region: <name>'."]
+inputs:
+  - path: data.csv
+    content: |
+      region,units,revenue
+      North,120,2400
+      South,150,3000
+      East,60,1200
+allowed_tools: [read_file, write_file]
+limits: {max_steps: 6, max_tool_calls: 6, max_tokens: 40000, max_cost_usd: 0.10, timeout_seconds: 300}
+verification:
+  - {type: file_matches, path: report.txt, pattern: '\ABest region: South\s*\Z'}

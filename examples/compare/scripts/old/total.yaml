@@ -1,0 +1,5 @@
+# Pre-written answers. This is the old version: it guesses.
+orbis_script: "1"
+turns:
+  - tool_calls: [{name: write_file, arguments: {path: report.txt, content: "Total revenue: 6000\n"}}]
+  - text: report.txt is written.

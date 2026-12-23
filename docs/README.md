@@ -22,6 +22,7 @@ Read in this order:
 | 7d | [milestone-4.md](milestone-4.md) | The Milestone 4 plan and status: bounded agent teams (approved and built) |
 | 7e | [milestone-5.md](milestone-5.md) | The Milestone 5 plan and status: a one-command demo with a live view (approved and built) |
 | 7f | [milestone-6.md](milestone-6.md) | The Milestone 6 plan: working with other agents and tools over A2A and HTTP (approved; first part built) |
+| 7g | [milestone-7.md](milestone-7.md) | The Milestone 7 plan: agents that get better, with proof (proposed; first step built) |
 | 8 | [decisions.md](decisions.md) | What the owner decided, and when |
 | 9 | [positioning.md](positioning.md) | Who ORBIS is for, how it is used, how it compares, adoption risks (reviewed; §7 partly adopted) |
 

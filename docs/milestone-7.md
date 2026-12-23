@@ -1,0 +1,117 @@
+# Milestone 7: agents that get better, with proof
+
+> Status: **proposed on 2026-12-23.** The owner has not approved it yet. Step 0 is built on the branch
+> `m7-evolution`, because it is offline, needs no new dependency and is easy to undo. It is not merged.
+
+## Goal
+
+You change an agent, or later an agent proposes a change, and ORBIS answers one question honestly: **is the new
+version better, or does it only look better?** Nothing replaces your agent by itself. You decide, with the
+evidence in front of you.
+
+## Why comparing comes first
+
+A model gives different answers each time. An agent that passes 3 of 5 tries can pass 5 of 5 the next time without
+any change. Whoever tries ten small changes and keeps the one with the best score mostly keeps the luckiest one.
+So the measuring has to be sound before anything may propose changes.
+
+## What M7 builds
+
+1. **`orbis compare`:** the old and the new version of an agent do the same tasks, several times each, under your
+   policy. A fixed rule, written down before the runs, gives the verdict.
+2. **A record of versions:** which version of an agent was compared with which, on what, with what result, and
+   who accepted it. With a warning when the same tasks are used again and again until something wins.
+3. **Proposed changes:** an agent reads the failed runs and proposes new instructions for another agent. The
+   proposal is a file. It is compared like any other change, on tasks its author has not seen.
+4. **Skills:** reusable instructions with a version and a known origin, compared in the same way.
+
+## The rule for "better"
+
+| Verdict | When |
+|---|---|
+| **better** | It passed more often, by more than luck explains (chance under 5%), **and** on no task less often, **and** without using many more tokens than the suite allows, **and** without trying more forbidden things |
+| **mixed** | It passed more often by more than luck explains, but broke one of the other conditions |
+| **cheaper** | Both passed every run, and the new one used at least 10% fewer tokens, by more than luck explains |
+| **worse** | It passed less often, by more than luck explains |
+| **no difference shown** | Everything else. That doesn't mean they are equal |
+| **incomplete** | A run ended for a reason that says nothing about the agent: the model's server failed, or a person stopped it |
+
+"More than luck explains" is an exact calculation, not an estimate: if the two versions were equally good, how
+often would dealing out the same passes and failures at random give a result at least this good? It is worked out
+within each task and then combined, so an easy task and a hard one don't blur together.
+
+**This needs many runs.** How often the rule notices a real improvement, calculated for one task (runs of several
+tasks add up):
+
+| Passing really went from | 5 runs each | 10 each | 20 each | 30 each |
+|---|---|---|---|---|
+| 60% to 90% | 5% | 29% | 62% | 80% |
+| 30% to 90% | 37% | 82% | 99% | 100% |
+
+So a small improvement needs many runs or many tasks. `orbis compare` says beforehand when a suite is too small to
+ever show "better".
+
+## What an improvement can never do
+
+- Change the policy, a task, a check, a price or a limit. A comparison only reads files.
+- Replace the old agent. The result is a report.
+- Gain powers without anyone noticing. If the new version may use more tools, more memory, more autonomy or higher
+  limits, or uses another model, the report says so first.
+- Learn from an earlier run of the same comparison. Agents with memory are refused.
+- Get a sensitive tool call approved. Nobody is asked during a comparison, so such calls are refused.
+
+## Build order
+
+| Step | What | Now? |
+|---|---|---|
+| 0 | The suite file, `orbis compare`, the rule and the report; tested offline | Yes |
+| 1 | A real comparison on a small local model, with expectations written down first | After decision 2 |
+| 2 | The record of versions | After decision 1 |
+| 3 | Tasks kept apart (*held out*), and an agent that proposes instructions | After decision 3 |
+| 4 | Skills | After decision 4 |
+
+## Exit test
+
+1. **In CI, offline:** each verdict is reached with results made up for it, and two versions that are equally good
+   are called "better" or "worse" no more often than the rule allows.
+2. **With a real model:** an agent made worse on purpose is found out, and an unchanged copy under another name is
+   not called better. *(Needs a download or money, so the owner's yes)*
+3. **With a real model:** at least one proposed change is compared on tasks its author never saw, and the result is
+   published whatever it is.
+
+## Threat model additions
+
+| ID | Threat | Defence |
+|---|---|---|
+| T56 | **A change is accepted because it was lucky** | The rule is fixed in the suite before the runs; an exact test; "no difference shown" is a normal answer. **Residual:** repeating a comparison until it wins. Step 2 counts repeats |
+| T57 | **A "better" agent is better because it may do more** | Every changed field is listed, and gained powers first. More refused tool calls block the verdict |
+| T58 | **A comparison spends more than expected** | The most it can cost and take is printed first, and nothing runs without `--yes` |
+| T59 | **A proposed agent carries hidden instructions** *(step 3)* | Only the instructions may change; the whole difference is shown with hidden characters visible; a person accepts it |
+
+## Status, 2026-12-23
+
+**Step 0 is built,** on the branch `m7-evolution`: [compare.py](../src/orbis/compare.py) and
+[the example](../examples/compare/README.md).
+
+- **Exit test 1:** met, in `tests/test_compare.py`. The false alarms are not simulated but added up over every
+  possible result, for 25 combinations of difficulty.
+- **Exit tests 2 and 3:** not started. **No real model has been compared this way yet,** so nobody knows how
+  useful the rule is in practice.
+
+**Known limits.** Repeating a comparison until it wins is not noticed yet (step 2). Comparisons that need a person's
+yes, or memory, can't be made. A verdict holds for the tasks in the suite, not for other work.
+
+## Open decisions
+
+| # | Question | Recommendation |
+|---|---|---|
+| 1 | Approve this plan? | Yes |
+| 2 | A real comparison: with a free local model, downloaded and deleted again as before? | **Yes, once.** About 3.3 GB. Without it nobody knows if the rule is useful in practice |
+| 3 | Let an agent propose changes to another agent? | **Yes, but only its instructions,** and always with your yes. Not its tools, limits, model or policy |
+| 4 | Skills: our own format, or an existing open one? | **Look at the existing ones first,** when we get there. Not decided here |
+| 5 | Share improvements or memories between users ("collective memory")? | **Not in M7.** It means other people's text in your agents and your data at others. It needs its own plan |
+| 6 | A web dashboard? | **No.** The terminal and the report file are enough for now |
+
+## Out of scope
+
+Training or fine-tuning models, changing ORBIS's own code automatically, and accepting any change without a person.

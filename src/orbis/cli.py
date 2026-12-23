@@ -15,7 +15,7 @@ from collections.abc import Callable, Iterator, Sequence
 from pathlib import Path
 from typing import Any
 
-from . import __version__, demo
+from . import __version__, compare, demo
 from .a2a_server import CARD_PATH, build_server
 from .approvals import TerminalApprover
 from .bundle import BundleError, verify_bundle
@@ -23,6 +23,7 @@ from .contracts import (
     AgentGenome,
     HarnessPolicy,
     MemorySettings,
+    Suite,
     TaskContract,
     json_schema,
     load_document,
@@ -181,6 +182,38 @@ def cmd_demo(args: argparse.Namespace) -> int:
         "Remember: the agents' words were pre-written. This shows what ORBIS does, not how good a model is."
     )
     return result.exit_code
+
+
+def cmd_compare(args: argparse.Namespace) -> int:
+    given = compare.load(args.suite, args.old, args.new)
+    if bool(args.old_scripts) != bool(args.new_scripts):
+        raise ContractError("--old-scripts and --new-scripts go together")
+    if args.out and args.out.exists():
+        raise ContractError(f"{args.out} exists already; choose a new file")
+    scripts = compare.load_scripts(given, args.old_scripts, args.new_scripts) if args.old_scripts else None
+    with _harness(args, agents=True) as harness:
+        notes = sys.stderr if args.json else sys.stdout
+        for line in compare.plan(given, harness.policy, scripted=scripts is not None):
+            print(line, file=notes, flush=True)
+        if scripts is None and not args.yes:
+            print("Nothing was run. Add --yes to do it.", file=notes)
+            return 2
+
+        def show(row: compare.Row) -> None:
+            how = f"{row.tokens:,} tokens, {row.seconds:.1f} s"
+            print(
+                f"  {row.task}  {row.side}  run {row.round}: {safe(row.status)}, {how}",
+                file=notes,
+                flush=True,
+            )
+
+        report = compare.run(harness, given, scripts=scripts, on_row=show)
+    text = json.dumps(report, indent=2)
+    if args.out:
+        with args.out.open("x", encoding="utf-8") as file:
+            file.write(text + "\n")
+    _print(text if args.json else "\n" + "\n".join(compare.render(report)))
+    return 0
 
 
 def cmd_resume(args: argparse.Namespace) -> int:
@@ -416,9 +449,12 @@ def cmd_validate(args: argparse.Namespace) -> int:
             failures += 1
             _print(f"FAIL {_safe(exc)}")
             continue
-        kind = {TaskContract: "task contract", AgentGenome: "agent genome", HarnessPolicy: "harness policy"}[
-            type(doc)
-        ]
+        kind = {
+            TaskContract: "task contract",
+            AgentGenome: "agent genome",
+            HarnessPolicy: "harness policy",
+            Suite: "suite",
+        }[type(doc)]
         _print(f"ok   {path}: valid {kind}")
     return 2 if failures else 0
 
@@ -873,6 +909,18 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p.set_defaults(func=cmd_run)
 
+    p = sub.add_parser("compare", help="is a new version of an agent better? the same tasks, many runs each")
+    p.add_argument("suite", type=Path, help="suite file (YAML): the tasks, the runs and the rule")
+    p.add_argument("--old", type=Path, required=True, help="agent file you use now")
+    p.add_argument("--new", type=Path, required=True, help="agent file that may replace it")
+    p.add_argument("--policy", type=Path, help="harness policy (default: <state-dir>/policy.yaml if present)")
+    p.add_argument("--old-scripts", type=Path, metavar="FOLDER", help="one script per task: free, offline")
+    p.add_argument("--new-scripts", type=Path, metavar="FOLDER", help="the same for the new version")
+    p.add_argument("--yes", action="store_true", help="really start the runs, which can cost money")
+    p.add_argument("--out", type=Path, help="also write the full report, with every run, to a new JSON file")
+    p.add_argument("--json", action="store_true", help="print the full report as JSON")
+    p.set_defaults(func=cmd_compare)
+
     p = sub.add_parser("resume", help="continue an interrupted run from its last checkpoint")
     p.add_argument("run", help="run id (or a unique part of it)")
     p.add_argument("--script", type=Path, help="continue with a script instead of the real model (offline)")
@@ -947,12 +995,12 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("run")
     p.set_defaults(func=cmd_cancel)
 
-    p = sub.add_parser("validate", help="check task, agent and policy files")
+    p = sub.add_parser("validate", help="check task, agent, policy and suite files")
     p.add_argument("files", nargs="+", type=Path)
     p.set_defaults(func=cmd_validate)
 
     p = sub.add_parser("schema", help="print the JSON Schema for a file type")
-    p.add_argument("kind", choices=["task", "genome", "policy"])
+    p.add_argument("kind", choices=["task", "genome", "policy", "suite"])
     p.set_defaults(func=cmd_schema)
 
     p = sub.add_parser("mcp", help="MCP: inspect the policy's servers, or serve ORBIS itself")

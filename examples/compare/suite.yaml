@@ -1,0 +1,6 @@
+# What orbis compare runs, and when it may call the new version better. Write it before the first run.
+orbis_suite: "1"
+name: small-reports
+tasks: [tasks/total.yaml, tasks/best-region.yaml]   # relative to this file
+runs: 5                    # of each version, on each task
+max_token_increase: 1.0    # reading the table first is worth up to twice the tokens

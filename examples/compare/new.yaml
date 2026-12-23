@@ -1,0 +1,8 @@
+# The version that may replace it. Only the instructions differ.
+orbis_genome: "1"
+name: reporter
+version: 0.2.0
+purpose: Writes one-line reports from small tables.
+instructions: Read the table first. Then write the report in exactly the form asked for.
+model: {provider: anthropic, model: claude-opus-5-5, max_output_tokens: 4000}
+tools: [read_file, write_file]

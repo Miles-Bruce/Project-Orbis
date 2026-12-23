@@ -1,0 +1,6 @@
+# Pre-written answers. This is the new version: it reads the table first.
+orbis_script: "1"
+turns:
+  - tool_calls: [{name: read_file, arguments: {path: data.csv}}]
+  - tool_calls: [{name: write_file, arguments: {path: report.txt, content: "Total revenue: 6600\n"}}]
+  - text: report.txt is written.

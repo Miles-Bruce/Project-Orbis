@@ -67,7 +67,7 @@ once:
 | **Agent Genesis** | Defining, versioning, creating agents | **M1** (definition only) | Agent Genome file + validation. M4 adds a registry of agents the operator lists; agents that write new agents wait for M7 |
 | **Collective Memory** | Scoped memory and the chunk store | M3 | None (the run store is not "memory") |
 | **Agent Society** | Delegation, messaging, collaboration | M4 (built: delegation and review) | `parent_task_id` in the Task Contract |
-| **Capability Evolution** | Benchmark-driven improvement | M7+ | The trace format is designed to be analysable later |
+| **Capability Evolution** | Benchmark-driven improvement | M7+ | `orbis compare` measures whether a new version of an agent is better (M7, step 0) |
 
 ## 4. The seven harness layers
 
@@ -329,6 +329,7 @@ Project-Orbis/
 │   ├── workspace.py         # layer 1: per-run folder, path jail, quotas
 │   ├── verify.py            # layer 6: verifiers
 │   ├── team.py              # the agent registry and who may use whom (M4)
+│   ├── compare.py           # is a new version of an agent better, or lucky? (M7)
 │   ├── delegation.py        # the delegate tool: form, slices, files, charging, after a crash (M4)
 │   ├── review.py            # the agent_review check: another agent's verdict (M4)
 │   ├── team_view.py         # orbis trace --tree (M4)

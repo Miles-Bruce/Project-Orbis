@@ -248,6 +248,9 @@ def _origin_summary(origin: Any) -> str:
         return ""
     if origin.get("via") == "a2a_server":  # signed in with that caller's token
         return f" via a2a_server from {safe(origin.get('caller'), 64)}; verifiers written by the caller"
+    if origin.get("via") == "compare":
+        suite, version, number = (safe(origin.get(k), 64) for k in ("suite", "version", "round"))
+        return f" for the comparison {suite}: {version} version, run {number}"
     client = origin.get("client") if isinstance(origin.get("client"), dict) else {}
     name = f"{safe(client.get('name'), 40)} {safe(client.get('version', ''), 20)}".strip() if client else "?"
     text = f" via {safe(origin.get('via'), 20)} (caller says it is {name}, unverified)"

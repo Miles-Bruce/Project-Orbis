@@ -143,6 +143,9 @@ The first part is built: an A2A server for programs on the same computer. The re
 
 ## M7+: Capability evolution and community
 
+**Plan (proposed 2026-12-23, not approved yet):** [milestone-7.md](milestone-7.md). Its first step, `orbis compare`,
+is built on a branch.
+
 - Benchmark-driven harness experiments: old versus new harness on the same scenarios; promote only on
   measured improvement without regressions in quality, cost, safety, or latency.
 - Skill, tool, and workflow registries with versioning and provenance.
