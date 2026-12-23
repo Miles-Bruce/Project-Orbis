@@ -5,10 +5,10 @@ Where the build stands and how to continue. Updated with every working step.
 | Milestone | State | Where |
 |-----------|-------|-------|
 | M3, memory | released in [v0.4.0](releases/v0.4.0.md) | `main` |
-| M4, agent teams: [status](milestone-4.md#acceptance-status-2026-12-23) | built; [compared with one agent on a small real model](../evaluations/team/README.md) | `main` |
-| M5, the demo and the live view: [status](milestone-5.md#acceptance-status-2026-12-23) | built | `main` |
-| Fixes from the review of 2026-12-23 | done | `main` |
-| M6, working with other agents, first part: [status](milestone-6.md#status-2026-12-23) | built | `main` |
+| M4, agent teams: [status](milestone-4.md#acceptance-status-2026-12-23) | released in [v0.5.0](releases/v0.5.0.md); [compared with one agent on a small real model](../evaluations/team/README.md) | `main` |
+| M5, the demo and the live view: [status](milestone-5.md#acceptance-status-2026-12-23) | released in v0.5.0 | `main` |
+| Fixes from the review of 2026-12-23 | released in v0.5.0 | `main` |
+| M6, working with other agents, first part: [status](milestone-6.md#status-2026-12-23) | released in v0.5.0 | `main` |
 
 What needs the owner's yes: [pending-approvals.md](pending-approvals.md).
 
