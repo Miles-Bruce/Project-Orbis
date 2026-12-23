@@ -1,0 +1,61 @@
+name: Python for the sandbox
+
+# Compiles Python itself to WebAssembly, from Python's own source, so nobody has to trust a ready-made file.
+# It follows CPython's own workflow (.github/workflows/reusable-wasi.yml at the same tag).
+on:
+  push:
+    branches: [m9-sandbox]
+    paths: [.github/workflows/sandbox-python.yml, tools/pack_sandbox_python.py]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  PYTHON_VERSION: 3.14.11
+  PYTHON_COMMIT: 28de0e370c679378fe11ef1de8aecc6df1329e99
+  WASI_SDK_VERSION: "24"
+  WASI_SDK_SHA256: c6c38aab56e5de88adf6c1ebc9c3ae8da72f88ec2b656fb024eda8d4167a0bc5
+  WASI_SDK_PATH: /opt/wasi-sdk
+  SOURCE_DATE_EPOCH: "1735689600"  # the build date inside Python, so that two builds give the same file
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          path: orbis
+          persist-credentials: false
+      - name: Get Python's source at a fixed commit
+        run: |
+          git init -q src && cd src
+          git fetch -q --depth 1 https://github.com/python/cpython "$PYTHON_COMMIT"
+          git checkout -q FETCH_HEAD
+      - name: Get the compiler for WebAssembly
+        run: |
+          curl -sSL -o sdk.tgz "https://github.com/WebAssembly/wasi-sdk/releases/download/wasi-sdk-${WASI_SDK_VERSION}/wasi-sdk-${WASI_SDK_VERSION}.0-x86_64-linux.tar.gz"
+          echo "$WASI_SDK_SHA256  sdk.tgz" | sha256sum --check
+          sudo mkdir -p "$WASI_SDK_PATH" && sudo tar --strip-components 1 -C "$WASI_SDK_PATH" -xzf sdk.tgz
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+      - name: Build
+        working-directory: src
+        run: |
+          python Tools/wasm/wasi configure-build-python --quiet -- --config-cache
+          python Tools/wasm/wasi make-build-python --quiet
+          python Tools/wasm/wasi configure-host --quiet --host-runner "true" -- --config-cache --with-lto=no
+          python Tools/wasm/wasi make-host --quiet
+      - name: Pack
+        run: |
+          host=src/cross-build/wasm32-wasip1
+          "$WASI_SDK_PATH/bin/llvm-strip" "$host/python.wasm" -o python.wasm
+          python orbis/tools/pack_sandbox_python.py src python.wasm \
+            "$host"/build/lib.wasi-wasm32-3.14/_sysconfigdata__wasi_wasm32-wasi.py \
+            "orbis-python-$PYTHON_VERSION-wasi.zip"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: orbis-sandbox-python
+          path: orbis-python-*.zip
