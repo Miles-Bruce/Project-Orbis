@@ -34,10 +34,12 @@ from .harness import Harness, RunResult
 from .models import ScriptedAdapter
 from .redaction import show_hidden
 from .trace import safe, summarize
+from .workspace import Workspace
 
 PROPOSER = "proposer"  # the script file's name for the agent that proposes
 MAX_INSTRUCTIONS = 20_000  # characters, as in an agent file
 MAX_TRACE_LINES = 40  # of each practice run
+MAX_INPUT_CHARS = 1_500  # of each input file of a practice task
 MAX_REPORT_CHARS = 200_000
 # What happened, without the bookkeeping: enough to see where a run went wrong.
 _SHOWN = ("model.response", "tool.completed", "tool.failed", "tool.denied", "verification.result")
@@ -140,7 +142,7 @@ def run(
     ]
     if all(result.succeeded for _, result in results):
         return None
-    task = _task(given.agent, _report(given, results))
+    task = _task(given.agent, _report(harness, given, results))
     result = do(task, given.proposer, PROPOSER, "the proposal")
     if not result.succeeded:
         raise ProposalRefused(f"{given.proposer.ref} made no usable proposal (run {result.run_id})")
@@ -186,29 +188,53 @@ def _task(agent: AgentGenome, report: str) -> TaskContract:
     )
 
 
-def _report(given: Given, results: list[tuple[str, RunResult]]) -> str:
-    """Taken from the stored trace, in which secrets are already hidden. Every line is cleaned and cut."""
+def _report(harness: Harness, given: Given, results: list[tuple[str, RunResult]]) -> str:
+    """Taken from the stored trace and the runs' own files. Secrets are hidden, and every line is
+    cleaned and cut."""
+
+    def shown(text: str, limit: int) -> str:
+        return safe(harness.store.redactor.text(text), limit)
+
     parts = []
-    for name, result in results:
-        task = given.practice[name]
-        lines = [f"## {name}: {'passed' if result.succeeded else 'NOT passed'} ({result.status})", ""]
-        lines.append(f"Task: {safe(task.objective, 1000)}")
-        lines += [f"- {safe(r, 500)}" for r in task.requirements]
-        lines += ["", "Checks:"]
-        lines += [
-            f"- {'ok' if c.passed else 'FAILED'}: {safe(c.check, 200)}: {safe(c.detail, 500)}"
-            for c in result.checks
-        ] or [f"- none was reached: {safe(result.reason, 300)}"]
-        steps = [e for e in result.events() if e.type in _SHOWN]
-        lines += ["", "What it did:"]
-        lines += [f"- {e.type}: {safe(summarize(e), 400)}" for e in steps[:MAX_TRACE_LINES]]
-        if len(steps) > MAX_TRACE_LINES:
-            lines.append(f"- ({len(steps) - MAX_TRACE_LINES} more)")
-        parts.append("\n".join(lines))
-    # Failed runs first: they matter most if the report has to be cut.
-    parts.sort(key=lambda part: "NOT passed" not in part.splitlines()[0])
-    text = "\n\n".join(parts)
+    for name, task in given.practice.items():
+        mine = [result for other, result in results if other == name]
+        passed = sum(result.succeeded for result in mine)
+        lines = [
+            f"## {name}: passed {passed} of {len(mine)} runs",
+            "",
+            f"Task: {shown(task.objective, 1000)}",
+        ]
+        lines += [f"- {shown(r, 500)}" for r in task.requirements]
+        lines += [f"Input {f.path}: {shown(f.content, MAX_INPUT_CHARS)}" for f in task.inputs]
+        for number, result in enumerate(mine, start=1):
+            lines += [
+                "",
+                f"### Run {number}: {'passed' if result.succeeded else 'NOT passed'} ({result.status})",
+                "",
+            ]
+            lines += [
+                f"- check {'ok' if c.passed else 'FAILED'}: {shown(c.check, 200)}: {shown(c.detail, 500)}"
+                for c in result.checks
+            ] or [f"- no check was reached: {shown(result.reason, 300)}"]
+            lines += [f"- delivered {p}: {shown(_delivered(result, p), 500)}" for p in task.deliverables]
+            steps = [e for e in result.events() if e.type in _SHOWN]
+            lines += [f"- {e.type}: {shown(summarize(e), 400)}" for e in steps[:MAX_TRACE_LINES]]
+            if len(steps) > MAX_TRACE_LINES:
+                lines.append(f"- ({len(steps) - MAX_TRACE_LINES} more)")
+        parts.append((passed / len(mine), "\n".join(lines)))
+    # The worst tasks first: they matter most if the report has to be cut.
+    text = "\n\n".join(part for _, part in sorted(parts, key=lambda p: p[0]))
     return text if len(text) <= MAX_REPORT_CHARS else text[:MAX_REPORT_CHARS] + "\n(cut here)\n"
+
+
+def _delivered(result: RunResult, path: str) -> str:
+    try:
+        data, _ = Workspace(result.workspace, quota_bytes=0, max_file_bytes=0).read_bytes(
+            path, max_bytes=MAX_INPUT_CHARS * 4
+        )
+    except (OrbisError, OSError):
+        return "(nothing)"
+    return data.decode("utf-8", errors="replace")
 
 
 # ----------------------------------------------------------------------------------- what comes of its answer
