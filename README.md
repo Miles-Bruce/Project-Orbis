@@ -528,8 +528,9 @@ review can never be a task's only check.
 
 **Do you need a team? Often not.** With fixed scripts and small files, going through helpers took 1.3 to 2.2
 times as many tokens for the same result. It took fewer (0.45 times) only when each helper could keep a large
-file to itself ([measurements](docs/milestone-4.md#the-comparison-one-agent-or-a-team)). Whether real models
-do better work as a team is not measured yet.
+file to itself ([measurements](docs/milestone-4.md#the-comparison-one-agent-or-a-team)). On a small
+real model, a team and one agent both passed three short tasks, and the team used 3 to 4 times the tokens
+([results](evaluations/team/README.md)). Large tasks are not tested with a real model yet.
 
 ## Use it as a library
 

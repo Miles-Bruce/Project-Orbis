@@ -42,4 +42,44 @@ correct reports wrongly rejected.
 
 ## Results
 
-Not run yet.
+Run on 2026-12-23 in 27 minutes, with ORBIS at commit `59a1fad`. Nothing was changed or repeated after the first
+counted run. Medians of 2 runs ([every run](results/2026-12-23-qwen3.5-4b.json)):
+
+| Task | Who | Passed | Model turns | Tokens | Seconds |
+|---|---|---|---|---|---|
+| 1: total | one agent | 2 of 2 | 3 | 2,871 | 36 |
+| | team | 2 of 2 | 6 | 9,464 (3.3 times) | 96 |
+| 2: notes | one agent | 2 of 2 | 3 | 4,042 | 61 |
+| | team | 2 of 2 | 7 | 15,810 (3.9 times) | 183 |
+| 3: two steps | one agent | 2 of 2 | 3 | 3,174 | 41 |
+| | team | 2 of 2 | 7.5 | 12,924 (4.1 times) | 120 |
+
+**Reviewer:** 4 of 4 planted mistakes rejected, 4 of 4 correct reports accepted, no broken verdict.
+
+**What this shows**
+
+- **The team was not better, only more expensive:** the same results for 3.3 to 4.1 times the tokens and 2.7 to 3
+  times the time. **For short tasks like these, use one agent.**
+- **Teams do work with a real model, even a small one.** It filled in the delegation form, the helper delivered,
+  and the harness checked the result. The coordinator started one helper in every run, also for the three
+  separate notes.
+- **I was wrong about the team failing.** I expected it to pass 0 to 2 of 3; it passed everything. Tokens and time
+  were as expected, at the top of the range. I also expected the reviewer to miss some mistakes.
+
+**What it doesn't show**
+
+- The tasks were too easy to tell the two apart: everything passed. Work too large for one agent, where a team
+  might help, was not tested.
+- 2 runs each and 8 reviews are few. Another day or another model can come out differently.
+- For the 4 rejected reports, the results keep that the reviewer named one problem, not which one. So it isn't
+  proven that it was the planted one.
+
+A recording of the first team run is kept. It replays without a model:
+
+```bash
+orbis run evaluations/team/tasks/1-total.yaml --agent evaluations/team/agents/lead.yaml \
+  --policy evaluations/team/policy.yaml --replay evaluations/team/results/2026-12-23-total-team.jsonl
+```
+
+The model was deleted afterwards. To repeat the test: `ollama pull qwen3.5:4b`, then make `orbis-eval-4b` from a
+file with the lines `FROM qwen3.5:4b` and `PARAMETER num_ctx 8192`, using `ollama create`.
