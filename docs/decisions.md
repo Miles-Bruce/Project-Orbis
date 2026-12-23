@@ -2,6 +2,12 @@
 
 Each entry records what was decided, by whom, when, and why. Newest first.
 
+## D-029: v0.6.0 published, and easy installing comes next (owner, 2026-12-24)
+
+1. **v0.6.0 is published** as a pre-release.
+2. **ORBIS shall be easy to install:** `pip install project-orbis`. Registering on PyPI and publishing there stay the
+   owner's own steps ([releasing.md](releasing.md)).
+
 ## D-028: results added, and v0.6.0 prepared (owner, 2026-12-23)
 
 The results of the real-model test are merged, and **v0.6.0 is prepared** with all of Milestone 7

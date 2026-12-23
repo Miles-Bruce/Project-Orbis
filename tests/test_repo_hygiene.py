@@ -6,6 +6,7 @@ import re
 import subprocess
 
 import pytest
+import yaml
 
 from .conftest import REPO_ROOT
 
@@ -148,3 +149,22 @@ def test_version_matches_in_every_place_and_has_a_changelog_entry() -> None:
         heading = rf"^## \[{re.escape(version)}\] - \d{{4}}-\d{{2}}-\d{{2}}$"
         assert re.search(heading, changelog, re.M), version
         assert (REPO_ROOT / "docs" / "releases" / f"v{version}.md").is_file(), version
+
+
+def test_the_page_on_pypi_has_only_full_links() -> None:
+    """PyPI shows this page outside the repository, so a link to a file in it would lead nowhere."""
+    page = (REPO_ROOT / "docs" / "pypi.md").read_text(encoding="utf-8")
+    links = re.findall(r"\]\(([^)]+)\)", page)
+    assert links and all(link.startswith("https://") for link in links)
+
+
+def test_only_the_upload_job_can_speak_for_the_project_on_pypi() -> None:
+    workflow = yaml.safe_load((REPO_ROOT / ".github/workflows/publish.yml").read_text(encoding="utf-8"))
+    assert workflow[True] == {"release": {"types": ["published"]}}  # YAML reads the key "on" as true
+    assert workflow["permissions"] == {"contents": "read"}
+    build, publish = workflow["jobs"]["build"], workflow["jobs"]["publish"]
+    assert "permissions" not in build and publish["permissions"] == {"id-token": "write"}
+    # It runs nothing but the download and the upload, and both are pinned.
+    assert [sorted(set(step) - {"with"}) for step in publish["steps"]] == [["uses"], ["uses"]]
+    steps = [*build["steps"], *publish["steps"]]
+    assert all(re.fullmatch(r"[\w./-]+@[0-9a-f]{40}", s["uses"]) for s in steps if "uses" in s)

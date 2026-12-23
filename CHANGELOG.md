@@ -7,6 +7,15 @@ file formats, commands or the library API.
 
 ## [Unreleased]
 
+## [0.6.1] - 2026-12-24
+
+Release notes: [docs/releases/v0.6.1.md](docs/releases/v0.6.1.md).
+
+### Added
+
+- ORBIS can be installed with `pip install project-orbis`. Publishing a release on GitHub uploads the package to PyPI,
+  without a stored password or token ([how](docs/releasing.md)). Nothing else changed.
+
 ## [0.6.0] - 2026-12-23
 
 Release notes: [docs/releases/v0.6.0.md](docs/releases/v0.6.0.md).
@@ -243,7 +252,8 @@ Release notes: [docs/releases/v0.3.0.md](docs/releases/v0.3.0.md).
 - The trace is tamper-evident, not tamper-proof. Evidence bundles are not signed.
 - Not on PyPI; install from GitHub.
 
-[Unreleased]: https://github.com/Miles-Bruce/Project-Orbis/compare/v0.6.0...HEAD
+[Unreleased]: https://github.com/Miles-Bruce/Project-Orbis/compare/v0.6.1...HEAD
+[0.6.1]: https://github.com/Miles-Bruce/Project-Orbis/releases/tag/v0.6.1
 [0.6.0]: https://github.com/Miles-Bruce/Project-Orbis/releases/tag/v0.6.0
 [0.5.0]: https://github.com/Miles-Bruce/Project-Orbis/releases/tag/v0.5.0
 [0.4.0]: https://github.com/Miles-Bruce/Project-Orbis/releases/tag/v0.4.0
