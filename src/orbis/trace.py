@@ -11,15 +11,16 @@ import re
 from collections.abc import Iterable
 from typing import Any
 
+from .redaction import show_hidden
 from .store import Event, RunRecord
 
 _CONTROL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f-\x9f]")
 
 
 def safe(text: Any, limit: int = 160) -> str:
-    """Single-line, control-character-free, length-limited text."""
+    """Single-line, length-limited text without control characters, and with invisible ones shown."""
     s = text if isinstance(text, str) else json.dumps(text, ensure_ascii=False, sort_keys=True)
-    s = _CONTROL.sub("?", s).replace("\n", "\\n").replace("\t", " ")
+    s = show_hidden(_CONTROL.sub("?", s)).replace("\n", "\\n").replace("\t", " ")
     return s if len(s) <= limit else s[: limit - 3] + "..."
 
 
@@ -41,6 +42,15 @@ def _args(arguments: Any) -> str:
 
 
 def summarize(event: Event) -> str:
+    """One line about an event. A damaged one is shown as it is, so the rest of the trace stays readable."""
+    try:
+        text = _summarize(event)
+    except (AttributeError, KeyError, TypeError, ValueError):
+        text = f"(unexpected content) {safe(event.payload, 200)}"
+    return safe(text, 4000)
+
+
+def _summarize(event: Event) -> str:
     p = event.payload
     t = event.type
     if t == "run.created":

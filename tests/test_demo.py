@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
+import os
 import socket
 from pathlib import Path
 from typing import Any
 
 import pytest
 
-from orbis import demo
+from orbis import cli, demo
 from orbis.cli import main
 from orbis.store import Event
 
@@ -49,7 +50,7 @@ def test_demo_in_an_empty_folder(
     assert [p.name for p in tmp_path.iterdir()] == [".orbis"]
 
     # The commands it suggests work as printed.
-    commands = [ln.strip().split("   ")[0].split() for ln in told.splitlines() if ln.startswith("  orbis ")]
+    commands = [ln.split() for ln in told.splitlines() if ln.startswith("    orbis ")]
     assert len(commands) == 2 and all(main(words[1:]) == 0 for words in commands)
 
 
@@ -84,3 +85,14 @@ def test_the_story_follows_the_trace(tmp_path: Path) -> None:
     ]
     told = "\n".join(demo.story(result, changed))
     assert "passed it" not in told and "\x1b" not in told
+
+
+def test_text_breaks_at_spaces_in_a_narrow_terminal(
+    capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("orbis.cli.shutil.get_terminal_size", lambda: os.terminal_size((60, 24)))
+    monkeypatch.setattr("sys.stdout.isatty", lambda: True, raising=False)
+    cli._print_wrapped(demo.INTRO)
+    lines = capsys.readouterr().out.splitlines()
+    assert all(len(ln) < 60 for ln in lines)
+    assert " ".join(" ".join(lines).split()) == " ".join(demo.INTRO.split())  # no word was cut

@@ -6,8 +6,10 @@ import argparse
 import contextlib
 import json
 import os
+import shutil
 import sqlite3
 import sys
+import textwrap
 import time
 from collections.abc import Callable, Iterator, Sequence
 from pathlib import Path
@@ -137,6 +139,15 @@ def cmd_run(args: argparse.Namespace) -> int:
         return result.exit_code
 
 
+def _print_wrapped(text: str, first: str = "", rest: str = "") -> None:
+    """Break at spaces to fit the terminal. Piped output keeps its lines whole."""
+    width = max(20, shutil.get_terminal_size().columns - 1) if sys.stdout.isatty() else 10**6
+    for line in text.splitlines():
+        _print(
+            textwrap.fill(line, width, initial_indent=first, subsequent_indent=rest, break_long_words=False)
+        )
+
+
 def cmd_demo(args: argparse.Namespace) -> int:
     state_dir = Path(args.state_dir or default_state_dir())
     start = time.time()
@@ -145,13 +156,14 @@ def cmd_demo(args: argparse.Namespace) -> int:
     def plain(event: Event) -> None:
         _print(f"{event.ts - start:7.2f}s  {who(event)}{event.type:<20} {summarize(event)}")
 
-    _print(demo.INTRO)
+    _print_wrapped(demo.INTRO)
+    _print()
     result, events = demo.play(
         state_dir, plain, live=not args.plain and can_redraw(sys.stdout), fast=args.fast
     )
     _print("\nWhat happened:")
     for line in demo.story(result, events):
-        _print(f"  {line}")
+        _print_wrapped(line, "  ", "     ")
     report = result.workspace / "report.md"
     if report.is_file():
         _print(f"\nThe report ({report}):")
@@ -159,9 +171,11 @@ def cmd_demo(args: argparse.Namespace) -> int:
             _print(f"  | {safe(line, 200)}")
     option = f'--state-dir "{args.state_dir}" ' if args.state_dir else ""
     _print("\nLook further:")
-    _print(f"  orbis {option}trace {result.run_id} --tree --verify   who did what, and is the record intact?")
-    _print(f"  orbis {option}trace {result.run_id}                   every step of the coordinator")
-    _print(
+    _print_wrapped("who did what, and is the record intact?", "  ", "  ")
+    _print(f"    orbis {option}trace {result.run_id} --tree --verify")
+    _print_wrapped("every step of the coordinator:", "  ", "  ")
+    _print(f"    orbis {option}trace {result.run_id}\n")
+    _print_wrapped(
         "Remember: the agents' words were pre-written. This shows what ORBIS does, not how good a model is."
     )
     return result.exit_code

@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main, "release/**", "claude/**", m4-agent-teams, m5-demo]
+    branches: [main, "release/**", "claude/**", m4-agent-teams, m5-demo, night-review, m6-interop]
   pull_request:
 
 permissions:

@@ -129,6 +129,8 @@ real models is still to do.
 
 ## M6: Interoperability
 
+**Plan (approved 2026-12-23):** [milestone-6.md](milestone-6.md).
+
 - **A2A v1.0:** generate Agent Cards from genomes; accept A2A tasks (mapped onto Task Contracts so the same
   governance applies); delegate to external A2A agents as governed, high-risk tools.
 - **ORBIS as an MCP server, continued:** "recall memory", and remote access over HTTP (the local
