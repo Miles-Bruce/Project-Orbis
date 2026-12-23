@@ -1,8 +1,7 @@
 # Milestone 4: bounded agent teams
 
-> Status: **built with scripted models** on the branch `m4-agent-teams` (2026-12-23), using the recommended
-> answer to each open decision below, and **waiting for the owner's review**. Nothing is merged into `main`
-> before that. What is met and what isn't: [acceptance status](#acceptance-status-2026-12-23).
+> Status: **built with scripted models** (2026-12-23). The owner approved the plan and every recommendation below
+> on 2026-12-23 ([D-024](decisions.md)). What is met and what isn't: [acceptance status](#acceptance-status-2026-12-23).
 
 ## Goal
 
@@ -229,8 +228,8 @@ Also known:
 
 ## Open decisions
 
-Each has a recommendation, used on the branch so that you can judge the result. All are easy to change before
-release unless marked.
+The owner accepted every recommendation on 2026-12-23. For decision 8 the owner chose a free local model,
+downloaded for the test and deleted afterwards.
 
 | # | Question | Recommendation |
 |---|---|---|

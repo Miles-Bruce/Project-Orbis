@@ -1,8 +1,7 @@
 # Milestone 5: a one-command demo with a live view
 
-> Status: **built** on the branch `m5-demo` (made from `m4-agent-teams`) on 2026-12-23, using the recommended
-> answer to each open decision below, and **waiting for the owner's review**. Nothing is merged into `main`
-> before that. What is met and what isn't: [acceptance status](#acceptance-status-2026-12-23).
+> Status: **built** (2026-12-23). The owner approved the plan and every recommendation below on 2026-12-23
+> ([D-024](decisions.md)). What is met and what isn't: [acceptance status](#acceptance-status-2026-12-23).
 
 ## Goal
 
@@ -93,7 +92,7 @@ summary is not affected.
 
 ## Open decisions
 
-Each has a recommendation, used on the branch.
+The owner accepted every recommendation on 2026-12-23.
 
 | # | Question | Recommendation |
 |---|---|---|

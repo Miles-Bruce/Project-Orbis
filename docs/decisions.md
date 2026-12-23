@@ -2,6 +2,16 @@
 
 Each entry records what was decided, by whom, when, and why. Newest first.
 
+## D-024: v0.4.0 published; plans for M4, M5 and M6 accepted (owner, 2026-12-23)
+
+1. **v0.4.0 is published** as a pre-release, with two bug fixes that v0.3.1 also needs.
+2. **The plans for M4, M5 and M6 are accepted** with all their recommendations. M4 is merged; M5, the review
+   fixes and M6's first part are merged after the owner has seen the demo.
+3. **A team is compared with one agent on a free local model,** which is deleted after the test.
+4. **Changes reach `main` through pull requests,** as the rule "protect main branch" asks. The commit of v0.4.0
+   was still pushed directly, by Claude, using the owner's right to bypass the rule. It had passed every
+   required check.
+
 ## D-023: memory step 5 accepted; automatic dictionary training postponed (owner, 2026-12-23)
 
 1. **Step 5, the agents' memory tools, is accepted**, including that tasks sent through `orbis mcp serve` get

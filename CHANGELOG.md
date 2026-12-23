@@ -7,7 +7,7 @@ file formats, commands or the library API.
 
 ## [Unreleased]
 
-Milestone 4, agent teams ([plan](docs/milestone-4.md)), on the branch `m4-agent-teams`.
+Milestone 4, agent teams ([plan](docs/milestone-4.md)).
 
 ### Added
 
@@ -39,7 +39,7 @@ Milestone 4, agent teams ([plan](docs/milestone-4.md)), on the branch `m4-agent-
 
 ### Fixed
 
-Found by trying to break the code (branch `night-review`):
+Found by trying to break the code:
 
 - Secrets are redacted in dictionary keys too, not only in values.
 - A reviewer's verdict that gives a key twice ("fail" and "pass") no longer counts as a pass.
