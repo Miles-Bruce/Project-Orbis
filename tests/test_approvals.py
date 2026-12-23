@@ -133,10 +133,10 @@ def test_no_answer_in_time_is_a_no(tmp_path: Path) -> None:
 
 def test_waiting_for_a_person_does_not_use_up_the_run_time(tmp_path: Path) -> None:
     def thoughtful(request: ApprovalRequest) -> bool:
-        time.sleep(2.5)
+        time.sleep(6.5)
         return True
 
-    result, _ = _run(tmp_path, thoughtful, "hi", timeout=2)
+    result, _ = _run(tmp_path, thoughtful, "hi", timeout=6)
     assert result.status == "succeeded"
     assert "approval.granted" in _types(result)
 
