@@ -11,6 +11,8 @@ file formats, commands or the library API.
 
 - `orbis new my-agent` creates a folder with a small working agent: a task with checks, the agent, your policy, a
   free offline script and a short guide. It never replaces a file. Useful after `pip install`, which has no examples.
+- Before the first run, `orbis compare` says how much better a new version has to be so that these runs notice it in 4 of
+  5 comparisons. So you can see beforehand that a few runs only find large improvements.
 
 ### Fixed
 
