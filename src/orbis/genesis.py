@@ -48,6 +48,7 @@ from .delegation import (
     end_child,
     settle_child,
     start_child,
+    unchanged,
     usage_of,
 )
 from .errors import WorkspaceError
@@ -180,7 +181,7 @@ class PieceOrder:
 
     piece: Piece
     genome: AgentGenome
-    is_new: bool  # created by this very form
+    is_new: bool  # no person has been asked about a team with it that then started
     tools: list[str]
     limits: dict[str, Any]
     deliverables: list[str]
@@ -226,20 +227,22 @@ def prepare_team(run: _Run, args: TeamInput, plan: RunPlan, ctx: ToolContext) ->
         tools = _tools(run, plan, genome)
         texts = _texts(piece, pieces, owners, ctx.workspace)
         prints[piece.id] = _fingerprint(piece, genome, tools, texts, owners[piece.id], prints)
-        if prints[piece.id] in run.tree.seen:
+        # The same request with another budget is allowed: the first may have been too small.
+        asked = hash_document([prints[piece.id], piece.limits.model_dump(mode="json", exclude_none=True)])
+        if asked in run.tree.seen:
             raise Refused(
-                f"piece {piece.id!r} was already asked for exactly like this (same agent, request and "
-                "files); use that result, or change the request"
+                f"piece {piece.id!r} was already asked for exactly like this (same agent, request, "
+                "files and limits); use that result, or change the request"
             )
         order = PieceOrder(
             piece,
             genome,
-            genome.name in names.new,
+            genome.name in names.new or genome.name in run.tree.unplanned,
             tools,
             limits[piece.id],
             owners[piece.id],
             texts,
-            prints[piece.id],
+            asked,
         )
         contract(run, plan, order, number, texts)  # a mistake in the form is found now, not halfway
         orders.append(order)
@@ -411,6 +414,8 @@ def _texts(piece: Piece, pieces: list[Piece], owners: dict[str, list[str]], ws: 
     total = 0
     try:
         for path in dict.fromkeys(ws.relative(p) for p in piece.files):
+            if path.casefold().split("/")[0] in (NOTES, REVIEW_FOLDER):
+                raise Refused(f"piece {piece.id!r}: the folder of {path} is kept for ORBIS; use another name")
             if path.casefold() in coming:
                 raise Refused(
                     f"piece {piece.id!r} gets {path} from {coming[path.casefold()]!r}, not from you"
@@ -522,6 +527,8 @@ def describe(order: TeamOrder) -> tuple[str, ...]:
             f"   why:      {whole(o.piece.reason)}",
             f"   gets:     {', '.join(whole(p) for p in o.texts) or 'no files of yours'}",
             f"   makes:    {', '.join(whole(p) for p in o.deliverables)}",
+            *(f"   checked:  {whole(c.path)} contains {whole(c.contains)!r}" for c in o.piece.checks),
+            *([] if o.piece.checks else ["   checked:  only that these files exist"]),
             f"   may use:  {', '.join(o.tools)}",
         ]
         if o.is_new and o.genome.name not in told:
@@ -601,7 +608,7 @@ def run_team(run: _Run, call_id: str, team: TeamOrder, plan: RunPlan, ctx: ToolC
                     work.results[order.piece.id] = _not_started(order, why)
             if work.active:
                 finish_next(POLL_SECONDS)
-    except BaseException:  # Ctrl+C, or an error of ORBIS's own: nobody may go on unseen
+    except BaseException as exc:  # Ctrl+C, or an error of ORBIS's own: nobody may go on unseen
         run.tree.stop.set()
         until = time.monotonic() + STOP_SECONDS
         while work.active and time.monotonic() < until:
@@ -609,6 +616,8 @@ def run_team(run: _Run, call_id: str, team: TeamOrder, plan: RunPlan, ctx: ToolC
                 finish_next(POLL_SECONDS)
         for name in sorted(work.active):
             _give_up_on(run, call_id, team, by_id[name], work)
+        if isinstance(exc, Exception) and not work.active:
+            run.tree.stop.clear()  # everyone has stopped; only this tool call fails, not the whole task
         raise
     finally:
         for order in team.pieces:
@@ -656,10 +665,8 @@ def _give_up_on(run: _Run, call_id: str, team: TeamOrder, order: PieceOrder, wor
 
 def _announce(run: _Run, call_id: str, team: TeamOrder) -> None:
     run.tree.rounds = team.number
-    told: set[str] = set()
     for order in team.pieces:
-        if order.is_new and order.genome.name not in told:
-            told.add(order.genome.name)
+        if order.genome.name.startswith(CREATED) and order.genome.name not in run.tree.created:
             document = document_data(order.genome)
             run.emit(
                 "agent.created",
@@ -694,6 +701,7 @@ def _announce(run: _Run, call_id: str, team: TeamOrder) -> None:
             ],
         },
     )
+    run.tree.unplanned -= {o.genome.name for o in team.pieces}
 
 
 def _blocked(run: _Run, order: PieceOrder, work: _Work, end_by: float) -> str | None:
@@ -769,6 +777,7 @@ def _finish(
         "reason": child.reason[:500],
         "checks": [{"check": c.check, "passed": c.passed, "detail": c.detail[:300]} for c in child.checks],
         "files_copied_to_your_workspace": {p: len(t.encode("utf-8")) for p, t in texts.items()},
+        **({"files_it_did_not_change": same} if (same := unchanged(child, texts)) else {}),
         **({"problem": problem} if problem else {}),
         "used": {
             "steps": child.steps,

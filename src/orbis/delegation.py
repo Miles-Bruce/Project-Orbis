@@ -12,6 +12,7 @@ import hashlib
 import json
 import threading
 from dataclasses import dataclass, field
+from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, Any
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
@@ -119,6 +120,8 @@ class Tree:
     most: int | None = None  # most child runs, if the root run is a planner; else the team's max_runs
     rounds: int = 0
     created: dict[str, AgentGenome] = field(default_factory=dict)
+    # Recorded, but ORBIS stopped before their team was: a person must be shown them again.
+    unplanned: set[str] = field(default_factory=set)
     stop: threading.Event = field(default_factory=threading.Event)  # everyone must stop (Ctrl+C)
     lock: threading.RLock = field(default_factory=threading.RLock)  # one event at a time reaches the display
 
@@ -297,6 +300,11 @@ def collect(child: _Run, parent: _Run, paths: list[str]) -> dict[str, str]:
         data, size = source.read_bytes(path, max_bytes=target.max_file_bytes + 1)
         if size > target.max_file_bytes:
             raise WorkspaceError(f"{path} is {size} bytes; the limit per file is {target.max_file_bytes}")
+        for folder in reversed(PurePosixPath(target.relative(path)).parents[:-1]):  # the outermost first
+            if (found := target.resolve(str(folder))).exists() and not found.is_dir():
+                raise WorkspaceError(
+                    f"{path} can't be copied: {folder} is a file in your workspace, not a folder"
+                )
         existing = target.resolve(path)
         if existing.is_dir():
             raise WorkspaceError(f"{path} is a folder in your workspace")
@@ -308,6 +316,13 @@ def collect(child: _Run, parent: _Run, paths: list[str]) -> dict[str, str]:
     if room < 0:
         raise WorkspaceError("the files would not fit into your workspace's size limit")
     return texts
+
+
+def unchanged(child: _Run, texts: dict[str, str]) -> list[str]:
+    """Deliverables that are exactly what the child was given. The check that a file exists passes on them
+    too, so the caller is told."""
+    given = {i.path: i.content for i in child.task.inputs}
+    return [path for path, text in texts.items() if given.get(path) == text]
 
 
 def start_child(run: _Run, child: _Run, files: dict[str, str], **extra: Any) -> None:
@@ -388,6 +403,7 @@ def run_delegate(
                 {"check": c.check, "passed": c.passed, "detail": c.detail[:300]} for c in child.checks
             ],
             "files_copied_to_your_workspace": {p: len(t.encode("utf-8")) for p, t in texts.items()},
+            **({"files_it_did_not_change": same} if (same := unchanged(child, texts)) else {}),
             **({"problem": problem} if problem else {}),
             "used": {
                 "steps": child.steps,
@@ -453,8 +469,13 @@ def rebuild_tree(store: Store, events: list[Event], tree: Tree) -> None:
     """Count again, from the traces, the runs a team has started and the work it was asked to do. Work that
     was cut short may be asked again (a person must approve it), so it isn't counted as done."""
     ended = {e.payload.get("child_run"): e.payload for e in events if e.type == "delegation.finished"}
-    for made in (e.payload["genome"] for e in events if e.type == "agent.created"):
-        tree.created[made["name"]] = AgentGenome.model_validate_json(json.dumps(made))
+    for e in events:
+        if e.type == "agent.created":
+            made = e.payload["genome"]
+            tree.created[made["name"]] = AgentGenome.model_validate_json(json.dumps(made))
+            tree.unplanned.add(made["name"])
+        elif e.type == "team.planned":
+            tree.unplanned -= {p["agent"] for p in e.payload["pieces"]}
     for started in children_of(events):
         tree.runs += 1
         if started["kind"] != "review":

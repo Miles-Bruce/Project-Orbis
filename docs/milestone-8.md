@@ -159,6 +159,9 @@ a limit of the root task, and a repeated one came out the same whoever was faste
 [examples/genesis](../examples/genesis/README.md). Step 5, the real test, is
 [ready to run](../evaluations/genesis/README.md) and waits for the owner to choose a model.
 
+A second review found six problems, for example a task that stopped when a file stood where a folder was needed. They
+are fixed, each with a test.
+
 Two details are stricter than planned: agents that already exist also get only low-risk tools in a created team, and an
 agent's note is its final message, not a separate file it has to write.
 
