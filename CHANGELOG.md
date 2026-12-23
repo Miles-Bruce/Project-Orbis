@@ -48,6 +48,11 @@ Found by trying to break the code (branch `night-review`); the first two affect 
 - A reviewer's verdict that gives a key twice ("fail" and "pass") no longer counts as a pass.
 - A damaged recording without a provider or model is refused with a clear message.
 - The text of `orbis demo` breaks at spaces in a narrow terminal.
+- Invisible characters, some of which reorder the text around them, are shown (as `<U+202E>`) in approval
+  questions, `orbis diff` and `orbis trace`. A file name could look like a different one.
+- `orbis trace` cleans the names of a tool's arguments and the provider's model name before printing them, and
+  shows a damaged event as it is instead of stopping there.
+- `orbis memory forget` works when the run history is damaged.
 
 ## [0.4.0] - 2026-12-23
 

@@ -29,6 +29,7 @@ from .checkpoint import file_sha256
 from .contracts import HarnessPolicy, TaskContract
 from .errors import OrbisError, PolicyViolation
 from .paths import normalize_relative_path, within_write_paths
+from .redaction import show_hidden
 from .workspace import Workspace, is_link_like
 
 # Backstop only: in a git repository, .gitignore decides first. These are skipped everywhere.
@@ -286,8 +287,9 @@ def as_changes(start: Mapping[str, str], changed: Mapping[str, str | None]) -> l
 
 
 def _safe(text: str) -> str:
-    """Text from the agent, made safe to print: terminal control sequences become '?'."""
-    return _TERMINAL_CONTROL.sub("?", text)
+    """Text from the agent, made safe to print: terminal control sequences become '?', and invisible
+    characters that could make code look different from what it is are shown."""
+    return show_hidden(_TERMINAL_CONTROL.sub("?", text))
 
 
 def _text_of(path: Path) -> list[str] | None:

@@ -38,8 +38,8 @@ ENDS = {
 
 
 def clean(text: Any, limit: int = 200) -> str:
-    """One line without control characters or invisible formatting characters (which can reorder text)."""
-    return "".join("?" if unicodedata.category(c) in ("Cf", "Zl", "Zp") else c for c in safe(text, limit))
+    """One line without control characters, and with invisible formatting characters shown."""
+    return safe(text, limit)
 
 
 def columns(text: str) -> int:
