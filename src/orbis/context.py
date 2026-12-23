@@ -9,6 +9,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from .contracts import AgentGenome, TaskContract
+from .redaction import valid_unicode
 from .verify import CheckResult
 
 if TYPE_CHECKING:
@@ -92,7 +93,7 @@ def build_task_message(
 
 def wrap_tool_output(tool_name: str, text: str) -> str:
     """Label tool output as untrusted data, and stop it from closing the label early."""
-    safe = text.replace("</tool_output", "<\\/tool_output")
+    safe = str(valid_unicode(text)).replace("</tool_output", "<\\/tool_output")
     return f'<tool_output tool="{tool_name}" trust="untrusted">\n{safe}\n</tool_output>'
 
 

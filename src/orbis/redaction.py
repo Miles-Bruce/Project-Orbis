@@ -10,11 +10,24 @@ from typing import Any
 from .secret_shapes import TEXT_PATTERNS
 
 MIN_SECRET_LENGTH = 8
+_BROKEN = re.compile(r"[\ud800-\udfff]")  # half of a surrogate pair: JSON can carry it, UTF-8 can't
 
 # Well-known credential shapes, redacted even if they are not in a configured environment variable. The
 # list is shared with on-screen errors and the memory store (secret_shapes).
 DEFAULT_PATTERNS: tuple[re.Pattern[str], ...] = tuple(pattern for _, pattern in TEXT_PATTERNS)
 _DESCRIPTIONS = {id(pattern): description for description, pattern in TEXT_PATTERNS}
+
+
+def valid_unicode(obj: Any) -> Any:
+    """Replace what can't be written as UTF-8, in every string and key inside. A model, a tool or a file can
+    send ``"\\ud800"`` in JSON; unchanged, it would stop the run where it is hashed, stored or sent."""
+    if isinstance(obj, str):
+        return _BROKEN.sub("\N{REPLACEMENT CHARACTER}", obj)
+    if isinstance(obj, dict):
+        return {valid_unicode(k): valid_unicode(v) for k, v in obj.items()}
+    if isinstance(obj, list | tuple):
+        return [valid_unicode(v) for v in obj]
+    return obj
 
 
 class Redactor:
@@ -33,6 +46,7 @@ class Redactor:
         return cls({name: os.environ.get(name, "") for name in names})
 
     def text(self, value: str) -> str:
+        value = _BROKEN.sub("\N{REPLACEMENT CHARACTER}", value)
         for name, secret in self._secrets:
             if secret in value:
                 value = value.replace(secret, f"[REDACTED:{name}]")
@@ -51,7 +65,7 @@ class Redactor:
         if isinstance(obj, str):
             return self.text(obj)
         if isinstance(obj, dict):
-            return {k: self.value(v) for k, v in obj.items()}
+            return {valid_unicode(k): self.value(v) for k, v in obj.items()}
         if isinstance(obj, list | tuple):
             return [self.value(v) for v in obj]
         return obj

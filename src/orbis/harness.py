@@ -64,6 +64,7 @@ from .memory.agent_tools import MemoryBackend, MemoryLive, MemoryReplay, with_me
 from .models import (
     ModelAdapter,
     ModelRequest,
+    ModelResponse,
     ModelTimeout,
     ToolCall,
     ToolResult,
@@ -88,7 +89,7 @@ from .project import (
     save_originals,
     workspace_changes,
 )
-from .redaction import Redactor
+from .redaction import Redactor, valid_unicode
 from .store import Checkpoint, Event, RunRecord, Store, new_run_id
 from .tools import Tool, ToolContext, ToolRegistry, ToolTimeout, call_with_timeout, default_registry
 from .trace import safe
@@ -459,6 +460,18 @@ class _Settled:
     )
     result: ToolResult | None  # given to the model as the call's result; None = the call is handled again
     written: str | None = None  # workspace path that call is known to have written (allowed to differ)
+
+
+def _readable(response: ModelResponse) -> ModelResponse:
+    """The reply with anything that isn't valid Unicode replaced, before it is used, stored or sent back."""
+    return dataclasses.replace(
+        response,
+        text=valid_unicode(response.text),
+        tool_calls=tuple(
+            ToolCall(*map(valid_unicode, (c.id, c.name, c.arguments))) for c in response.tool_calls
+        ),
+        provider_content=valid_unicode(response.provider_content),
+    )
 
 
 class _Run:
@@ -877,6 +890,7 @@ class _Run:
                 except ModelError as exc:
                     raise _Stop("failed", f"model error: {exc}") from None
 
+                response = _readable(response)
                 self.account(response.usage, prices)
                 self.report_divergences()
                 self.emit(
