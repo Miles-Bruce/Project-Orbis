@@ -33,7 +33,8 @@ def _run_hello(state: Path, capsys: pytest.CaptureFixture[str], *extra: str) -> 
 
 
 def test_validate(capsys: pytest.CaptureFixture[str], tmp_path: Path) -> None:
-    files = [str(p) for p in EXAMPLES.rglob("*.yaml") if p.name != "script.yaml"]
+    scripts = ("script.yaml", "scripts")  # a script file, or a folder of them
+    files = [str(p) for p in EXAMPLES.rglob("*.yaml") if not set(scripts) & set(p.parts)]
     assert main(["validate", *files]) == 0
     assert capsys.readouterr().out.count("ok ") == len(files)
     bad = tmp_path / "bad.yaml"

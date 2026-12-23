@@ -7,6 +7,14 @@ file formats, commands or the library API.
 
 ## [Unreleased]
 
+### Added
+
+- `orbis compare` (Milestone 7, first step): the old and the new version of an agent do the same tasks, several
+  times each, and a rule fixed beforehand says whether the new one is better, cheaper, worse, or not shown to be
+  different. It names gained powers first, changes no file, and starts no real model without `--yes`.
+  [Example](examples/compare/README.md).
+- A new file type, the suite (`orbis_suite`), for `orbis validate` and `orbis schema` too.
+
 ## [0.5.0] - 2026-12-23
 
 Release notes: [docs/releases/v0.5.0.md](docs/releases/v0.5.0.md).

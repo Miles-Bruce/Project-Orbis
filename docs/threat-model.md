@@ -118,6 +118,9 @@ Status column: **M1** = implemented and tested in Milestone 1 (once M1 is done);
 | T53 | **One caller reads or cancels another's tasks** | Tasks belong to a caller; for others they don't exist | M6 (built) |
 | T54 | **The server is overloaded** by huge, slow or many requests | Limits on size, time and open connections; one run at a time, others are refused, not queued | M6 (built) |
 | T55 | **An A2A caller tricks ORBIS into calling an address** | No push notifications; file links in messages are refused, never fetched | M6 (built) |
+| T56 | **A change to an agent is accepted because it was lucky** | Ten versions are tried and the one with the best score is kept | The rule is fixed in the suite before the runs; an exact test; "no difference shown" is a normal answer. **Residual:** repeating a comparison until it wins isn't noticed yet | M7 (step 0 built) |
+| T57 | **A "better" agent is better because it may do more** | The new version also asks for more tools or higher limits | Gained powers are listed first in the report; more refused tool calls block "better" | M7 (step 0 built) |
+| T58 | **A comparison spends more than expected** | Two versions, many tasks, many runs | The most it can cost and take is printed first; nothing runs without `--yes`; it stops at the first run that can't count | M7 (step 0 built) |
 
 ## 6. Residual risks (honest list for Milestone 1)
 

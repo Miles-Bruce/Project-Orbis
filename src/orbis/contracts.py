@@ -1,10 +1,11 @@
-"""The three declarative objects that drive a run.
+"""The three declarative objects that drive a run, and the suite that compares two agents.
 
 - ``TaskContract``  : what must be done, what is allowed, limits, and how success is verified.
 - ``AgentGenome``   : a portable, versioned definition of an agent.
 - ``HarnessPolicy`` : the operator's hard boundaries. Task and genome files can only narrow them.
+- ``Suite``         : the tasks on which two versions of an agent are compared, and the rule for "better".
 
-All three are validated strictly: unknown fields are errors, so a typo can never silently disable a
+All are validated strictly: unknown fields are errors, so a typo can never silently disable a
 safety setting.
 """
 
@@ -844,6 +845,37 @@ class HarnessPolicy(_Strict):
         return names
 
 
+# ------------------------------------------------------------------------------------------ comparing
+
+
+class Suite(_Strict):
+    """What ``orbis compare`` runs, and when it may call a new version better. Written before the runs."""
+
+    orbis_suite: Literal["1"]
+    name: Slug
+    tasks: list[str] = Field(
+        min_length=1, max_length=50, description="Task contract files, relative to this file."
+    )
+    runs: int = Field(5, ge=1, le=100, description="How often each version does each task.")
+    max_token_increase: float = Field(
+        0.2, ge=0, le=10, description="How many more tokens a better version may use: 0.2 means 20% more."
+    )
+
+    @field_validator("orbis_suite", mode="before")
+    @classmethod
+    def _coerce_version_field(cls, value: Any) -> Any:
+        return _coerce_version(value)
+
+    @field_validator("tasks")
+    @classmethod
+    def _different_names(cls, value: list[str]) -> list[str]:
+        # The report and the scripts call a task by its file's name.
+        names = [Path(v).stem.lower() for v in value]
+        if not all(names) or len(set(names)) != len(names):
+            raise ValueError("the task files need different names")
+        return value
+
+
 # ---------------------------------------------------------------------------------------- helpers
 
 
@@ -891,10 +923,11 @@ _KINDS: dict[str, tuple[str, type[BaseModel]]] = {
     "orbis_task": ("task contract", TaskContract),
     "orbis_genome": ("agent genome", AgentGenome),
     "orbis_policy": ("harness policy", HarnessPolicy),
+    "orbis_suite": ("suite", Suite),
 }
 
 
-def parse_document(data: Any, source: str = "<data>") -> TaskContract | AgentGenome | HarnessPolicy:
+def parse_document(data: Any, source: str = "<data>") -> TaskContract | AgentGenome | HarnessPolicy | Suite:
     """Validate an already-loaded mapping, detecting its kind from its version key."""
     if not isinstance(data, dict):
         raise ContractError(f"{source}: expected a mapping at the top level")
@@ -909,7 +942,7 @@ def parse_document(data: Any, source: str = "<data>") -> TaskContract | AgentGen
     )
 
 
-def load_document(path: str | Path) -> TaskContract | AgentGenome | HarnessPolicy:
+def load_document(path: str | Path) -> TaskContract | AgentGenome | HarnessPolicy | Suite:
     p = Path(path)
     return parse_document(_read_yaml(p), str(p))
 
@@ -935,12 +968,20 @@ def load_policy(path: str | Path) -> HarnessPolicy:
     return doc
 
 
-def json_schema(kind: Literal["task", "genome", "policy"]) -> dict[str, Any]:
+def load_suite(path: str | Path) -> Suite:
+    doc = load_document(path)
+    if not isinstance(doc, Suite):
+        raise ContractError(f"{path} is not a suite (expected 'orbis_suite')")
+    return doc
+
+
+def json_schema(kind: Literal["task", "genome", "policy", "suite"]) -> dict[str, Any]:
     """JSON Schema for a document kind, so other tools and languages can validate ORBIS files."""
     models: dict[str, type[BaseModel]] = {
         "task": TaskContract,
         "genome": AgentGenome,
         "policy": HarnessPolicy,
+        "suite": Suite,
     }
     model = models[kind]
     schema = model.model_json_schema()

@@ -169,6 +169,7 @@ ORBIS does before you pay for, or download, a real model. Run them from the repo
 | [local](examples/local/) | Agent and policy files for a free local model through Ollama | needs Ollama; see [below](#running-on-a-free-local-model-ollama) |
 | [mcp-server](examples/mcp-server/) | Other AI tools hand ORBIS a task through its own MCP server | see [its README](examples/mcp-server/README.md) |
 | [memory](examples/memory/) | One run stores a note in memory (a person approves), a later run finds it | see [its README](examples/memory/README.md) |
+| [compare](examples/compare/) | Is a new version of an agent better, or was it lucky? | see [its README](examples/compare/README.md) |
 | [team](examples/team/) | A coordinator, a builder and a reviewer make one report on one budget | see [its README](examples/team/README.md) |
 
 To run the same task on a real model, leave out `--script` (see the next two sections).
@@ -489,6 +490,27 @@ store needs a person's yes unless the policy sets `memory.store_risk: low`. Reca
 labelled as untrusted data, saying who stored it and in which run. Agents can't forget; replay serves
 memory from the recording without touching the store. Tasks sent through `orbis mcp serve` get no memory.
 Try it: [examples/memory/](examples/memory/README.md).
+
+## Is the new version better?
+
+You changed an agent's instructions and it passed. Was that the change, or luck? `orbis compare` lets the old and
+the new version do the same tasks, several times each, and applies a rule that was written down before
+(Milestone 7, first step):
+
+```bash
+orbis compare suite.yaml --old agent-v1.yaml --new agent-v2.yaml          # says what it can cost, runs nothing
+orbis compare suite.yaml --old agent-v1.yaml --new agent-v2.yaml --yes
+```
+
+- **The verdict** is better, mixed, cheaper, worse, no difference shown, or incomplete. "Better" means that luck
+  alone would do this in at most 5% of cases, with no task passed less often and no big rise in tokens.
+- **It needs many runs.** A real jump from 60% to 90% passing is noticed in 5% of cases with 5 runs of each
+  version, and in 80% with 30.
+- **New powers come first:** the report starts with any tool, limit or model that the new version gained.
+- **Nothing is replaced.** The report, with every run's trace hash, is for you to decide on.
+
+No real model has been compared this way yet. Try it offline: [examples/compare/](examples/compare/README.md). The
+rule and its limits: [docs/milestone-7.md](docs/milestone-7.md).
 
 ## Agent teams
 

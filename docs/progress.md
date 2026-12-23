@@ -9,6 +9,7 @@ Where the build stands and how to continue. Updated with every working step.
 | M5, the demo and the live view: [status](milestone-5.md#acceptance-status-2026-12-23) | released in v0.5.0 | `main` |
 | Fixes from the review of 2026-12-23 | released in v0.5.0 | `main` |
 | M6, working with other agents, first part: [status](milestone-6.md#status-2026-12-23) | released in v0.5.0 | `main` |
+| M7, agents that get better, step 0: [status](milestone-7.md#status-2026-12-23) | built, not released yet | `main` |
 
 What needs the owner's yes: [pending-approvals.md](pending-approvals.md).
 
