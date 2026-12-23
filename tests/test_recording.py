@@ -15,6 +15,7 @@ from orbis.cli import main
 from orbis.contracts import content_hash
 from orbis.errors import ContractError, ModelError
 from orbis.models import ModelAdapter, ModelRequest, ModelResponse
+from orbis.models.recording import FORMAT
 from orbis.trace import comparable
 
 from .conftest import EXAMPLES, make_genome, make_task
@@ -196,3 +197,25 @@ def test_cli_record_and_replay(tmp_path: Path, capsys: pytest.CaptureFixture[str
     assert main([*base, "--replay", recording, "--quiet"]) == 0
     assert "nothing was spent" in capsys.readouterr().out
     assert main([*base, "--replay", recording, "--script", str(EXAMPLES / "hello-file" / "script.yaml")]) == 2
+
+
+@pytest.mark.parametrize("fallbacks", [5, True, "text", {"a": 1}])
+def test_a_recording_with_odd_fallback_models_is_refused(fallbacks: Any) -> None:
+    header = {"orbis_recording": FORMAT, "provider": "p", "model": "m", "fallback_models": fallbacks}
+    with pytest.raises(ContractError, match="fallback_models"):
+        ReplayAdapter.from_records([header], mode="lenient", source="x")
+
+
+@pytest.mark.parametrize("answer", [None, 5, "text", [], {}, {"tool_calls": 3}])
+def test_a_recording_with_an_odd_answer_ends_the_run_not_the_program(tmp_path: Path, answer: Any) -> None:
+    header = {"orbis_recording": FORMAT, "provider": "p", "model": "m"}
+    turn = {"turn": 1, "request_hash": "x", "response": answer}
+    adapter = ReplayAdapter.from_records([header, turn], mode="lenient", source="x")
+    with pytest.raises(ModelError, match="invalid response"):
+        adapter.complete(ModelRequest(system="", messages=(), tools=(), max_output_tokens=1), timeout=1)
+
+
+def test_a_recording_with_an_odd_error_is_refused() -> None:
+    header = {"orbis_recording": FORMAT, "provider": "p", "model": "m"}
+    with pytest.raises(ContractError, match="damaged at turn 1"):
+        ReplayAdapter.from_records([header, {"turn": 1, "request_hash": "x", "error": 5}], source="x")

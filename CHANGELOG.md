@@ -7,6 +7,17 @@ file formats, commands or the library API.
 
 ## [Unreleased]
 
+### Fixed
+
+- A missing Anthropic key is noticed before a run starts, with advice, and doesn't count as a try in `orbis compare`.
+- `orbis compare` and `orbis propose` check before the first run that `--out` can be written, and `compare` prints
+  its report first, so a result can't get lost at the end.
+- A damaged record of comparisons is still listed, with a warning. Nothing is added to it if its end is unknown.
+- `orbis verify-bundle` and `--replay` refuse files in an unexpected form or a damaged zip with a message. Before,
+  such a file could end the program with a Python error; it was never accepted.
+- A folder in place of a file, a file that isn't text, an unusable state folder and a full disk give a message
+  instead of a Python error.
+
 ## [0.6.1] - 2026-12-24
 
 Release notes: [docs/releases/v0.6.1.md](docs/releases/v0.6.1.md).

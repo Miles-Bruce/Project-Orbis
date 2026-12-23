@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import os
 import sqlite3
 import subprocess
 import sys
@@ -10,7 +11,7 @@ import pytest
 
 from orbis.cli import main
 
-from .conftest import EXAMPLES
+from .conftest import EXAMPLES, REPO_ROOT
 
 HELLO = EXAMPLES / "hello-file"
 
@@ -134,3 +135,50 @@ def test_console_script_entry_point(tmp_path: Path) -> None:
         [sys.executable, "-m", "orbis.cli", "version"], capture_output=True, text=True, check=True
     )
     assert out.stdout.startswith("orbis ")
+
+
+# ----------------------------------------------------------------------- mistakes get a message, no traceback
+
+
+UNUSABLE = [b"", b"- 1", b"\xff\xfe\x00", b"[" * 3000, b"a: \x00", b"a: " + b"9" * 5000, b"a: &a [*a]"]
+
+
+@pytest.mark.parametrize("content", UNUSABLE)
+@pytest.mark.parametrize("option", ["task", "--agent", "--script", "--policy", "--replay"])
+def test_an_unusable_file_is_named(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], content: bytes, option: str
+) -> None:
+    bad = tmp_path / "bad.yaml"
+    bad.write_bytes(content)
+    hello = REPO_ROOT / "examples" / "hello-file"
+    given = {"task": hello / "task.yaml", "--agent": hello / "agent.yaml", "--script": hello / "script.yaml"}
+    if option == "--replay":
+        del given["--script"]
+    given[option] = bad
+    options = [str(part) for name, file in given.items() if name != "task" for part in (name, file)]
+    assert main(["--state-dir", str(tmp_path / "state"), "run", str(given["task"]), *options]) == 2
+    assert "bad.yaml" in capsys.readouterr().err
+
+
+def test_a_folder_in_place_of_a_file_is_named(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    assert main(["validate", str(tmp_path)]) == 2
+    assert "cannot read" in capsys.readouterr().out
+    state = ["--state-dir", str(tmp_path / "state")]
+    assert main([*state, "memory", "add", "project:x", "note", str(tmp_path)]) == 1
+    assert capsys.readouterr().err.startswith("error: ")
+
+
+def test_a_state_folder_that_can_not_be_used(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    (tmp_path / "file").write_text("x", encoding="utf-8")
+    assert main(["--state-dir", str(tmp_path / "file"), "status"]) == 1
+    assert "file" in capsys.readouterr().err
+    (tmp_path / "orbis.db").write_text("not a database " * 100, encoding="utf-8")
+    assert main(["--state-dir", str(tmp_path), "status"]) == 1
+    assert "ORBIS's own database can't be used" in capsys.readouterr().err
+
+
+@pytest.mark.skipif(os.name == "nt", reason="Windows has no such pipes")
+def test_a_reader_that_stops_early_gets_no_traceback() -> None:
+    command = f'"{sys.executable}" -m orbis schema task | head -n 1'
+    done = subprocess.run(command, shell=True, capture_output=True, text=True, timeout=60)
+    assert done.stdout == "{\n" and done.stderr == ""

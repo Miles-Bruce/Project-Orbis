@@ -188,8 +188,8 @@ def cmd_compare(args: argparse.Namespace) -> int:
     given = compare.load(args.suite, args.old, args.new)
     if bool(args.old_scripts) != bool(args.new_scripts):
         raise ContractError("--old-scripts and --new-scripts go together")
-    if args.out and args.out.exists():
-        raise ContractError(f"{args.out} exists already; choose a new file")
+    if args.out:
+        _new_file(args.out)
     scripts = compare.load_scripts(given, args.old_scripts, args.new_scripts) if args.old_scripts else None
     with _harness(args, agents=True) as harness:
         notes = sys.stderr if args.json else sys.stdout
@@ -214,17 +214,28 @@ def cmd_compare(args: argparse.Namespace) -> int:
 
         report = compare.run(harness, given, scripts=scripts, on_row=show)
     text = json.dumps(report, indent=2)
-    if args.out:
-        with args.out.open("x", encoding="utf-8") as file:
-            file.write(text + "\n")
+    # Shown first: after hours of runs, the result must not depend on a file that can't be written.
     _print(text if args.json else "\n" + "\n".join(compare.render(report)))
+    if args.out:
+        try:
+            with args.out.open("x", encoding="utf-8") as file:
+                file.write(text + "\n")
+        except OSError as exc:
+            raise ContractError(f"the report could not be written to {args.out}: {exc.strerror}") from None
     return 0
+
+
+def _new_file(path: Path) -> None:
+    """Checked before the first run, not after the last one."""
+    if path.exists():
+        raise ContractError(f"{path} exists already; choose a new file")
+    if not path.parent.is_dir():
+        raise ContractError(f"the folder {path.parent} doesn't exist")
 
 
 def cmd_propose(args: argparse.Namespace) -> int:
     given = propose.load(args.suite, args.agent, args.by)
-    if args.out.exists():
-        raise ContractError(f"{args.out} exists already; choose a new file")
+    _new_file(args.out)
     if args.scripts:
         propose.load_scripts(given, args.scripts)
     with _harness(args, agents=True) as harness:
@@ -1225,6 +1236,18 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 2
     except OrbisError as exc:
         print(f"error: {_safe(exc)}", file=sys.stderr)
+        return 1
+    except BrokenPipeError:
+        # Whoever read the output stopped, as in `orbis status | head`. Python would complain once more
+        # when it empties its own buffers at the end, so those go nowhere.
+        os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
+        return 1
+    except OSError as exc:
+        where = f": {exc.filename}" if exc.filename is not None else ""
+        print(f"error: {_safe(exc.strerror or exc)}{_safe(where)}", file=sys.stderr)
+        return 1
+    except sqlite3.DatabaseError as exc:
+        print(f"error: ORBIS's own database can't be used: {_safe(exc)}", file=sys.stderr)
         return 1
     except KeyboardInterrupt:
         print("interrupted", file=sys.stderr)

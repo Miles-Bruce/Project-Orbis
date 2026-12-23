@@ -13,6 +13,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import secrets
 import socket
 import sqlite3
@@ -473,8 +474,14 @@ class Store:
         safe_payload = self.redactor.value(payload)
         payload_json = _canonical(safe_payload)
         with self._tx() as c:
-            seq, prev = self._comparison_head(c)
-            seq, ts = seq + 1, time.time()
+            head = self._comparison_head(c)
+            last = c.execute("SELECT max(seq) AS seq FROM comparison_log").fetchone()["seq"] or 0
+            if head is None or last > head[0]:
+                raise StoreError(
+                    f"the record of comparisons in {self.db_path} is damaged, so nothing can be added to it. "
+                    "Look at it with `orbis comparisons list`; another --state-dir starts a new record"
+                )
+            (seq, prev), ts = (head[0] + 1, head[1]), time.time()
             digest = event_hash(prev, comparison_id, seq, ts, type_, "harness", payload_json)
             c.execute(
                 "INSERT INTO comparison_log (seq, ts, type, comparison_id, payload, prev_hash, hash) "
@@ -488,14 +495,16 @@ class Store:
             )
         return Event(comparison_id, seq, ts, type_, "harness", safe_payload, prev, digest)
 
-    def _comparison_head(self, c: sqlite3.Connection) -> tuple[int, str]:
+    def _comparison_head(self, c: sqlite3.Connection) -> tuple[int, str] | None:
+        """The last entry's number and hash; None if that note itself can't be read."""
         row = c.execute("SELECT value FROM meta WHERE key='comparison_head'").fetchone()
         if row is None:
             return 0, GENESIS_HASH
-        seq, digest = str(row["value"]).split(" ")
-        return int(seq), digest
+        found = re.fullmatch(r"([0-9]{1,18}) ([0-9a-f]{64})", str(row["value"]))
+        return (int(found[1]), found[2]) if found else None
 
     def comparison_log(self) -> list[Event]:
+        """All entries. An unreadable one has an empty payload; ``verify_comparison_log`` tells."""
         rows = self._conn.execute("SELECT * FROM comparison_log ORDER BY seq").fetchall()
         return [
             Event(
@@ -504,7 +513,7 @@ class Store:
                 r["ts"],
                 r["type"],
                 "harness",
-                json.loads(r["payload"]),
+                _payload(r["payload"]),
                 r["prev_hash"],
                 r["hash"],
             )
@@ -526,6 +535,14 @@ class Store:
         if (count, prev) != self._comparison_head(self._conn):
             return ChainReport(False, count, count + 1, "entries at the end are missing")
         return ChainReport(True, count)
+
+
+def _payload(text: Any) -> dict[str, Any]:
+    try:
+        found = json.loads(text)
+    except (TypeError, ValueError, RecursionError):
+        return {}
+    return found if isinstance(found, dict) else {}
 
 
 def _record(row: sqlite3.Row) -> RunRecord:
