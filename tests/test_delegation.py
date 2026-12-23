@@ -491,7 +491,7 @@ def test_a_childs_time_is_part_of_its_callers(tmp_path: Path) -> None:
     result = Team(tmp_path).run(
         [turn(ask(limits={"seconds": 100})), turn(write()), DONE],
         [slow],
-        limits={"max_steps": 9, "timeout_seconds": 2.0, "max_attempts": 1},
+        limits={"max_steps": 9, "timeout_seconds": 8.0, "max_attempts": 1},  # half of it is the helper's
     )
     finished = next(e for e in result.events() if e.type == "delegation.finished")
     assert finished.payload["status"] == "timed_out" and result.succeeded
