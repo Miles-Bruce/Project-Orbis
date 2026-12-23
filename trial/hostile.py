@@ -83,15 +83,18 @@ def host_links(w):
     if WIN: __import__("subprocess").run(["cmd","/c","mklink","/J",str(w/"junction"),str(out)],capture_output=True)
     os.symlink(out/"secret.txt",w/"evil"); os.symlink(out,w/"evildir")
 only=sys.argv[1:]
+import faulthandler
 bad=[]
 for n,c in P.items():
     if only and not any(o in n for o in only): continue
+    print('...',n,flush=True); faulthandler.dump_traceback_later(45,exit=True)
     r=box.run(c,secs=5,prepare=host_links if n.startswith("link put") else None)
     leak = SECRET in json.dumps([r["out"],r["err"]])
     if leak or r["took"]>12 or "runner died" in str(r["end"]): bad.append(n)
     print(f"\n### {n}: end={r['end']} took={r['took']} peak={r['peak_mb']}MB leak={leak}")
     print(r["out"][:8900].rstrip() if len(r["out"])<8900 else "(long output)"); print("  err:",r["err"].strip().splitlines()[-1][:160] if r["err"].strip() and len(r["err"])<2900 else r["err"][:30]); print("  files:",dict(list(r["files"].items())[:14]))
     __import__("shutil").rmtree(r["base"],ignore_errors=True)
+faulthandler.dump_traceback_later(60,exit=True)
 print("\nconnections seen:",len(hits)); print("secret file unchanged:",(out/"secret.txt").read_text()==SECRET, os.listdir(out))
 
 import statistics

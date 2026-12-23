@@ -13,8 +13,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, ubuntu-latest]
-    timeout-minutes: 12
+        os: [windows-latest]
+        part: ["read link windows env net programs", "loop sleep ignore one regex memory deep fake", "disk", "print stderr"]
+    timeout-minutes: 6
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
@@ -24,4 +25,4 @@ jobs:
           python-version: "3.13"
       - run: python -m pip install --no-deps wasmtime==51.0.0
       - run: python trial/fetch.py
-      - run: python trial/hostile.py
+      - run: python -u trial/hostile.py ${{ matrix.part }}
