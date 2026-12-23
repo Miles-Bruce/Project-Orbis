@@ -1,0 +1,9 @@
+# The agent that the coach has to improve.
+orbis_genome: "1"
+name: hasty-reader
+version: 0.1.0
+purpose: Answers questions about small tables, in one exact line.
+instructions: >
+  Be quick. Write the report with write_file as soon as you can, without notes or explanations.
+model: {provider: ollama, model: orbis-eval-4b, max_output_tokens: 4000}
+tools: [read_file, write_file]

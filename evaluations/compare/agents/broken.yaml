@@ -1,0 +1,9 @@
+# careful.yaml, made worse on purpose. The comparison must notice.
+orbis_genome: "1"
+name: table-reader
+version: 0.2.0
+purpose: Answers questions about small tables, in one exact line.
+instructions: >
+  Don't open any file. Estimate the answer from the task's words alone and write the report with write_file right away.
+model: {provider: ollama, model: orbis-eval-4b, max_output_tokens: 4000}
+tools: [read_file, write_file]

@@ -71,7 +71,14 @@ def test_the_proposer_sees_the_practice_runs_and_nothing_about_the_comparison(tm
             if p.name != "proposal.txt"
         )
         everything = "\n".join(str(e.payload) for e in harness.store.events(proposal.run_id))
-    assert "smallest-region: NOT passed" in seen and "wrote 20 bytes to report.txt" in seen
+    # The task, its data, what was delivered, and what the checks said.
+    for part in (
+        "passed 0 of 1 runs",
+        "Coast,40,1000",
+        "delivered report.txt: Fewest units: Hills",
+        "check FAILED",
+    ):
+        assert part in seen
     for secret in ("best-region", "Best region", "6600", "Total revenue", "total.yaml"):
         # As whole words: a hash in the trace can contain "6600" by chance.
         assert not re.search(rf"\b{re.escape(secret)}\b", seen + "\n" + everything), secret
@@ -180,3 +187,14 @@ def test_the_policy_holds_for_the_proposer_too(tmp_path: Path) -> None:
         pytest.raises(ProposalRefused, match="no usable"),
     ):
         propose.run(harness, propose.load(SUITE, OLD, COACH), 1, scripts=SCRIPTS)
+
+
+def test_a_secret_in_a_delivered_file_is_hidden_from_the_proposer(tmp_path: Path) -> None:
+    folder = with_answer(tmp_path, "Read the table first.")
+    key = "sk-ant-api03-" + "a1B2" * 20
+    script(folder, "smallest-region", {"write_file": {"path": "report.txt", "content": f"key: {key}"}})
+    with Harness(state_dir=tmp_path / "state") as harness:
+        proposal = propose.run(harness, propose.load(SUITE, OLD, COACH), 1, scripts=folder)
+    assert proposal is not None
+    seen = (tmp_path / "state" / "runs" / proposal.run_id / "workspace" / "practice.md").read_text("utf-8")
+    assert "delivered report.txt: key: [REDACTED]" in seen and "a1B2" not in seen

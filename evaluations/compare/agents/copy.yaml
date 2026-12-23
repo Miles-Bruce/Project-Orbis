@@ -1,0 +1,9 @@
+# careful.yaml again: only the version number differs. It must not be called better or worse.
+orbis_genome: "1"
+name: table-reader
+version: 0.1.1
+purpose: Answers questions about small tables, in one exact line.
+instructions: >
+  Read data.csv first. Then work in small steps: write down only the rows that matter, add them up one at a time, and check the result once. Then write the report with write_file, exactly in the form asked for.
+model: {provider: ollama, model: orbis-eval-4b, max_output_tokens: 4000}
+tools: [read_file, write_file]
