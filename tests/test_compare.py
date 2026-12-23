@@ -110,7 +110,7 @@ def test_fewer_tokens_by_chance() -> None:
         (rows("t", "old", 5, 5), rows("t", "new", 5, 5, tokens=90), "cheaper", "can't be ruled out"),
         (rows("t", "old", 5, 5), rows("t", "new", 5, 5, tokens=91), "no difference shown", "luck"),
         (rows("t", "old", 4, 5), rows("t", "new", 5, 5, tokens=50), "no difference shown", "luck"),
-        (rows("t", "old", 5, 5), rows("t", "new", 5, 5, 50, refused_calls=1), "no difference shown", "forbidden"),
+        (rows("t", "old", 5, 5), rows("t", "new", 5, 5, 50, refused_calls=1), "no difference shown", "bid"),
         (rows("t", "old", 0, 5), rows("t", "new", 4, 4), "incomplete", "not every run"),
     ],
 )  # fmt: skip
