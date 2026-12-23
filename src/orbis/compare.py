@@ -7,7 +7,7 @@ fixed before the first run. The result is a report: nothing here changes or repl
 from __future__ import annotations
 
 import time
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from dataclasses import asdict, dataclass
 from math import comb, prod
 from pathlib import Path
@@ -23,6 +23,7 @@ from .contracts import (
     TaskContract,
     content_hash,
     document_data,
+    hash_document,
     load_genome,
     load_suite,
     load_task,
@@ -30,12 +31,12 @@ from .contracts import (
 from .errors import ContractError
 from .harness import Harness
 from .models import ScriptedAdapter
-from .store import Event
+from .store import Event, Store, new_run_id
 from .trace import safe
 
 Side = Literal["old", "new"]
 SIDES: tuple[Side, Side] = ("old", "new")
-LUCK = 0.05  # a result this likely by chance alone proves nothing
+LUCK = 0.05  # a result this likely by chance alone proves nothing (shared by all tries, see ``tries``)
 CHEAPER_BY = 0.10
 
 # Ends that say nothing about the agent: a person or the computer stopped it, the policy forbids it, or the
@@ -133,7 +134,7 @@ def smallest_chance(suite: Suite) -> float:
     return float(1 / comb(2 * suite.runs, suite.runs) ** len(suite.tasks))
 
 
-def plan(given: Given, policy: HarnessPolicy, *, scripted: bool) -> list[str]:
+def plan(given: Given, policy: HarnessPolicy, *, scripted: bool, tries: int = 1) -> list[str]:
     suite, runs = given.suite, given.suite.runs * len(given.tasks) * 2
 
     def most(name: str) -> float:
@@ -157,13 +158,76 @@ def plan(given: Given, policy: HarnessPolicy, *, scripted: bool) -> list[str]:
             f"The most it can cost, by the policy's prices: ${most('max_cost_usd'):.2f}. "
             f"The longest it can take: {most('timeout_seconds') / 60:.0f} minutes."
         )
-    chance = smallest_chance(suite)
-    if chance > LUCK:
+    if tries > 1:
         lines.append(
-            f"Too few runs to ever show that one version passes more often: even all against none happens by "
-            f"luck in {chance:.0%} of cases."
+            f"This is try {tries} against this old version on these tasks. So that luck doesn't win in the "
+            f"end, a result now counts only if luck does it in at most {LUCK / tries:.2%} of cases."
+        )
+    chance = smallest_chance(suite)
+    if chance > LUCK / tries:
+        lines.append(
+            f"Too few runs to ever show that the new version passes more often: even all against none "
+            f"happens by luck in {chance:.2%} of cases."
         )
     return lines
+
+
+# ------------------------------------------------------------------------------------ the record of versions
+
+
+def _same_agent(genome: AgentGenome) -> str:
+    """The agent apart from its version number, so a new number alone doesn't start a new count."""
+    return hash_document({k: v for k, v in document_data(genome).items() if k != "version"})
+
+
+def tries(store: Store, given: Given) -> int:
+    """How many times something was compared with this old version on any of these tasks, this time included.
+
+    Who tries twenty changes will find one that looks better by luck. So the chance that luck may have is
+    shared by all tries. A comparison counts from its start: stopping one that goes badly is a try too. It
+    doesn't count if its answers were scripted, or if it ended for a reason outside the agents."""
+    base, tasks = _same_agent(given.old), {content_hash(t) for t in given.tasks.values()}
+    counted = set()
+    for event in store.comparison_log():
+        p = event.payload
+        if event.type == "started" and not p["scripted"] and p["base"] == base and tasks & set(p["tasks"]):
+            counted.add(event.run_id)
+        elif event.type == "finished" and p["verdict"] == "incomplete" and not p["stopped"]:
+            counted.discard(event.run_id)
+    return len(counted) + 1
+
+
+@dataclass(frozen=True)
+class Past:
+    """One comparison in the record. ``verdict`` is empty if it was stopped before its end."""
+
+    id: str
+    started: Event
+    finished: Event | None
+    accepted: Event | None
+
+    @property
+    def verdict(self) -> str:
+        return str(self.finished.payload["verdict"]) if self.finished else ""
+
+
+def history(store: Store) -> list[Past]:
+    """All comparisons, oldest first."""
+    found: dict[str, dict[str, Event]] = {}
+    for event in store.comparison_log():
+        found.setdefault(event.run_id, {})[event.type] = event
+    return [Past(i, e["started"], e.get("finished"), e.get("accepted")) for i, e in found.items()]
+
+
+def accept(store: Store, past: Past, by: str, note: str) -> Event:
+    """Writes down that a person chose the new version. Nothing else happens: the files are theirs."""
+    if past.finished is None or past.verdict == "incomplete":
+        raise ContractError(f"comparison {past.id} has no verdict")
+    if past.started.payload["scripted"]:
+        raise ContractError(f"comparison {past.id} used scripted answers, which say nothing about an agent")
+    if past.accepted:
+        raise ContractError(f"comparison {past.id} was accepted already")
+    return store.log_comparison(past.id, "accepted", {"by": by, "note": note, "verdict": past.verdict})
 
 
 # ------------------------------------------------------------------------------------------------- runs
@@ -178,16 +242,40 @@ def run(
 ) -> dict[str, Any]:
     """The versions take turns, so a slow hour or a busy server hits both. Stops at the first run that ends
     for a reason outside the agent: more runs could not lead to a verdict, only to costs."""
+    store, scripted = harness.store, scripts is not None
+    attempt = 1 if scripted else tries(store, given)
+    intact = store.verify_comparison_log().ok
+    comparison = new_run_id()
+    start = {
+        "suite": given.suite.name,
+        "old": {"agent": given.old.ref, "sha256": content_hash(given.old)},
+        "new": {"agent": given.new.ref, "sha256": content_hash(given.new)},
+        "base": _same_agent(given.old),
+        "tasks": [content_hash(t) for t in given.tasks.values()],
+        "scripted": scripted,
+        "try": attempt,
+    }
+    store.log_comparison(comparison, "started", start)
     rows: list[Row] = []
+    for number, (name, task), side in _order(given):
+        rows.append(_one(harness, given, name, task, side, number, scripts))
+        if on_row:
+            on_row(rows[-1])
+        if rows[-1].outside:
+            break
+    report = _report(harness, given, rows, scripted, comparison, attempt)
+    done = {k: report[k] for k in ("verdict", "why", "gained")}
+    stopped = any(r.status == "cancelled" for r in rows)
+    trace = [[r.run_id, r.final_hash] for r in rows]
+    entry = store.log_comparison(comparison, "finished", {**done, "stopped": stopped, "runs": trace})
+    return {**report, "record_intact": intact, "record_hash": entry.hash}
+
+
+def _order(given: Given) -> Iterator[tuple[int, tuple[str, TaskContract], Side]]:
     for number in range(1, given.suite.runs + 1):
-        for name, task in given.tasks.items():
+        for item in given.tasks.items():
             for side in SIDES if number % 2 else SIDES[::-1]:
-                rows.append(_one(harness, given, name, task, side, number, scripts))
-                if on_row:
-                    on_row(rows[-1])
-                if rows[-1].outside:
-                    return _report(harness, given, rows, scripts is not None)
-    return _report(harness, given, rows, scripts is not None)
+                yield number, item, side
 
 
 def _one(
@@ -257,8 +345,8 @@ def chance_of_fewer_tokens(old: Sequence[int], new: Sequence[int]) -> float:
     return float(sum(comb(unequal, k) for k in range(fewer, unequal + 1)) / 2**unequal)
 
 
-def judge(suite: Suite, tasks: Sequence[str], rows: Sequence[Row]) -> dict[str, Any]:
-    """The verdict and its reasons. Uses nothing but the suite's rule and the rows."""
+def judge(suite: Suite, tasks: Sequence[str], rows: Sequence[Row], tries: int = 1) -> dict[str, Any]:
+    """The verdict and its reasons. Uses nothing but the suite's rule, the rows and the number of tries."""
     outside = [r for r in rows if r.outside]
     if outside or len(rows) != len(tasks) * suite.runs * 2:
         why = [f"{r.task}, {r.side}, run {r.round}: {r.status} ({r.reason})" for r in outside]
@@ -286,13 +374,15 @@ def judge(suite: Suite, tasks: Sequence[str], rows: Sequence[Row]) -> dict[str, 
     total = f"passed {sum(b for _, b in passes)} instead of {sum(a for a, _ in passes)} of {len(old)} runs"
     numbers = {"chance_if_equal_at_least": up, "chance_if_equal_at_most": down}
 
+    allowed = LUCK / tries  # for good news only: bad news needs no extra proof
+
     if down <= LUCK:
         return {
             "verdict": "worse",
             "why": [f"{total}; luck alone does this in {down:.1%} of cases"],
             **numbers,
         }
-    if up <= LUCK:
+    if up <= allowed:
         if tokens[1] > tokens[0] * (1 + suite.max_token_increase):
             against.append(
                 f"used {tokens[1]:,} tokens instead of {tokens[0]:,}, more than the "
@@ -302,20 +392,26 @@ def judge(suite: Suite, tasks: Sequence[str], rows: Sequence[Row]) -> dict[str, 
         return {"verdict": "mixed" if against else "better", "why": why, **numbers}
     if all(r.passed for r in rows) and not against and tokens[1] <= tokens[0] * (1 - CHEAPER_BY):
         chance = chance_of_fewer_tokens([r.tokens for r in old], [r.tokens for r in new])
-        if chance <= LUCK:
+        if chance <= allowed:
             why = [
                 f"both passed every run, with {tokens[1]:,} tokens instead of {tokens[0]:,}",
                 f"a small drop in passing can't be ruled out with {len(new)} runs",
             ]
             return {"verdict": "cheaper", "why": why, "chance_if_equal_fewer_tokens": chance, **numbers}
-    why = [f"{total}; that can easily be luck", *against, "this doesn't show that the versions are equal"]
+    if up <= LUCK:
+        easily = f"after {tries} tries, luck finds a result like this too often to count it"
+    else:
+        easily = "that can easily be luck"
+    why = [f"{total}; {easily}", *against, "this doesn't show that the versions are equal"]
     return {"verdict": "no difference shown", "why": why, **numbers}
 
 
 # ------------------------------------------------------------------------------------------------ report
 
 
-def _report(harness: Harness, given: Given, rows: list[Row], scripted: bool) -> dict[str, Any]:
+def _report(
+    harness: Harness, given: Given, rows: list[Row], scripted: bool, comparison: str, attempt: int
+) -> dict[str, Any]:
     gained, changed = changes(given.old, given.new)
 
     def summary(task: str, side: Side) -> dict[str, Any]:
@@ -331,6 +427,8 @@ def _report(harness: Harness, given: Given, rows: list[Row], scripted: bool) -> 
 
     return {
         "orbis_comparison": "1",
+        "comparison_id": comparison,
+        "try": attempt,
         "orbis_version": __version__,
         "scripted": scripted,
         "suite": {**document_data(given.suite), "sha256": content_hash(given.suite)},
@@ -340,7 +438,7 @@ def _report(harness: Harness, given: Given, rows: list[Row], scripted: bool) -> 
         "tasks_sha256": {name: content_hash(task) for name, task in given.tasks.items()},
         "gained": gained,
         "changed_fields": changed,
-        **judge(given.suite, list(given.tasks), rows),
+        **judge(given.suite, list(given.tasks), rows, attempt),
         "summary": {t: {side: summary(t, side) for side in SIDES} for t in given.tasks},
         "runs": [asdict(r) for r in rows],
     }
@@ -364,4 +462,9 @@ def render(report: dict[str, Any]) -> list[str]:
     if report["scripted"]:
         lines.append("The answers were scripted, so this says nothing about how good either version is.")
     lines.append("No file was changed. Whether to use the new version is your decision.")
+    if not report["record_intact"]:
+        lines.append(
+            "WARNING: the record of earlier comparisons was changed, so the number of tries may be wrong."
+        )
+    lines.append(f"comparison: {report['comparison_id']}")
     return lines

@@ -506,8 +506,11 @@ orbis compare suite.yaml --old agent-v1.yaml --new agent-v2.yaml --yes
   alone would do this in at most 5% of cases, with no task passed less often and no big rise in tokens.
 - **It needs many runs.** A real jump from 60% to 90% passing is noticed in 5% of cases with 5 runs of each
   version, and in 80% with 30.
+- **Trying again raises the bar.** Every try against the same old version on the same tasks is counted, so luck
+  doesn't win in the end. `orbis comparisons list` shows them all.
 - **New powers come first:** the report starts with any tool, limit or model that the new version gained.
-- **Nothing is replaced.** The report, with every run's trace hash, is for you to decide on.
+- **Nothing is replaced.** The report, with every run's trace hash, is for you to decide on. `orbis comparisons accept`
+  writes your decision down.
 
 No real model has been compared this way yet. Try it offline: [examples/compare/](examples/compare/README.md). The
 rule and its limits: [docs/milestone-7.md](docs/milestone-7.md).

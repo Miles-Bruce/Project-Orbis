@@ -86,6 +86,15 @@ CREATE TABLE IF NOT EXISTS checkpoints (
     data     TEXT NOT NULL,
     sha256   TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS comparison_log (
+    seq       INTEGER PRIMARY KEY,
+    ts        REAL NOT NULL,
+    type      TEXT NOT NULL,
+    comparison_id TEXT NOT NULL,
+    payload   TEXT NOT NULL,
+    prev_hash TEXT NOT NULL,
+    hash      TEXT NOT NULL
+);
 """
 
 _UPDATABLE = frozenset(
@@ -455,6 +464,68 @@ class Store:
                 False, len(rows), len(rows) + 1, "chain does not end at the run's recorded final hash"
             )
         return ChainReport(True, len(rows))
+
+    # --------------------------------------------------------------------------------- comparisons (M7)
+    # One chain for all of them, so a comparison that was left out later would show. The chain's end is kept
+    # in ``meta``: without it, cutting off the latest entries would go unnoticed.
+
+    def log_comparison(self, comparison_id: str, type_: str, payload: dict[str, Any]) -> Event:
+        safe_payload = self.redactor.value(payload)
+        payload_json = _canonical(safe_payload)
+        with self._tx() as c:
+            seq, prev = self._comparison_head(c)
+            seq, ts = seq + 1, time.time()
+            digest = event_hash(prev, comparison_id, seq, ts, type_, "harness", payload_json)
+            c.execute(
+                "INSERT INTO comparison_log (seq, ts, type, comparison_id, payload, prev_hash, hash) "
+                "VALUES (?,?,?,?,?,?,?)",
+                (seq, ts, type_, comparison_id, payload_json, prev, digest),
+            )
+            c.execute(
+                "INSERT INTO meta(key, value) VALUES ('comparison_head', ?) "
+                "ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+                (f"{seq} {digest}",),
+            )
+        return Event(comparison_id, seq, ts, type_, "harness", safe_payload, prev, digest)
+
+    def _comparison_head(self, c: sqlite3.Connection) -> tuple[int, str]:
+        row = c.execute("SELECT value FROM meta WHERE key='comparison_head'").fetchone()
+        if row is None:
+            return 0, GENESIS_HASH
+        seq, digest = str(row["value"]).split(" ")
+        return int(seq), digest
+
+    def comparison_log(self) -> list[Event]:
+        rows = self._conn.execute("SELECT * FROM comparison_log ORDER BY seq").fetchall()
+        return [
+            Event(
+                r["comparison_id"],
+                r["seq"],
+                r["ts"],
+                r["type"],
+                "harness",
+                json.loads(r["payload"]),
+                r["prev_hash"],
+                r["hash"],
+            )
+            for r in rows
+        ]
+
+    def verify_comparison_log(self) -> ChainReport:
+        prev, count = GENESIS_HASH, 0
+        for r in self._conn.execute("SELECT * FROM comparison_log ORDER BY seq"):
+            count += 1
+            if r["seq"] != count:
+                return ChainReport(False, count - 1, count, "an entry is missing")
+            digest = event_hash(
+                prev, r["comparison_id"], r["seq"], r["ts"], r["type"], "harness", r["payload"]
+            )
+            if r["prev_hash"] != prev or digest != r["hash"]:
+                return ChainReport(False, count - 1, r["seq"], "an entry was modified")
+            prev = digest
+        if (count, prev) != self._comparison_head(self._conn):
+            return ChainReport(False, count, count + 1, "entries at the end are missing")
+        return ChainReport(True, count)
 
 
 def _record(row: sqlite3.Row) -> RunRecord:
