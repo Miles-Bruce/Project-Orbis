@@ -97,15 +97,16 @@ def crash(event):
     ):
         os._exit(9)
 
-g = Genesis(Path(cfg["state"]), max_parallel=1)
+g = Genesis(Path(cfg["state"]), max_parallel=1, ask_first=cfg["ask"])
 adapter = ScriptedAdapter(cfg["turns"], children=cfg["children"])
-g.harness.run(planner_task(), planner(), adapter=adapter, run_id="crashy", on_event=crash)
+g.harness.run(planner_task(), planner(), adapter=adapter, run_id="crashy", on_event=crash,
+    approver=lambda _r: True)
 raise SystemExit("the run finished without reaching the crash point")
 """
 
 
-def crash(state: Path, event: str, where: str | None) -> Genesis:
-    cfg = {"state": str(state), "at": [event, where], "turns": [FORM, DONE], "children": CHILDREN}
+def crash(state: Path, event: str, where: str | None, ask: bool = False) -> Genesis:
+    cfg = {"state": str(state), "at": [event, where], "turns": [FORM, DONE], "children": CHILDREN, "ask": ask}
     done = subprocess.run(
         [sys.executable, "-c", _CRASH, json.dumps(cfg), str(REPO_ROOT)],
         cwd=REPO_ROOT,
@@ -114,7 +115,7 @@ def crash(state: Path, event: str, where: str | None) -> Genesis:
         check=False,
     )
     assert done.returncode == 9, done.stderr
-    return Genesis(state, max_parallel=1)
+    return Genesis(state, max_parallel=1, ask_first=ask)
 
 
 def resume(g: Genesis, turns: list[Any], children: Any = (), approver: Any = None) -> Any:
@@ -156,6 +157,21 @@ def test_a_team_that_had_not_started_is_asked_for_once(tmp_path: Path) -> None:
     g = crash(tmp_path, "tool.requested", None)
     result = resume(g, [DONE], CHILDREN)
     assert result.succeeded and len(events(result, "agent.created")) == 2
+
+
+def test_a_person_reads_the_instructions_again_if_the_team_was_never_planned(tmp_path: Path) -> None:
+    g = crash(tmp_path, "agent.created", None, ask=True)
+    asked: list[str] = []
+
+    def yes(request: Any) -> bool:
+        asked.append("\n".join(request.details))
+        return True
+
+    result = resume(g, [DONE], CHILDREN, approver=yes)
+    assert result.succeeded, result.reason
+    assert "You are a reader. Be exact." in asked[0] and "You are a counter. Be exact." in asked[0]
+    made = [p["agent"] for p in events(result, "agent.created")]
+    assert sorted(made) == ["new:counter", "new:reader"]  # recorded once each
 
 
 def test_a_changed_file_of_a_finished_piece_stops_the_resume(tmp_path: Path) -> None:
