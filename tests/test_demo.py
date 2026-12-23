@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 import socket
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -59,7 +60,8 @@ def test_the_live_view_says_the_words_are_pre_written(
 ) -> None:
     monkeypatch.setattr("orbis.cli.can_redraw", lambda stream: True)
     waits: list[float] = []
-    monkeypatch.setattr(demo.time, "sleep", waits.append)
+    # Only the demo's own pauses: subprocess also calls time.sleep while it waits for a verifier to end.
+    monkeypatch.setattr(demo, "time", SimpleNamespace(sleep=waits.append))
     assert main(["--state-dir", str(tmp_path), "demo"]) == 0
     out = capsys.readouterr().out
     assert demo.TITLE in out and "pre-written" in demo.TITLE and "\x1b[2K" in out
