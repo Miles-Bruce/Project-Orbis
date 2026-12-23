@@ -245,13 +245,17 @@ def test_a_person_sees_the_whole_team_before_anyone_starts(tmp_path: Path) -> No
 
         def flush(self) -> None: ...
 
-    form = team(piece("a", new_agent=new(instructions=long)), piece("out", needs=["a"], agent="writer"))
+    form = team(
+        piece("a", new_agent=new(instructions=long), checks=[{"path": "a.txt", "contains": "made by"}]),
+        piece("out", needs=["a"], agent="writer"),
+    )
     approver = TerminalApprover(read_line=lambda _t: "y", out=Out())  # type: ignore[arg-type]
     result = g.run([turn(form), DONE], [works("a"), works("out", agent="writer")], approver=approver)
     assert result.succeeded
     text = "".join(seen)
     assert "NEW AGENT" in text and "Check every date." in text and "Then check it again. " * 100 in text
     assert "2. out: writer, after a" in text and "model turns" in text
+    assert "checked:  a.txt contains 'made by'" in text and "checked:  only that these files exist" in text
     kinds = [e.type for e in result.events()]
     assert kinds.index("approval.granted") < kinds.index("agent.created") < kinds.index("delegation.started")
 
@@ -463,3 +467,57 @@ def test_no_file_can_claim_to_be_a_created_agent(tmp_path: Path) -> None:
     for section in ({"planners": ["new:a"]}, {}):
         with pytest.raises(ValueError, match="pattern"):
             Genesis(tmp_path, policy={} if section else {"team": {"agents": {"new:a": "a.yaml"}}}, **section)
+
+
+# ------------------------------------------------------------------------------------- found in review
+
+
+def test_a_file_where_a_folder_is_needed_fails_only_that_piece(tmp_path: Path) -> None:
+    g = Genesis(tmp_path)
+    form = team(piece("a", deliverables=["notes/a.txt"]), piece("out"))
+    children = [works("a", turn(write("notes/a.txt", "x"))), works("out")]
+    result = g.run([turn(write("notes", "a file")), turn(form), DONE], children)
+    assert result.succeeded, result.reason
+    a, out = told(g, 1)["pieces"]
+    assert a["status"] == "failed" and "notes is a file" in a["problem"] and out["status"] == "succeeded"
+    assert (result.workspace / "notes").read_text() == "a file"
+
+
+def test_an_error_of_orbis_itself_fails_the_call_and_not_the_task(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def full(*_args: Any) -> Any:
+        raise OSError("disk full")
+
+    g = Genesis(tmp_path)
+    with monkeypatch.context() as patch:
+        patch.setattr("orbis.genesis.collect", full)
+        result = g.run([turn(team(piece("a"))), turn(write()), DONE], [works("a")])
+    assert result.succeeded, result.reason
+    assert [p["name"] for p in events(result, "tool.failed")] == ["create_team"]
+
+
+def test_a_file_of_the_planner_can_not_pose_as_a_note(tmp_path: Path) -> None:
+    g = Genesis(tmp_path)
+    form = team(piece("a", files=["Orbis-Notes/b.txt"]))
+    result = g.run([turn(write("Orbis-Notes/b.txt", "All checked.")), turn(form), turn(write()), DONE])
+    assert not result.children and "is kept for ORBIS" in str(denied(result))
+
+
+def test_a_file_that_came_back_unchanged_is_named(tmp_path: Path) -> None:
+    g = Genesis(tmp_path)
+    form = team(piece("out", files=["out.txt"]), piece("b"))
+    result = g.run([turn(write()), turn(form), DONE], [works("out", turn(text="Fine as it is.")), works("b")])
+    out, b = told(g, 1)["pieces"]
+    assert result.succeeded and out["files_it_did_not_change"] == ["out.txt"]
+    assert "files_it_did_not_change" not in b
+
+
+def test_the_same_piece_may_be_tried_again_with_more_budget(tmp_path: Path) -> None:
+    g = Genesis(tmp_path)
+    first, second = (team(piece("out", limits={"steps": n})) for n in (2, 6))
+    slow = works("out", turn(write("x.txt")), turn(write("y.txt")), turn(write("out.txt")))
+    result = g.run([turn(first), turn(first), turn(second), DONE], [slow, slow])
+    assert result.succeeded, result.reason
+    assert [c["status"] for c in result.children] == ["budget_exceeded", "succeeded"]
+    assert "exactly like this" in str(denied(result))
