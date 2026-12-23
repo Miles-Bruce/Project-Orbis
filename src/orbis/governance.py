@@ -13,6 +13,8 @@ Rules:
   granted a memory tool with no scope to use it on (or memory_store with no writable scope) is rejected.
 - Teams: helpers = policy.team.delegates[agent], without agents already above in the chain or reviewing the
   task. A run granted ``delegate`` with no helper, or asking for a review that can't happen, is rejected.
+- Created agents (M8): only policy.genesis.planners may create them, from policy.genesis.template. They get
+  low-risk tools only, and can't create or use agents themselves.
 """
 
 from __future__ import annotations
@@ -23,7 +25,15 @@ from .contracts import LIMIT_FIELDS, AgentGenome, HarnessPolicy, ResolvedLimits,
 from .errors import PolicyViolation
 from .memory.agent_tools import MEMORY_TOOLS, MemoryAccess, memory_problems, resolve_access
 from .pricing import lookup_price, price_key
-from .team import AgentRegistry, Lineage, TeamAccess, resolve_team
+from .team import (
+    CREATE_TEAM,
+    AgentRegistry,
+    GenesisAccess,
+    Lineage,
+    TeamAccess,
+    resolve_genesis,
+    resolve_team,
+)
 from .tools import ToolRegistry
 
 
@@ -35,6 +45,7 @@ class RunPlan:
     notes: tuple[str, ...] = ()
     memory: MemoryAccess | None = None  # the memory scopes the run may use (None: no memory)
     team: TeamAccess | None = None  # the helpers the run may use (None: it can't delegate)
+    genesis: GenesisAccess | None = None  # what the run may create a team from (None: nothing)
 
 
 def resolve_plan(
@@ -74,6 +85,8 @@ def resolve_plan(
             hint = (
                 " (an operator can mark a read-only MCP tool 'risk: low' in the policy)"
                 if name.startswith("mcp__")
+                else " (or let teams start without asking: genesis.ask_first: false)"
+                if name == CREATE_TEAM
                 else ""
             )
             errors.append(
@@ -116,6 +129,8 @@ def resolve_plan(
 
     team, team_problems = resolve_team(task, genome, policy, agents, effective, lineage)
     errors += team_problems
+    genesis, genesis_problems = resolve_genesis(task, genome, policy, agents, registry, effective, lineage)
+    errors += genesis_problems
 
     if errors:
         raise PolicyViolation("run rejected:\n  - " + "\n  - ".join(errors))
@@ -127,6 +142,7 @@ def resolve_plan(
         notes=tuple(notes),
         memory=memory,
         team=team,
+        genesis=genesis,
     )
 
 

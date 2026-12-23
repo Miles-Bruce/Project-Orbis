@@ -568,6 +568,32 @@ file to itself ([measurements](docs/milestone-4.md#the-comparison-one-agent-or-a
 real model, a team and one agent both passed three short tasks, and the team used 3 to 4 times the tokens
 ([results](evaluations/team/README.md)). Large tasks are not tested with a real model yet.
 
+## Agents that create agents
+
+This is new and has been tested with scripted agents only: no real model has planned a team yet.
+
+A *planner* can split a large task, design a specialist for each piece, and have them build on each other's files.
+You decide in the policy what it may do; by default, nobody can create agents.
+
+```yaml
+genesis:
+  planners: [planner]                  # agents that may use the create_team tool
+  template:                            # what every created agent is made from
+    model: {provider: anthropic, model: claude-opus-5-5, max_output_tokens: 4000}
+    tools: [read_file, write_file]     # the most it can have: low-risk tools, never memory
+  max_agents: 12                       # for one task, corrections and reviews included
+  max_share: 0.7                       # most of what is left that one round may use
+  ask_first: true                      # show me every team before it starts
+```
+
+- **You are asked first.** You see every piece, the full instructions of every new agent, and the most the team can use.
+- **One budget.** It is divided before anyone starts, so a team can't spend more than your task allows.
+- **Order.** An agent starts when those it needs have passed their checks. It gets their files and a short note from each.
+- **More rounds.** If something failed or is missing, the planner can ask for more agents, for just that part.
+- **No spreading.** Created agents can't create agents. They exist for one task, and the trace keeps their full text.
+
+They work one at a time for now. Plan and status: [docs/milestone-8.md](docs/milestone-8.md).
+
 ## Use it as a library
 
 ```python
@@ -626,7 +652,7 @@ validate them too. Key ideas:
 | It changes your real files | It only ever has a copy; `orbis apply` asks you, and refuses if your files changed meanwhile |
 | It loops forever or overspends | Turn, tool, token, cost and time limits stop it |
 | It says "done" when it isn't | Independent verifiers decide; failures are retried only within limits |
-| Agents create helpers without end, or spend through them | Caps on depth and runs, and one budget for the whole team |
+| Agents create helpers without end, or spend through them | Caps on depth and runs, one budget for the whole team, and your yes before a planner's new agents start |
 | Someone edits the log afterwards | The hash chain no longer verifies |
 | An API key leaks into the log | Configured secrets and common key shapes are redacted before storage |
 
