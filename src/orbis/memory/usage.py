@@ -16,6 +16,7 @@ import sqlite3
 from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 # How the memory tools name an item in the trace: "<scope> <name> v<version>", and for search results
 # followed by ":<start>-<end> sha256:<hash>" (see agent_tools). Scopes and names hold no spaces.
@@ -27,6 +28,12 @@ class RunUse:
     run_id: str
     stored: bool = False
     read: bool = False  # by memory_read, or as a memory_search result
+
+
+def _dict(value: Any) -> dict[str, Any]:
+    if not isinstance(value, dict):
+        raise ValueError("the run history is damaged")
+    return value
 
 
 def runs_that_used(state_dir: Path, scope: str, name: str, versions: Iterable[int]) -> list[RunUse]:
@@ -49,15 +56,18 @@ def runs_that_used(state_dir: Path, scope: str, name: str, versions: Iterable[in
             "OR (type = 'tool.completed' AND payload LIKE '%\"name\":\"memory%') ORDER BY run_id, seq"
         )
         for run_id, type_, payload_json in rows:
-            payload = json.loads(payload_json)
+            payload = _dict(json.loads(payload_json))
             if type_ == "memory.opened":
-                stored_as[run_id] = payload.get("stored_as") or {}
+                stored_as[run_id] = _dict(payload.get("stored_as") or {})
                 continue
-            data = payload.get("data") or {}
+            data = _dict(payload.get("data") or {})
             op = data.get("op")
             if op not in ("store", "read", "search"):
                 continue
-            for item in data.get("results", []) if op == "search" else [data.get("item")]:
+            items = data.get("results", []) if op == "search" else [data.get("item")]
+            if not isinstance(items, list):
+                raise ValueError("the run history is damaged")
+            for item in items:
                 match = _ITEM_RE.fullmatch(str(item))
                 if match is None:
                     continue

@@ -1,8 +1,7 @@
 # Milestone 6: working with other agents and tools (A2A and HTTP)
 
-> Status: **proposed** 2026-12-23, waiting for the owner's review. The parts that need no new dependency, can be
-> tested offline and are easy to undo may be built meanwhile on the branch `m6-interop`, with the recommended
-> answer to each open decision below. Nothing is merged into `main` before the review.
+> Status: the owner approved the plan and every recommendation below on 2026-12-23 ([D-024](decisions.md)). The
+> parts that need no new dependency, can be tested offline and are easy to undo come first.
 
 ## Goal
 

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import re
+import unicodedata
 from collections.abc import Iterable, Mapping
 from typing import Any
 
@@ -16,6 +17,17 @@ _BROKEN = re.compile(r"[\ud800-\udfff]")  # half of a surrogate pair: JSON can c
 # list is shared with on-screen errors and the memory store (secret_shapes).
 DEFAULT_PATTERNS: tuple[re.Pattern[str], ...] = tuple(pattern for _, pattern in TEXT_PATTERNS)
 _DESCRIPTIONS = {id(pattern): description for description, pattern in TEXT_PATTERNS}
+
+
+_NOT_ASCII = re.compile(r"[^\x00-\x7f]")
+
+
+def show_hidden(text: str) -> str:
+    """Make invisible formatting characters visible, as ``<U+202E>``. Some of them reorder the text around
+    them, so that a person approves or reviews something else than what is there."""
+    return _NOT_ASCII.sub(
+        lambda m: f"<U+{ord(m[0]):04X}>" if unicodedata.category(m[0]) in ("Cf", "Zl", "Zp") else m[0], text
+    )
 
 
 def valid_unicode(obj: Any) -> Any:
