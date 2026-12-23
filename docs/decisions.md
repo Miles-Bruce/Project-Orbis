@@ -2,6 +2,11 @@
 
 Each entry records what was decided, by whom, when, and why. Newest first.
 
+## D-025: v0.5.0 published (owner, 2026-12-23)
+
+**v0.5.0 is published** as a pre-release ([notes](releases/v0.5.0.md)), with M4, M5 and M6's first part. The reason not to
+wait: v0.4.0 can show a disguised file name in an approval question, and v0.5.0 fixes that.
+
 ## D-024: v0.4.0 published; plans for M4, M5 and M6 accepted (owner, 2026-12-23)
 
 1. **v0.4.0 is published** as a pre-release, with two bug fixes that v0.3.1 also needs.
