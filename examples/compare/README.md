@@ -24,3 +24,15 @@ comparison works, not that the new instructions help a real model.**
 
 With real models, leave out the two script folders. ORBIS then prints the most it can cost and stops. Add `--yes` to
 start it, and `--out report.json` to keep the full report.
+
+## Let another agent suggest the change
+
+[coach.yaml](coach.yaml) studies how the old version did on a practice task, and proposes new instructions:
+
+```bash
+orbis propose examples/compare/suite.yaml --agent examples/compare/old.yaml --by examples/compare/coach.yaml --out proposed.yaml --scripts examples/compare/scripts/propose
+```
+
+You see the difference, and `proposed.yaml` is a new file. Only the version number and the instructions can differ
+from the old one. The coach never sees the two tasks of the comparison, so it can't write their answers into its
+proposal. Whether the proposal is better is for `orbis compare` to say. Here too, the answers are pre-written.

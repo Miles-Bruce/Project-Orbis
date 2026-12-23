@@ -512,7 +512,14 @@ orbis compare suite.yaml --old agent-v1.yaml --new agent-v2.yaml --yes
 - **Nothing is replaced.** The report, with every run's trace hash, is for you to decide on. `orbis comparisons accept`
   writes your decision down.
 
-No real model has been compared this way yet. Try it offline: [examples/compare/](examples/compare/README.md). The
+**An agent can suggest the change.** `orbis propose` lets another agent study how yours did on practice tasks, and
+writes its suggestion to a new agent file. Only the instructions can differ, and it never sees the tasks that count:
+
+```bash
+orbis propose suite.yaml --agent agent-v1.yaml --by coach.yaml --out agent-v2.yaml
+```
+
+No real model has been compared, or has proposed anything, this way yet. Try it offline: [examples/compare/](examples/compare/README.md). The
 rule and its limits: [docs/milestone-7.md](docs/milestone-7.md).
 
 ## Agent teams

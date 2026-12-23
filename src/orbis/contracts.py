@@ -856,6 +856,12 @@ class Suite(_Strict):
     tasks: list[str] = Field(
         min_length=1, max_length=50, description="Task contract files, relative to this file."
     )
+    practice: list[str] = Field(
+        default_factory=list,
+        max_length=50,
+        description="Other task files, whose runs an agent may study to propose a new version. They "
+        "never count in a comparison, and it is never shown the tasks that do.",
+    )
     runs: int = Field(5, ge=1, le=100, description="How often each version does each task.")
     max_token_increase: float = Field(
         0.2, ge=0, le=10, description="How many more tokens a better version may use: 0.2 means 20% more."
@@ -866,14 +872,13 @@ class Suite(_Strict):
     def _coerce_version_field(cls, value: Any) -> Any:
         return _coerce_version(value)
 
-    @field_validator("tasks")
-    @classmethod
-    def _different_names(cls, value: list[str]) -> list[str]:
+    @model_validator(mode="after")
+    def _different_names(self) -> Suite:
         # The report and the scripts call a task by its file's name.
-        names = [Path(v).stem.lower() for v in value]
+        names = [Path(v).stem.lower() for v in [*self.tasks, *self.practice]]
         if not all(names) or len(set(names)) != len(names):
             raise ValueError("the task files need different names")
-        return value
+        return self
 
 
 # ---------------------------------------------------------------------------------------- helpers

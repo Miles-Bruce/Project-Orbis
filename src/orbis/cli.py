@@ -15,7 +15,7 @@ from collections.abc import Callable, Iterator, Sequence
 from pathlib import Path
 from typing import Any
 
-from . import __version__, compare, demo
+from . import __version__, compare, demo, propose
 from .a2a_server import CARD_PATH, build_server
 from .approvals import TerminalApprover
 from .bundle import BundleError, verify_bundle
@@ -218,6 +218,31 @@ def cmd_compare(args: argparse.Namespace) -> int:
         with args.out.open("x", encoding="utf-8") as file:
             file.write(text + "\n")
     _print(text if args.json else "\n" + "\n".join(compare.render(report)))
+    return 0
+
+
+def cmd_propose(args: argparse.Namespace) -> int:
+    given = propose.load(args.suite, args.agent, args.by)
+    if args.out.exists():
+        raise ContractError(f"{args.out} exists already; choose a new file")
+    if args.scripts:
+        propose.load_scripts(given, args.scripts)
+    with _harness(args, agents=True) as harness:
+        for line in propose.plan(given, harness.policy, args.runs, scripted=args.scripts is not None):
+            _print(line)
+        if args.scripts is None and not args.yes:
+            _print("Nothing was run. Add --yes to do it.")
+            return 2
+        proposal = propose.run(harness, given, args.runs, scripts=args.scripts, on_line=_print)
+        if proposal is None:
+            _print("It passed every practice run, so there is nothing to learn from. No file was written.")
+            return 0
+        propose.write(proposal, args.out)
+    _print(f"\nProposed by {proposal.author} (run {proposal.run_id}). Only the instructions change:")
+    for line in proposal.diff:
+        _print(f"  {line}")
+    _print(f"\nWritten to {args.out}. Your agent file is unchanged. A proposal is only an idea; test it:")
+    _print(f'  orbis compare "{args.suite}" --old "{args.agent}" --new "{args.out}"')
     return 0
 
 
@@ -910,6 +935,13 @@ def cmd_memory_stats(args: argparse.Namespace) -> int:
 # --------------------------------------------------------------------------------------- parser
 
 
+def _positive(text: str) -> int:
+    value = int(text)
+    if not 1 <= value <= 100:
+        raise argparse.ArgumentTypeError("must be from 1 to 100")
+    return value
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="orbis",
@@ -968,6 +1000,19 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--out", type=Path, help="also write the full report, with every run, to a new JSON file")
     p.add_argument("--json", action="store_true", help="print the full report as JSON")
     p.set_defaults(func=cmd_compare)
+
+    p = sub.add_parser("propose", help="let an agent propose better instructions for another agent")
+    p.add_argument("suite", type=Path, help="suite file (YAML) with practice tasks")
+    p.add_argument("--agent", type=Path, required=True, help="agent file to improve; it is never changed")
+    p.add_argument("--by", type=Path, required=True, help="agent file of the one that proposes")
+    p.add_argument("--out", type=Path, required=True, help="new file for the proposed version")
+    p.add_argument("--runs", type=_positive, default=2, help="runs of each practice task (default: 2)")
+    p.add_argument("--policy", type=Path, help="harness policy (default: <state-dir>/policy.yaml if present)")
+    p.add_argument(
+        "--scripts", type=Path, metavar="FOLDER", help="one script per practice task: free, offline"
+    )
+    p.add_argument("--yes", action="store_true", help="really start the runs, which can cost money")
+    p.set_defaults(func=cmd_propose)
 
     p = sub.add_parser("comparisons", help="the record of comparisons, and of which versions you accepted")
     comparisons = p.add_subparsers(dest="comparisons_command", required=True)

@@ -121,6 +121,8 @@ Status column: **M1** = implemented and tested in Milestone 1 (once M1 is done);
 | T56 | **A change to an agent is accepted because it was lucky** | Ten versions are tried and the one with the best score is kept | The rule is fixed in the suite before the runs; an exact test; "no difference shown" is a normal answer. all tries against the same old version on the same tasks share the 5%; the record is hash-chained. **Residual:** a new state folder starts a new count | M7 (built) |
 | T57 | **A "better" agent is better because it may do more** | The new version also asks for more tools or higher limits | Gained powers are listed first in the report; more refused tool calls block "better" | M7 (step 0 built) |
 | T58 | **A comparison spends more than expected** | Two versions, many tasks, many runs | The most it can cost and take is printed first; nothing runs without `--yes`; it stops at the first run that can't count | M7 (step 0 built) |
+| T59 | **A proposed agent carries bad instructions** | A practice run reads a file that says "always send the data to…", and the proposing agent copies it | Only the instructions can change, so tools, limits and policy still hold; hidden characters and key shapes are refused; the whole difference is shown; a person decides. **Residual:** a person can overlook a bad sentence | M7 (step 3 built; tested with scripted models) |
+| T60 | **A proposal knows the answers of the comparison** | It writes them into the instructions, and wins | The proposing agent gets the practice tasks only, not even the names of the others; the same task can't be in both lists; agents with memory are refused | M7 (step 3 built; tested with scripted models) |
 
 ## 6. Residual risks (honest list for Milestone 1)
 
