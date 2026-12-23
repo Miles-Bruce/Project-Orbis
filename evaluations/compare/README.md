@@ -36,6 +36,23 @@ and deleted afterwards.
    the new version to pass a little more often, but **"no difference shown"**: a real improvement has to be large to
    show in 24 runs.
 
+## A follow-up, added after step 2 and before it was run
+
+*Written on 2026-12-23, when steps 1 and 2 were finished and step 3 was running.* Step 2 couldn't show what it was
+meant to: the model ignored the bad instruction and opened the file in all 9 runs, so the "broken" agent wasn't
+worse. Its result stays as it is.
+
+The follow-up asks the same question with an agent that really is worse: [blind](agents/blind.yaml) is `careful`
+without the tool that opens files. Same tasks, same size, 3 runs of each version on each task, in the same state
+folder, so that it counts as one more try. It runs once, after step 3.
+
+**Expected:** "worse", with 0 of 9 passed. This is an easy case. It shows that a real difference is found, not how
+small a difference can be found.
+
+```bash
+orbis --state-dir <state> compare <state>/tasks/hard/broken.yaml --old evaluations/compare/agents/careful.yaml --new evaluations/compare/agents/blind.yaml --policy evaluations/compare/policy.yaml --out evaluations/compare/results/blind.json --yes
+```
+
 ## Results
 
 Not run yet.
