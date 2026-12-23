@@ -7,7 +7,12 @@ file formats, commands or the library API.
 
 ## [Unreleased]
 
-Milestone 4, agent teams ([plan](docs/milestone-4.md)).
+## [0.5.0] - 2026-12-23
+
+Release notes: [docs/releases/v0.5.0.md](docs/releases/v0.5.0.md).
+
+Milestones 4 (agent teams, [plan](docs/milestone-4.md)) and 5 (the demo, [plan](docs/milestone-5.md)), and the first
+part of Milestone 6 (A2A, [plan](docs/milestone-6.md)).
 
 ### Added
 
@@ -36,7 +41,7 @@ Milestone 4, agent teams ([plan](docs/milestone-4.md)).
 - `orbis demo` (Milestone 5): a small team makes a report while you watch. Offline, free, no API key. The agents'
   words are pre-written, and it says so.
 - `orbis run --live` and `orbis resume --live`: one view that changes in place, for one agent or a team.
-- `orbis a2a serve` (Milestone 6, branch `m6-interop`): another program on this computer can hand ORBIS a task
+- `orbis a2a serve` (Milestone 6): another program on this computer can hand ORBIS a task
   over A2A 1.0. Off by default, on 127.0.0.1 only, a token for each caller, with its own agents and limits. No
   new dependency. [Example](examples/a2a-server/README.md).
 
@@ -216,7 +221,8 @@ Release notes: [docs/releases/v0.3.0.md](docs/releases/v0.3.0.md).
 - The trace is tamper-evident, not tamper-proof. Evidence bundles are not signed.
 - Not on PyPI; install from GitHub.
 
-[Unreleased]: https://github.com/Miles-Bruce/Project-Orbis/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/Miles-Bruce/Project-Orbis/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/Miles-Bruce/Project-Orbis/releases/tag/v0.5.0
 [0.4.0]: https://github.com/Miles-Bruce/Project-Orbis/releases/tag/v0.4.0
 [0.3.1]: https://github.com/Miles-Bruce/Project-Orbis/releases/tag/v0.3.1
 [0.3.0]: https://github.com/Miles-Bruce/Project-Orbis/releases/tag/v0.3.0
