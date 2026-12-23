@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import threading
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
@@ -118,6 +119,8 @@ class Tree:
     most: int | None = None  # most child runs, if the root run is a planner; else the team's max_runs
     rounds: int = 0
     created: dict[str, AgentGenome] = field(default_factory=dict)
+    stop: threading.Event = field(default_factory=threading.Event)  # everyone must stop (Ctrl+C)
+    lock: threading.RLock = field(default_factory=threading.RLock)  # one event at a time reaches the display
 
 
 class Refused(Exception):
@@ -331,11 +334,15 @@ def start_child(run: _Run, child: _Run, files: dict[str, str], **extra: Any) -> 
     )
 
 
-def end_child(run: _Run, child: _Run, files: dict[str, str], result: dict[str, Any], **extra: Any) -> None:
-    """Charge what a child used to its caller, and link the two traces."""
+def end_child(
+    run: _Run, child: _Run, files: dict[str, str], result: dict[str, Any], charge: bool = True, **extra: Any
+) -> None:
+    """Charge what a child used to its caller (``charge=False``: the caller does it later), and link the two
+    traces."""
     assert child.lineage is not None
     used, kind = usage_of(child), child.lineage.kind
-    run.charge_child(child.genome.name, kind, child.status, used)
+    if charge:
+        run.charge_child(child.genome.name, kind, child.status, used)
     run.emit(
         "delegation.finished",
         "harness",

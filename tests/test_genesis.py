@@ -435,12 +435,13 @@ def test_the_number_of_agents_counts_all_rounds_and_the_review(tmp_path: Path) -
 
 
 def test_cancelling_the_task_stops_the_team(tmp_path: Path) -> None:
-    g = Genesis(tmp_path)
+    g = Genesis(tmp_path, max_parallel=1)
 
     def on_request(request: ModelRequest, _i: int) -> None:
         if "Be exact" in request.system:
-            runs = g.harness.store.list_runs(10)
-            g.harness.cancel(next(r.run_id for r in runs if (r.agent_ref or "").startswith("planner")))
+            with Harness(state_dir=tmp_path / "state") as other:  # as `orbis cancel` does, from elsewhere
+                runs = other.store.list_runs(10)
+                other.cancel(next(r.run_id for r in runs if (r.agent_ref or "").startswith("planner")))
 
     adapter = ScriptedAdapter(
         [turn(team(piece("a"), piece("out"))), DONE],
