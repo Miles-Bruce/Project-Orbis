@@ -106,7 +106,7 @@ not available to A2A callers at all.
 
 ## Status, 2026-12-23
 
-Steps 0 to 3 are built on the branch `m6-interop`, with the recommended answers below:
+Steps 0 to 3 are built, with the recommended answers below:
 [local_http.py](../src/orbis/local_http.py), [a2a_server.py](../src/orbis/a2a_server.py) and
 [the example](../examples/a2a-server/README.md).
 

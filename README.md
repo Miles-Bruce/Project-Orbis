@@ -32,10 +32,11 @@ improve over time. That is built step by step on top of this harness. See the [r
 > Milestone 3 is built and tested: a memory that lasts between runs, exact and split into scopes, with
 > keyword search and memory tools for agents ([details](#the-memory-store)). It has been tested with a
 > scripted model only.
-> Milestone 4 is built and tested with scripted models only: small agent teams on one budget, and a reviewer
-> agent ([details](#agent-teams)). **Whether a team does better work than one agent has not been shown.** A2A
-> interoperability is **planned, not built**. `orbis demo` (Milestone 5) shows a team at work, with pre-written
-> agents. Do not use ORBIS for anything important yet.
+> Milestone 4 is built and tested: small agent teams on one budget, and a reviewer agent
+> ([details](#agent-teams)). **A team has not been shown to do better work than one agent:** in a small test with
+> one local model, both passed short tasks and the team used 3 to 4 times the tokens. `orbis demo` (Milestone 5)
+> shows a team at work, with pre-written agents. Milestone 6 is begun: other programs on the same computer can
+> hand ORBIS a task over A2A. Do not use ORBIS for anything important yet.
 
 ## What works today
 
@@ -599,7 +600,7 @@ Full analysis: [docs/threat-model.md](docs/threat-model.md).
 ## Known limitations
 
 - One agent works at a time, also in a team. No A2A yet. Only local MCP servers (stdio) are supported.
-- Teams and reviews have been tested with scripted models only. A reviewer agent can be wrong or fooled. A
+- Teams and reviews have been tried with one small real model, on short tasks only. A reviewer agent can be wrong or fooled. A
   child run can't be resumed on its own, and tasks sent through `orbis mcp serve` can't use teams.
 - An evidence bundle holds one run. For a team it holds the root run, with the children's final hashes (and,
   if the run was recorded, their recordings), but not the children's own traces.
