@@ -16,6 +16,7 @@ Where the build stands and how to continue. Updated with every working step.
 | Installing with `pip`, from PyPI: [how](releasing.md) | built; waits for the first upload | v0.6.1 |
 | `orbis new`, a first agent of your own | in v0.6.1 | v0.6.1 |
 | M8, agents that create agents: [plan](milestone-8.md) | in v0.6.1; scripted agents only, no real model yet | v0.6.1 |
+| M9, a closed box for agents' programs: [plan and status](milestone-9.md) | built, not merged; no real model yet; its Python must be published once | branch `m9-sandbox` |
 
 What needs the owner's yes: [pending-approvals.md](pending-approvals.md).
 

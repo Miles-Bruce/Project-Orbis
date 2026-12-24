@@ -118,7 +118,7 @@ def _narrowed_config(
     memory = policy.memory.model_copy(update={"agents": {}}) if policy.memory is not None else None
     # No teams either (M4): a caller's task can't use or be reviewed by the operator's other agents.
     narrowed = policy.model_copy(
-        update={"project_roots": allowed, "memory": memory, "team": None, "genesis": None}
+        update={"project_roots": allowed, "memory": memory, "team": None, "genesis": None, "sandbox": None}
     )
     return ServeConfig(narrowed, settings, agents, state_dir, script)
 

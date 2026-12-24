@@ -15,6 +15,7 @@ Rules:
   task. A run granted ``delegate`` with no helper, or asking for a review that can't happen, is rejected.
 - Created agents (M8): only policy.genesis.planners may create them, from policy.genesis.template. They get
   low-risk tools only, and can't create or use agents themselves.
+- Programs (M9): run_python and the check program_output need policy.sandbox, and the box must be installed.
 """
 
 from __future__ import annotations
@@ -25,6 +26,7 @@ from .contracts import LIMIT_FIELDS, AgentGenome, HarnessPolicy, ResolvedLimits,
 from .errors import PolicyViolation
 from .memory.agent_tools import MEMORY_TOOLS, MemoryAccess, memory_problems, resolve_access
 from .pricing import lookup_price, price_key
+from .programs import sandbox_problems
 from .team import (
     CREATE_TEAM,
     AgentRegistry,
@@ -131,6 +133,8 @@ def resolve_plan(
     errors += team_problems
     genesis, genesis_problems = resolve_genesis(task, genome, policy, agents, registry, effective, lineage)
     errors += genesis_problems
+
+    errors += sandbox_problems(task, tuple(effective), policy)
 
     if errors:
         raise PolicyViolation("run rejected:\n  - " + "\n  - ".join(errors))

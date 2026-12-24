@@ -159,6 +159,11 @@ Its first step, `orbis compare`, is built.
 **Plan (approved 2026-12-24):** [milestone-8.md](milestone-8.md). A planner agent splits a large task, creates
 the specialist each piece needs, and lets them work at the same time within one budget.
 
+## M9: running code safely
+
+**Plan (approved 2026-12-24):** [milestone-9.md](milestone-9.md). An agent runs its Python program in a closed box, and
+ORBIS checks what the program really prints. How to use it: [sandbox.md](sandbox.md).
+
 ## Standing rules for every milestone
 
 - Tests for success paths **and** failure paths; CI green before merging.

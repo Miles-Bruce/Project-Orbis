@@ -89,7 +89,7 @@ sharing and analysis.
 | `backports.zstd` (Python < 3.14) / `compression.zstd` (3.14+) | Chunk compression | M3 |
 | Embedding model (local or API) | Semantic recall | M3 |
 | `rich` | Live terminal trace view for the demo | M5 |
-| Container sandbox (Docker or similar) | Running untrusted code or commands | M5+, with extra hardening (containers alone are not a security boundary against hostile code) |
+| Container sandbox (Docker or similar) | Running other languages, packages or commands (Python programs: [the sandbox](sandbox.md), M9) | Later, with extra hardening (containers alone are not a security boundary against hostile code) |
 | FastAPI | HTTP API, A2A server endpoint | M6 |
 | A2A Python SDK | Agent-to-agent interoperability (A2A v1.0) | M6 |
 | OpenTelemetry | Export traces to standard observability tools | After M5 |
