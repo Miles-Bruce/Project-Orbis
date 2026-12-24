@@ -6,7 +6,7 @@ jobs:
   stress:
     runs-on: windows-latest
     timeout-minutes: 20
-    strategy: {fail-fast: false, matrix: {part: [1, 2, 3]}}
+    strategy: {fail-fast: false, matrix: {part: [1, 2]}}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with: {persist-credentials: false}
@@ -17,8 +17,4 @@ jobs:
         run: |
           gh run download 51466716012 --name orbis-sandbox-python --dir "${{ runner.temp }}/box"
           python -m orbis sandbox install --file "${{ runner.temp }}/box/orbis-python-3.14.11-wasi.zip"
-      - run: |
-          python tools/race.py "very many files" 150 3 4
-          python tools/race.py "very many files" 300 0.5 6
-          python tools/race.py "calculate for ever" 300 0.5 6
-          python tools/race.py "one huge file" 100 1 6
+      - run: python tools/race.py

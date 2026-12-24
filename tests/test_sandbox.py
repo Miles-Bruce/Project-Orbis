@@ -176,6 +176,29 @@ def test_links_in_the_workspace_are_not_copied_in(box: Box, tmp_path: Path) -> N
     assert box.run("p.py", work).stdout == "['p.py']\n"
 
 
+def test_honest_use_of_temporary_files_is_not_stopped(box: Box) -> None:
+    """What the hostile programs overdo is ordinary: deleted files still open, folders that vanish."""
+    program = (
+        "import os, tempfile\n"
+        "with tempfile.TemporaryFile() as f:\n"
+        "    f.write(b'x' * 10**6); f.flush()\n"
+        "    for i in range(300):\n"
+        "        with tempfile.TemporaryDirectory(dir='.') as d:\n"
+        "            os.makedirs(d + '/a/b/c'); open(d + '/a/b/c/x', 'w').close()\n"
+        "    f.seek(0); print(len(f.read()))\n"
+    )
+    result = box.run("p.py", {"p.py": program.encode()}, limits=BoxLimits(seconds=60))
+    assert (result.ended, result.stdout, result.stderr, dict(result.files)) == ("exit", "1000000\n", "", {})
+
+
+def test_too_much_is_noticed_even_if_the_time_is_up_first(box: Box, monkeypatch: pytest.MonkeyPatch) -> None:
+    """So a hostile program that a slow computer ends by time did stay within the other limits."""
+    monkeypatch.setattr(sandbox, "POLL_SECONDS", 60.0)  # nobody looks while it runs
+    program = b"open('big', 'wb').write(b'x' * 3000)\nwhile True: pass"
+    limits = BoxLimits(seconds=1, files_bytes=2000)
+    assert box.run("p.py", {"p.py": program}, limits=limits).ended == "files"
+
+
 def test_known_attacks_fail(box: Box) -> None:
     results = list(sandbox_check.try_all(box))
     assert len(results) == len(sandbox_check.ATTACKS) + 1
@@ -188,6 +211,29 @@ def test_nothing_is_left_behind(box: Box, tmp_path: Path, monkeypatch: pytest.Mo
     program += b"    try: open(n, 'w').close()\n    except OSError: pass\n"
     box.run("p.py", {"p.py": program})
     assert list(tmp_path.iterdir()) == []
+
+
+def test_only_one_answer_when_the_time_is_up_as_the_program_ends() -> None:
+    """Two answers in one file can't be read, so ORBIS would say that the box itself failed."""
+    code = (
+        "import sys, threading; sys.path.insert(0, sys.argv[1]); import sandbox_worker as w\n"
+        "both = threading.Barrier(2)\n"
+        "def end(): both.wait(); w.answer({'ended': 'time'})\n"
+        "for _ in range(2): threading.Thread(target=end).start()\n"
+    )
+    command = [sys.executable, "-c", code, str(Path(sandbox.__file__).parent)]
+    for _ in range(10):
+        assert subprocess.run(command, capture_output=True, timeout=60).stdout == b'{"ended": "time"}'
+
+
+def test_a_worker_that_dies_is_reported_with_its_exit_code(
+    box: Box, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    worker = tmp_path / "worker.py"
+    worker.write_text("import os; os.write(1, b'half'); os._exit(7)", encoding="utf-8")
+    monkeypatch.setattr(sandbox, "_WORKER", worker)
+    with pytest.raises(SandboxError, match="exit code 0x7, it wrote b'half'"):
+        box.run("p.py", {"p.py": b""})
 
 
 def test_a_program_ends_when_orbis_is_killed(box: Box, tmp_path: Path) -> None:

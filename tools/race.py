@@ -1,26 +1,17 @@
-# How the worker ended, many times: exit code and the raw answer.
-import collections, json, sys, time, subprocess, os
-from concurrent.futures import ThreadPoolExecutor
+"""Where does the time go? Temporary."""
+import sys, time
 import orbis.sandbox as s
-from orbis.sandbox_check import ATTACKS, LIMITS
-import dataclasses
-seen=collections.Counter(); real=subprocess.Popen
-class P(real):
-    def __init__(self,*a,**k):
-        super().__init__(*a,**k); self._o=k["stdout"].name
-    def kill(self):
-        code=self.poll()
-        if code is not None:
-            raw=open(self._o,"rb").read(); seen[(hex(code&0xffffffff),raw[:300])]+=1
-        else: seen["killed"]+=1
-        super().kill()
-s.subprocess.Popen=P
-box=s.Box.open(); box.prepare(); seen.clear()
-name,n,sec=sys.argv[1],int(sys.argv[2]),float(sys.argv[3])
-prog=ATTACKS[name][0].encode()
-def one(i):
-    try: return box.run("m.py",{"m.py":prog},limits=dataclasses.replace(LIMITS,seconds=sec,max_files=10**9 if sec<3 else 300)).ended
-    except s.SandboxError as e: return str(e)
-t=time.time()
-with ThreadPoolExecutor(int(sys.argv[4])) as p: ends=collections.Counter(p.map(one,range(n)))
-print(name,dict(ends),round(time.time()-t)); [print("  ",k,v) for k,v in seen.items()]
+from orbis.sandbox_check import ATTACKS
+box = s.Box.open(); box.prepare()
+walk, usage, rm, job = s._walk, s._usage, s.shutil.rmtree, s.Box._job
+def timed(name, f, log):
+    def g(*a, **k):
+        t = time.monotonic(); r = f(*a, **k); log.append((name, round(t - T0, 2), round(time.monotonic() - t, 2), r if name == "usage" else "")); return r
+    return g
+for name in ["a folder that keeps moving", "very deep folders", "a file too deep to see", "a deleted file that grows", "a deleted file with a huge hole"]:
+    log = []; T0 = time.monotonic()
+    s._usage = timed("usage", usage, log); s.shutil.rmtree = timed("rmtree", rm, log); s.Box._job = timed("job", job, log)
+    p = ATTACKS[name][0].replace("f = open('a/big'", "import time; print('dirs made', time.process_time(), time.monotonic(), flush=True)\nf = open('a/big'")
+    r = box.run("m.py", {"m.py": ("import time; print(time.monotonic(), flush=True)\n" + p).encode()}, limits=s.BoxLimits(seconds=30, files_bytes=5_000_000, max_files=300))
+    print("==", name, r.ended, r.code, r.seconds, r.stdout[:300], r.stderr[-300:], round(time.monotonic() - T0, 1))
+    print("  ", len(log), *(log if len(log) < 14 else log[:5] + ["..."] + log[-8:]), sep="\n   ", flush=True)
