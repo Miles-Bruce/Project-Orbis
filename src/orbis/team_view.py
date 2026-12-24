@@ -26,6 +26,7 @@ class Node:
     checks: list[dict[str, Any]] = field(default_factory=list)
     children: list[Node] = field(default_factory=list)
     piece: str = ""  # of a created team (M8): what it did, in which round, after whom
+    asked: list[str] = field(default_factory=list)  # its questions to others of the team (M11)
     waited: list[str] = field(default_factory=list)  # pieces this agent planned and nobody started
     loop: bool = False  # it is listed below itself, which no real run can be
 
@@ -47,6 +48,8 @@ def load_tree(store: Store, run_id: str, above: tuple[str, ...] = ()) -> Node:
     for e in events:
         if e.type == "verification.result":
             node.checks = [c for c in e.payload.get("checks") or [] if isinstance(c, dict)]
+        elif e.type == "question.asked":
+            node.asked.append(f"{safe(e.payload.get('piece'), 32)}: {safe(e.payload.get('question'), 160)}")
         elif e.type == "team.planned":
             number = e.payload.get("round")
             node.waited += [
@@ -129,6 +132,7 @@ def _children(node: Node, indent: str, lines: list[str]) -> None:
 
 def _details(node: Node, indent: str, lines: list[str]) -> None:
     lines.append(f"{indent}used: {_use_text(_use(node.run))}")
+    lines += [f"{indent}asked {question}" for question in node.asked]
     lines += [f"{indent}planned, but never started: {w}" for w in node.waited]
     if node.verdict:
         lines.append(f"{indent}review {node.verdict}")
