@@ -654,7 +654,7 @@ On the page, "Start a task" offers the task files of the folder where you ran th
 whole task and the most it can cost before it starts. A result that passed its checks can be saved into your folder.
 
 Tasks that you start with `orbis run` appear on the page as well, but ask in their terminal.
-[What comes next](docs/milestone-10.md).
+[How to use the page](docs/page.md).
 
 ## Use it as a library
 

@@ -19,6 +19,7 @@ from typing import Any
 
 import pytest
 
+from orbis import kit
 from orbis.cli import main
 from orbis.contracts import HarnessPolicy, load_genome, load_policy, load_task
 from orbis.desk import Job
@@ -478,11 +479,22 @@ def test_what_there_is_to_start(desk: Browser, tmp_path: Path) -> None:
     (folder / "other.yaml").write_text("name: nothing to do with it\n", encoding="utf-8")
     (folder / ".hidden").mkdir()
     (folder / ".hidden" / "task.yaml").write_text(TASK, encoding="utf-8")
-    kit = desk.get("/api/kit")
-    assert [t["file"] for t in kit["tasks"]] == ["task.yaml"]
-    assert [a["name"] for a in kit["agents"]] == ["writer"]
-    assert kit["scripts"] == ["deep/script.yaml"] and kit["roots"] == ["site"]
-    assert [b["file"] for b in kit["broken"]] == ["broken.yaml"]
+    offered = desk.get("/api/kit")
+    assert [t["file"] for t in offered["tasks"]] == ["task.yaml"]
+    assert [a["name"] for a in offered["agents"]] == ["writer"]
+    assert offered["scripts"] == ["deep/script.yaml"] and offered["roots"] == ["site"]
+    assert [b["file"] for b in offered["broken"]] == ["broken.yaml"]
+
+
+def test_a_huge_folder_is_not_searched_to_the_end(
+    desk: Browser, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    assert desk.get("/api/kit")["everything"] is True
+    for n in range(5):
+        (tmp_path / "tasks" / f"zz{n}").mkdir()
+    monkeypatch.setattr(kit, "MAX_FOLDERS", 3)
+    offered = desk.get("/api/kit")
+    assert offered["everything"] is False and offered["tasks"]
 
 
 def test_a_task_file_started_from_the_page(desk: Browser) -> None:

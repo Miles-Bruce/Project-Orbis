@@ -16,9 +16,10 @@ async function openStart() {
   let kit;
   try { kit = await ask("/api/kit"); } catch (error) { starting = false; notice(error.message); return; }
   notice("");
+  const tooBig = kit.everything ? "" : el("p", { class: "soft" }, `${kit.folder} is too large to look through completely. If a file is missing here, close ORBIS and name its folder: orbis open my-folder`);
   const back = el("button", { type: "button", class: "plain", click: () => open(null) }, "Back");
   if (!kit.agents.length) {
-    main.replaceChildren(el("h1", null, "Start a task"), el("p", null, `There is no agent file in ${kit.folder}. Make a first agent in a terminal, then run orbis open in its folder:`), el("pre", null, "orbis new my-agent"), el("p", null, back));
+    main.replaceChildren(el("h1", null, "Start a task"), el("p", null, `There is no agent file in ${kit.folder}. Make a first agent in a terminal, then run orbis open in its folder:`), el("pre", null, "orbis new my-agent"), tooBig, el("p", null, back));
     return;
   }
   const NEW = "";
@@ -65,7 +66,7 @@ async function openStart() {
     catch (error) { look.replaceChildren(el("p", { class: "bad text" }, error.status === 413 ? "These files are too large together. The limit is about 1 MB." : error.message)); }
     check.disabled = false;
   });
-  main.replaceChildren(el("h1", null, "Start a task"), form,
+  main.replaceChildren(el("h1", null, "Start a task"), tooBig, form,
     kit.broken.length ? el("details", null, el("summary", null, `Files that can't be used: ${kit.broken.length}`), el("ul", null, ...kit.broken.map((b) => el("li", { class: "text" }, `${b.file}: ${b.why}`)))) : "");
   update();
 }

@@ -31,6 +31,7 @@ from .models import ScriptedAdapter
 from .team import AgentRegistry
 
 MAX_FILES = 300
+MAX_FOLDERS = 2000  # enough for a project; a whole home folder would take minutes
 MAX_DEPTH = 4
 MAX_BYTES = 2_000_000
 MAX_DRAFTS = 20
@@ -70,9 +71,16 @@ class Kit:
 
     def found(self) -> dict[str, dict[str, Path]]:
         """The files that can be used, by kind and by their path in the folder."""
+        return self._look()[0]
+
+    def _look(self) -> tuple[dict[str, dict[str, Path]], bool]:
+        """Also says whether it saw everything."""
         found: dict[str, dict[str, Path]] = {kind: {} for kind in KINDS.values()}
-        seen = 0
+        seen = visited = 0
         for here, folders, files in os.walk(self.folder):  # doesn't follow links to other folders
+            visited += 1
+            if visited > MAX_FOLDERS:
+                return found, False
             place = Path(here)
             depth = len(place.relative_to(self.folder).parts)
             folders[:] = sorted(
@@ -84,14 +92,14 @@ class Kit:
                     continue
                 seen += 1
                 if seen > MAX_FILES:
-                    return found
+                    return found, False
                 kind = _kind(path)
                 if kind is not None:
                     found[kind][path.relative_to(self.folder).as_posix()] = path
-        return found
+        return found, True
 
     def offer(self) -> dict[str, Any]:
-        found = self.found()
+        found, everything = self._look()
         tasks, agents, broken = [], [], []
         for name, path in {**found["tasks"], **found["agents"]}.items():
             try:
@@ -108,6 +116,7 @@ class Kit:
                 )
         return {
             "folder": str(self.folder),
+            "everything": everything,
             "tasks": tasks,
             "agents": agents,
             "scripts": sorted(found["scripts"]),
