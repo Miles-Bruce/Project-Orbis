@@ -53,7 +53,7 @@ pre { margin: 10px 0 0; padding: 12px; max-height: 480px; overflow: auto; backgr
 #map .t-wait i, #map .t-quiet i { opacity: .4; }
 #map .t-work i { animation: beat 1.3s infinite alternate; }
 #map [aria-pressed=true] i { outline-color: #fff; } #map button:focus-visible { outline: 0; } #map button:focus-visible i { outline-color: #ffd58a; }
-#map span { display: table; max-width: 100%; margin: auto; padding: 0 5px; background: #0d3b3ed9; border-radius: 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#map span { display: block; width: fit-content; max-width: 100%; margin: auto; padding: 0 5px; background: #0d3b3ed9; border-radius: 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #map .state { font-weight: 400; font-size: 13px; color: #c4dedb; }
 #map.many button { width: 92px; font-size: 13px; } #map.many i { width: 30px; height: 30px; } #map.many .root i { width: 48px; height: 48px; }
 #map p { position: absolute; left: 14px; bottom: 6px; color: #c4dedb; font-size: 13px; margin: 0; }
