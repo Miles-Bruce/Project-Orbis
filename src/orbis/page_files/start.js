@@ -11,7 +11,7 @@ function choice(options, first) {
 const short = (text, n = 90) => (text.length > n ? `${text.slice(0, n - 3)}...` : text);
 
 async function openStart() {
-  starting = true;
+  starting = moved = true;
   document.title = "Start a task";
   let kit;
   try { kit = await ask("/api/kit"); } catch (error) { starting = false; notice(error.message); return; }
@@ -61,14 +61,16 @@ async function openStart() {
         for (const f of inputs.files) wish.form.inputs.push({ path: f.name, content: new TextDecoder("utf-8", { fatal: true }).decode(await f.arrayBuffer()) });
       } else wish.task = which.value;
     } catch { look.replaceChildren(el("p", { class: "bad" }, "One of the files is not plain text, so an agent can't read it.")); return; }
-    check.disabled = true;
+    if (check.getAttribute("aria-busy")) return; // not "disabled": the keyboard would lose its place
+    check.setAttribute("aria-busy", "true");
     try { look.replaceChildren(plan(await ask("/api/prepare", "POST", key, wish))); }
     catch (error) { look.replaceChildren(el("p", { class: "bad text" }, error.status === 413 ? "These files are too large together. The limit is about 1 MB." : error.message)); }
-    check.disabled = false;
+    check.removeAttribute("aria-busy");
   });
   main.replaceChildren(el("h1", null, "Start a task"), tooBig, form,
     kit.broken.length ? el("details", null, el("summary", null, `Files that can't be used: ${kit.broken.length}`), el("ul", null, ...kit.broken.map((b) => el("li", { class: "text" }, `${b.file}: ${b.why}`)))) : "");
   update();
+  settle();
 }
 
 function plan(p) {

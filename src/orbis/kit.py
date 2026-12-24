@@ -149,6 +149,10 @@ class Kit:
         provider, model = (
             ("scripted", "scripted") if script is not None else (agent.model.provider, agent.model.model)
         )
+        if script is None and provider == "scripted":
+            raise ContractError(
+                f"{agent.name} has no AI model of its own, so choose answers written in advance"
+            )
         with Harness(state_dir=self.state_dir, policy=self.policy, agents=self.agents) as harness:
             plan = resolve_plan(
                 task, agent, self.policy, harness.registry, provider=provider, model=model, agents=self.agents

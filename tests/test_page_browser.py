@@ -1,0 +1,267 @@
+"""The page of ``orbis open`` in a real browser (M10, D-033): from the start of a task to the saved file, and
+what hostile text, another website or a hasty key can do.
+
+Needs Playwright, which only CI installs; without it these tests are skipped. ``ORBIS_TEST_NEEDS_BROWSER=1``
+turns that into a failure. ``ORBIS_TEST_BROWSER`` can name a Chromium that is already on the computer."""
+
+from __future__ import annotations
+
+import os
+import threading
+from collections.abc import Iterator
+from http.server import BaseHTTPRequestHandler, HTTPServer
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from orbis.contracts import HarnessPolicy
+from orbis.harness import Harness
+from orbis.kit import Kit
+from orbis.models.scripted import ScriptedAdapter
+from orbis.page import PageServer
+from orbis.team import AgentRegistry
+
+from .conftest import make_genome, make_task
+from .test_page import AGENT, SCRIPT, TASK, team_job
+
+if os.environ.get("ORBIS_TEST_NEEDS_BROWSER"):
+    from playwright import sync_api as pw
+else:
+    pw = pytest.importorskip("playwright.sync_api")
+
+HOSTILE = '<img src=x onerror="window.taken=1"><script>window.taken=1</script>'
+ENDED = "() => /^(Done|Failed|Cancelled)/.test(document.title)"
+
+
+@pytest.fixture(scope="module")
+def chromium() -> Iterator[Any]:
+    with pw.sync_playwright() as p:
+        browser = p.chromium.launch(executable_path=os.environ.get("ORBIS_TEST_BROWSER") or None)
+        yield browser
+        browser.close()
+
+
+@pytest.fixture
+def server(tmp_path: Path) -> Iterator[PageServer]:
+    folder, site = tmp_path / "tasks", tmp_path / "site"
+    folder.mkdir()
+    site.mkdir()
+    (site / "index.txt").write_text("old", encoding="utf-8")
+    for name, content in {"agent.yaml": AGENT, "script.yaml": SCRIPT, "task.yaml": TASK}.items():
+        (folder / name).write_text(content, encoding="utf-8")
+    policy = HarnessPolicy.model_validate({"orbis_policy": "1", "project_roots": {"site": str(site)}})
+    state = tmp_path / "state"
+    with PageServer(state, kit=Kit(folder, policy, AgentRegistry(), state)) as page:
+        yield page
+        page.service.desk.stop_all()
+
+
+@pytest.fixture
+def tab(chromium: Any, server: PageServer) -> Iterator[Any]:
+    """A tab with the page open. At the end: no script error, and nothing was fetched from anywhere else."""
+    context = chromium.new_context(viewport={"width": 1200, "height": 900})
+    page = context.new_page()
+    page.set_default_timeout(20_000)
+    own, errors, elsewhere = f"http://127.0.0.1:{server.http.port}/", [], []
+    page.on("pageerror", lambda error: errors.append(str(error)))
+
+    def on_console(message: Any) -> None:  # a refused request is logged too, and may be part of a test
+        if message.type == "error" and not message.text.startswith("Failed to load resource"):
+            errors.append(message.text)
+
+    page.on("console", on_console)
+    page.on("request", lambda r: None if r.url.startswith((own, "blob:")) else elsewhere.append(r.url))
+    yield page
+    context.close()
+    assert not errors and not elsewhere
+
+
+def test_from_the_form_to_the_saved_file(tab: Any, server: PageServer, tmp_path: Path) -> None:
+    tab.goto(server.link())
+    tab.get_by_role("button", name="Start a task").click()
+    tab.get_by_label("Task", exact=False).first.select_option(label="Write a new task")
+    tab.get_by_label("What shall the agent do?").fill("Greet the world.")
+    tab.get_by_label("Which file shall it make?").fill("index.txt")
+    tab.get_by_label("What must stand in that file?").fill("hello")
+    tab.get_by_label("Or a copy of a whole folder").select_option("site")
+    tab.get_by_label("Who answers for the agent?").select_option("script.yaml")
+    tab.get_by_role("button", name="Check it").click()
+    tab.get_by_text("It costs nothing.").wait_for()
+    tab.get_by_role("button", name="Start it").click()
+    tab.wait_for_function(ENDED)
+    assert tab.title().startswith("Done")
+    tab.get_by_role("button", name="Show what the agents wrote").click()
+    with tab.expect_download() as download:
+        tab.get_by_role("button", name="Download index.txt").click()
+    assert Path(download.value.path()).read_text(encoding="utf-8") == "hello world"
+    file = tmp_path / "site" / "index.txt"
+    assert file.read_text(encoding="utf-8") == "old"
+    tab.get_by_role("button", name="Save these changes").click()
+    tab.locator("#notice", has_text="Saved into").wait_for()
+    assert file.read_text(encoding="utf-8") == "hello world"
+
+
+def test_a_question_waits_for_a_real_answer(tab: Any, server: PageServer) -> None:
+    server.start(team_job())
+    tab.goto(server.link())
+    yes = tab.get_by_role("button", name="Yes, allow this once")
+    yes.wait_for()
+    assert yes.is_disabled()  # whoever clicks in the first second hasn't read it
+    for key in ("Enter", "Space", "y"):
+        tab.keyboard.press(key)
+    tab.wait_for_timeout(1300)
+    assert yes.is_enabled()
+    assert "Copy numbers exactly" in tab.locator(".question").inner_text()
+    for more in (True, False):  # the planner asks for a second team later
+        this = tab.locator(f'[data-key="{yes.get_attribute("data-key")}"]')
+        yes.click()
+        this.wait_for(state="detached")
+        if more:
+            yes.wait_for()
+    tab.wait_for_function(ENDED)
+    assert tab.title().startswith("Done")
+    assert tab.locator("#map button").count() == 9
+
+
+def test_stopping_takes_two_presses(tab: Any, server: PageServer) -> None:
+    server.start(team_job())
+    tab.goto(server.link())
+    tab.locator(".question").wait_for()
+    tab.get_by_role("button", name="Stop this task").click()
+    tab.get_by_role("button", name="Let it work").click()
+    assert tab.locator(".question").count() == 1
+    tab.get_by_role("button", name="Stop this task").click()
+    tab.get_by_role("button", name="Stop it", exact=True).click()
+    tab.wait_for_function(ENDED)
+    assert tab.title().startswith("Cancelled") and tab.locator(".question").count() == 0
+
+
+def test_hostile_text_is_only_text(tab: Any, server: PageServer, tmp_path: Path) -> None:
+    file = "<img src=x onerror=window.taken=1>.txt"
+    call = {"name": "write_file", "arguments": {"path": file, "content": HOSTILE}}
+    with Harness(state_dir=tmp_path / "state") as h:
+        h.run(
+            make_task(objective=HOSTILE, requirements=[HOSTILE]),
+            make_genome(purpose=HOSTILE, instructions=HOSTILE),
+            adapter=ScriptedAdapter([{"text": HOSTILE, "tool_calls": [call]}, {"text": HOSTILE}]),
+        )
+    broken = f"orbis_task: '1'\nobjective: {HOSTILE!r}\nnonsense: {HOSTILE!r}\n"
+    (tmp_path / "tasks" / "broken.yaml").write_text(broken, encoding="utf-8")
+    tab.goto(server.link())
+    tab.locator(".tasks button").click()
+    tab.get_by_role("button", name="Show what the agents wrote").click()
+    for summary in tab.locator("summary").all():
+        summary.click()
+    assert tab.get_by_text(file).count() and tab.get_by_text(HOSTILE).count() > 2
+    tab.get_by_role("button", name="ORBIS").click()
+    tab.get_by_role("button", name="Start a task").click()
+    tab.get_by_text("Files that can't be used").click()
+    tab.wait_for_timeout(300)
+    assert tab.evaluate("window.taken") is None
+    assert tab.locator("img, main script, iframe").count() == 0
+
+
+def test_the_keyboard_alone_is_enough_and_keeps_its_place(tab: Any, server: PageServer) -> None:
+    tab.goto(server.link())
+    tab.get_by_role("button", name="Start a task").wait_for()
+
+    def go_to(name: str) -> None:
+        for _ in range(40):
+            tab.keyboard.press("Tab")
+            here = """(() => { const e = document.activeElement;
+              return e === document.body ? "" : (e.closest("label") || e).innerText; })()"""
+            if name in tab.evaluate(here):
+                return
+        raise AssertionError(f"Tab never reaches {name!r}")
+
+    go_to("Start a task")
+    tab.keyboard.press("Enter")
+    tab.locator("form").wait_for()
+    go_to("Who answers for the agent?")
+    tab.keyboard.press("ArrowDown")
+    go_to("Check it")
+    tab.keyboard.press("Enter")
+    tab.get_by_text("This is what will start").wait_for()
+    go_to("Start it")
+    tab.keyboard.press("Enter")
+    tab.wait_for_function(ENDED)
+    assert tab.title().startswith("Done")
+    go_to("writer")
+    tab.keyboard.press("Enter")  # draws the page again
+    assert "writer" in tab.evaluate("document.activeElement.innerText")
+
+
+def test_an_agent_without_a_model_needs_answers_written_in_advance(tab: Any, server: PageServer) -> None:
+    tab.goto(server.link())
+    tab.get_by_role("button", name="Start a task").click()
+    tab.get_by_role("button", name="Check it").click()
+    tab.get_by_text("has no AI model of its own").wait_for()
+    assert tab.get_by_role("button", name="Start it").count() == 0
+
+
+def test_every_button_has_a_name_and_nothing_scrolls_sideways_on_a_phone(
+    tab: Any, server: PageServer
+) -> None:
+    tab.set_viewport_size({"width": 360, "height": 740})
+
+    def look() -> None:
+        assert tab.evaluate("document.documentElement.scrollWidth") <= 360
+        for button in tab.get_by_role("button").all():
+            assert (button.get_attribute("aria-label") or button.inner_text()).strip()
+
+    server.start(team_job())
+    tab.goto(server.link())
+    tab.locator(".question").wait_for()
+    look()
+    tab.get_by_role("button", name="ORBIS").click()
+    tab.locator(".tasks button").wait_for()
+    look()
+    tab.get_by_role("button", name="Start a task").click()
+    tab.locator("form").wait_for()
+    look()
+
+
+def test_a_used_link_opens_nothing_in_another_browser(chromium: Any, server: PageServer) -> None:
+    link = server.link()
+    first, second = chromium.new_context().new_page(), chromium.new_context().new_page()
+    first.goto(link)
+    first.get_by_text("No tasks yet").wait_for()
+    assert "#" not in first.url  # the code is gone from the address
+    second.goto(link)
+    second.locator("#notice", has_text="isn't connected").wait_for()
+    assert second.locator("main").inner_text() == ""
+
+
+def test_another_website_can_neither_read_nor_frame_the_page(chromium: Any, server: PageServer) -> None:
+    class Evil(BaseHTTPRequestHandler):
+        def do_GET(self) -> None:
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html")
+            self.end_headers()
+            self.wfile.write(f"<iframe src='http://127.0.0.1:{server.http.port}/'></iframe>".encode())
+
+        def log_message(self, *args: Any) -> None:
+            pass
+
+    evil = HTTPServer(("127.0.0.1", 0), Evil)
+    threading.Thread(target=evil.serve_forever, daemon=True).start()
+    try:
+        page = chromium.new_context().new_page()
+        page.goto(f"http://127.0.0.1:{evil.server_port}/")
+        page.wait_for_timeout(300)
+        assert all("ORBIS" not in frame.content() for frame in page.frames)
+        # Even with the real key, which it can't know.
+        got = page.evaluate(
+            """async ([address, key]) => {
+                 const tries = [["GET", "/api/tasks"], ["POST", "/api/start"]].map(([method, path]) =>
+                   fetch(address + path, { method, headers: { Authorization: `Bearer ${key}` } })
+                     .then(() => "read", () => "refused"));
+                 return Promise.all(tries);
+               }""",
+            [f"http://127.0.0.1:{server.http.port}", server.service.key],
+        )
+        assert got == ["refused", "refused"]
+    finally:
+        evil.shutdown()
+        evil.server_close()
