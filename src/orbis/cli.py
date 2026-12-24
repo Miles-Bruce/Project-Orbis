@@ -1093,10 +1093,13 @@ def cmd_memory_stats(args: argparse.Namespace) -> int:
     _print(f"database file: {stats.file_bytes:,} bytes (pieces, manifests, indexes and free space)")
     if stats.savings is None:
         _print("savings: nothing stored yet")
+    elif stats.savings < 0:
+        _print(
+            "savings: none so far, the file is bigger than what was stored; that is normal for a small store"
+        )
     else:
         _print(
-            f"savings: {stats.savings:.1%} = 1 - file size / bytes stored by callers (all overhead counted; "
-            "negative means the store is bigger)"
+            f"savings: {stats.savings:.1%} = 1 - file size / bytes stored by callers (all overhead counted)"
         )
     return 0
 
