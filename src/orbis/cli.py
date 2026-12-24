@@ -807,7 +807,7 @@ def cmd_open(args: argparse.Namespace) -> int:
 
 
 def _wait_for_enter() -> None:
-    """Without a keyboard this waits for Ctrl+C. Windows calls its empty input a terminal, hence the EOFError."""
+    """Without a keyboard, waits for Ctrl+C. Windows calls an empty input a terminal, hence EOFError."""
     with contextlib.suppress(EOFError):
         if sys.stdin.isatty():
             input()
