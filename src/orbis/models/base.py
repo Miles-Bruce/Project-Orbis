@@ -111,7 +111,8 @@ class ModelAdapter(ABC):
         call. A name missing from the price table is budgeted at the provider's highest known rate."""
         return ()
 
-    def for_child(self, agent: str) -> ModelAdapter | None:
+    def for_child(self, agent: str, piece: str | None = None) -> ModelAdapter | None:
         """The adapter for a child run of ``agent`` started by this adapter's run (M4). None: the child uses
-        the model its own agent file names. Scripts and recordings answer from their own content."""
+        the model its own agent file names. Scripts and recordings answer from their own content.
+        ``piece`` names the piece of a created team (M8), whose agents start in no fixed order."""
         return None

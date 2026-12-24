@@ -24,6 +24,12 @@ Read in this order:
 | 7f | [milestone-6.md](milestone-6.md) | The Milestone 6 plan: working with other agents and tools over A2A and HTTP (approved; first part built) |
 | 7g | [milestone-7.md](milestone-7.md) | The Milestone 7 plan: agents that get better, with proof (approved; first step built) |
 | 7h | [milestone-7-skills.md](milestone-7-skills.md) | Skills: instructions that several agents share (approved; first part built) |
+| 7i | [milestone-8.md](milestone-8.md) | The Milestone 8 plan: agents that create agents (approved) |
+| 7j | [milestone-9.md](milestone-9.md) | The Milestone 9 plan: running agents' programs in a closed box (approved; built, no real model yet) |
+| 7k | [milestone-10.md](milestone-10.md) | The Milestone 10 plan: a page to watch and steer your agents |
+| 7k | [page.md](page.md) | How to use that page |
+| 7k | [sandbox.md](sandbox.md) | How to use that box, what it protects and what not |
+| 7l | [releasing.md](releasing.md) | How a version is published on GitHub and PyPI |
 | 8 | [decisions.md](decisions.md) | What the owner decided, and when |
 | 9 | [positioning.md](positioning.md) | Who ORBIS is for, how it is used, how it compares, adoption risks (reviewed; §7 partly adopted) |
 

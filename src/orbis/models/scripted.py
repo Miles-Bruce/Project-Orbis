@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import Any, Literal
 
 import yaml
-from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from ..errors import ContractError, ModelError
 from ..pricing import ModelUsage
@@ -51,6 +51,7 @@ class ScriptChild(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
     agent: str
+    piece: str | None = Field(None, description="For a created team (M8): the id of the piece it works on.")
     turns: list[ScriptTurn] = Field(min_length=1)
 
 
@@ -109,14 +110,21 @@ class ScriptedAdapter(ModelAdapter):
             script = Script.model_validate(data)
         except OSError as exc:
             raise ContractError(f"cannot read script {p}: {exc.strerror or exc}") from None
-        except (yaml.YAMLError, ValidationError) as exc:
+        except (
+            yaml.YAMLError,
+            ValueError,
+            RecursionError,
+        ) as exc:
             raise ContractError(f"invalid script {p}: {exc}") from None
         return cls(script.turns, children=script.children)
 
-    def for_child(self, agent: str) -> ScriptedAdapter:
-        if not self.children:
-            raise ModelError(f"the script has no turns for a child run of {agent!r}")
-        script = self.children.pop(0)
+    def for_child(self, agent: str, piece: str | None = None) -> ScriptedAdapter:
+        # A piece takes the first turns written for its id; any other child takes the next that name none.
+        n = next((i for i, c in enumerate(self.children) if c.piece == piece), None)
+        if n is None:
+            of = f"{agent!r}" + (f" for the piece {piece!r}" if piece else "")
+            raise ModelError(f"the script has no turns for a child run of {of}")
+        script = self.children.pop(n)
         if script.agent != agent:
             raise ModelError(f"the script's next child run is for {script.agent!r}, not {agent!r}")
         child = ScriptedAdapter(script.turns, on_request=self.on_request)

@@ -11,15 +11,17 @@ import sqlite3
 import sys
 import textwrap
 import time
+import webbrowser
 from collections.abc import Callable, Iterator, Sequence
 from pathlib import Path
 from typing import Any
 
-from . import __version__, compare, demo, propose, skills
+from . import __version__, compare, created, demo, propose, sandbox, sandbox_check, skills, starter
 from .a2a_server import CARD_PATH, build_server
 from .approvals import TerminalApprover
 from .bundle import BundleError, verify_bundle
 from .contracts import (
+    CREATED,
     AgentGenome,
     HarnessPolicy,
     MemorySettings,
@@ -31,8 +33,10 @@ from .contracts import (
     load_policy,
     load_task,
 )
+from .desk import Desk, Job
 from .errors import ContractError, OrbisError, ResumeRefused, RunNotFound
 from .harness import Harness, RunResult, default_state_dir
+from .kit import Kit
 from .live import LiveDisplay, LiveView, Screen, can_redraw
 from .local_http import ADDRESS
 from .mcp import inspect_server, tool_pin
@@ -40,6 +44,7 @@ from .mcp_server import McpServerSession
 from .memory.store import MemoryStore
 from .memory.usage import RunUse, runs_that_used
 from .models import ModelAdapter, ReplayAdapter, ScriptedAdapter
+from .page import PageServer
 from .project import ApplyRefused
 from .redaction import Redactor
 from .serve import TaskService, load_serve_config
@@ -151,6 +156,18 @@ def _print_wrapped(text: str, first: str = "", rest: str = "") -> None:
         )
 
 
+def cmd_new(args: argparse.Namespace) -> int:
+    folder: Path = args.folder
+    starter.create(folder)
+    print(f"created {_safe(folder)} with {', '.join(starter.FILES)}\n")
+    print("Try it now, free and offline (the agent's answers are written in advance):")
+    if folder.resolve() != Path.cwd():
+        print(f'  cd "{_safe(folder)}"' if " " in str(folder) else f"  cd {_safe(folder)}")
+    print("  orbis run task.yaml --agent agent.yaml --policy policy.yaml --script script.yaml\n")
+    print("Then read README.md there: how to use a real model, and how to make the agent your own.")
+    return 0
+
+
 def cmd_demo(args: argparse.Namespace) -> int:
     state_dir = Path(args.state_dir or default_state_dir())
     start = time.time()
@@ -188,8 +205,8 @@ def cmd_compare(args: argparse.Namespace) -> int:
     given = compare.load(args.suite, args.old, args.new)
     if bool(args.old_scripts) != bool(args.new_scripts):
         raise ContractError("--old-scripts and --new-scripts go together")
-    if args.out and args.out.exists():
-        raise ContractError(f"{args.out} exists already; choose a new file")
+    if args.out:
+        _new_file(args.out)
     scripts = compare.load_scripts(given, args.old_scripts, args.new_scripts) if args.old_scripts else None
     with _harness(args, agents=True) as harness:
         notes = sys.stderr if args.json else sys.stdout
@@ -214,17 +231,28 @@ def cmd_compare(args: argparse.Namespace) -> int:
 
         report = compare.run(harness, given, scripts=scripts, on_row=show)
     text = json.dumps(report, indent=2)
-    if args.out:
-        with args.out.open("x", encoding="utf-8") as file:
-            file.write(text + "\n")
+    # Shown first: after hours of runs, the result must not depend on a file that can't be written.
     _print(text if args.json else "\n" + "\n".join(compare.render(report)))
+    if args.out:
+        try:
+            with args.out.open("x", encoding="utf-8") as file:
+                file.write(text + "\n")
+        except OSError as exc:
+            raise ContractError(f"the report could not be written to {args.out}: {exc.strerror}") from None
     return 0
+
+
+def _new_file(path: Path) -> None:
+    """Checked before the first run, not after the last one."""
+    if path.exists():
+        raise ContractError(f"{path} exists already; choose a new file")
+    if not path.parent.is_dir():
+        raise ContractError(f"the folder {path.parent} doesn't exist")
 
 
 def cmd_propose(args: argparse.Namespace) -> int:
     given = propose.load(args.suite, args.agent, args.by)
-    if args.out.exists():
-        raise ContractError(f"{args.out} exists already; choose a new file")
+    _new_file(args.out)
     if args.scripts:
         propose.load_scripts(given, args.scripts)
     with _harness(args, agents=True) as harness:
@@ -503,6 +531,60 @@ def cmd_trace(args: argparse.Namespace) -> int:
         return 0
 
 
+def cmd_agents_list(args: argparse.Namespace) -> int:
+    with Store(args.state_dir or default_state_dir()) as store:
+        made = created.created_agents(store, args.limit)
+    if not made:
+        _print("no agents were created yet (see 'Agents that create agents' in the README)")
+        return 0
+    for a in made:
+        when = time.strftime("%Y-%m-%d %H:%M", time.localtime(a.created_at))
+        _print(f"{safe(a.name, 68)}   {when}   run {a.run_id}")
+        _print(f"  for:   {safe(a.purpose, 200)}")
+        _print(f"  why:   {safe(a.reason, 200)} (created by {safe(a.created_by, 60)})")
+        work = ", ".join(f"{safe(piece, 32)} {safe(status, 20)}" for piece, status in a.work)
+        _print(f"  work:  {work or 'never started'}")
+    _print("\nKeep one as a file: orbis agents keep <run id> <name>")
+    return 0
+
+
+def cmd_agents_keep(args: argparse.Namespace) -> int:
+    """Show an agent's whole text, and save it after a person's yes."""
+    with Store(args.state_dir or default_state_dir()) as store:
+        run_id = store.find_run(args.run).run_id
+        genome = created.find_created(store, run_id, args.name)
+    genome = created.renamed(genome, args.as_name or genome.name.removeprefix(CREATED))
+    if created.named_in(_load_policy(args), genome.name):
+        raise ContractError(
+            f"your policy already names {genome.name!r}, and permissions go by name; choose another with --as"
+        )
+    text = created.as_file(genome, run_id)
+    out = args.out or Path(f"{genome.name}.yaml")
+    if out.exists():
+        raise ContractError(f"{out} exists already; choose a new file with --out")
+    for line in text.splitlines():
+        _print(safe(line, 1_000_000))
+    _print("---- end of the file ----")
+    if not args.yes:
+        if not (sys.stdin.isatty() and sys.stderr.isatty()):
+            print("not kept: no one to confirm; run in a terminal, or add --yes", file=sys.stderr)
+            return 2
+        sys.stderr.write(
+            f"Another agent wrote these instructions. Keep it as {out}? Type y and press Enter: "
+        )
+        sys.stderr.flush()
+        if sys.stdin.readline().strip().lower() not in ("y", "yes"):
+            _print("not kept")
+            return 1
+    created.save(genome, text, out)
+    _print(f"Kept as {out}. Your policy is unchanged, so no agent can use it yet.")
+    _print(
+        "To let a planner use it, add it to 'team' in your policy: under agents, and in the planner's list "
+        "under delegates."
+    )
+    return 0
+
+
 def cmd_cancel(args: argparse.Namespace) -> int:
     with Store(args.state_dir or default_state_dir()) as store:
         r = store.find_run(args.run)
@@ -702,6 +784,67 @@ def cmd_a2a_serve(args: argparse.Namespace) -> int:
         server.server_close()
         service.close()
     return 0
+
+
+def cmd_open(args: argparse.Namespace) -> int:
+    """The page (M10). Without a terminal to press Enter in, it runs until it is stopped."""
+    state_dir = Path(args.state_dir or default_state_dir()).resolve()
+    folder = args.task if args.task is not None and args.task.is_dir() else None
+    task_file = args.task if folder is None else None
+    if (task_file is None) != (args.agent is None):
+        raise ContractError("to start a task, give both: orbis open <task file> --agent <agent file>")
+    # Mistakes in the files are told here, before the page opens.
+    policy, script = _load_policy(args), args.script
+    agents = AgentRegistry.load(policy, _policy_path(args).parent)
+    job = None
+    if task_file is not None:
+        if script is not None:
+            ScriptedAdapter.from_file(script)
+        adapter = (lambda: ScriptedAdapter.from_file(script)) if script is not None else None
+        job = Job(load_task(task_file), load_genome(args.agent), policy, agents, adapter)
+    kit = Kit((folder or Path.cwd()).resolve(), policy, agents, state_dir)
+    with Store(state_dir) as store:
+        store.mark_interrupted_runs()
+    with PageServer(state_dir, args.port, kit) as page:
+        _print("Your tasks and agents, in the browser. Only this computer can open the page.")
+        if job is not None:
+            _print(f"Started task {page.start(job)}. It asks its questions on the page.")
+        link, seen = page.link(), args.no_browser or not webbrowser.open(page.link())
+        try:
+            while True:
+                if seen:
+                    _print(f"Open this address. It works once:\n  {link}")
+                _print("Enter opens it again, Ctrl+C stops it.")
+                sys.stdout.flush()
+                _wait_for_enter()
+                link = page.link(fresh=True)
+                seen = args.no_browser or not webbrowser.open(link)
+        except KeyboardInterrupt:
+            _stop_tasks(page.service.desk)
+            _print("stopped")
+    return 0
+
+
+def _stop_tasks(desk: Desk) -> None:
+    """The tasks run inside this command, so they end with it. A task notices before its next step."""
+    if not desk.running():
+        return
+    _print("Stopping the task. Ctrl+C again leaves at once.")
+    sys.stdout.flush()
+    desk.stop_all()
+    with contextlib.suppress(KeyboardInterrupt):
+        while desk.running():
+            time.sleep(0.1)
+
+
+def _wait_for_enter() -> None:
+    """Without a keyboard, waits for Ctrl+C. Windows calls an empty input a terminal, hence EOFError."""
+    with contextlib.suppress(EOFError):
+        if sys.stdin.isatty():
+            input()
+            return
+    while True:
+        time.sleep(1)
 
 
 def _protocol_output() -> Any:
@@ -968,6 +1111,38 @@ def _positive(text: str) -> int:
     return value
 
 
+def cmd_sandbox_install(args: argparse.Namespace) -> int:
+    folder = sandbox.default_folder()
+    sandbox.check_wasmtime()  # before downloading anything
+    if args.file is not None:
+        archive = args.file.read_bytes()
+    else:
+        _print(f"Downloading {sandbox.SOURCE}")
+        archive = sandbox.download()
+    _print("Checking it and preparing it for this computer (up to a minute) ...")
+    about = sandbox.install(archive, folder).about()
+    _print(f"The box is ready in {_safe(folder)}: Python {about['python']}, wasmtime {about['wasmtime']}.")
+    _print("Try it: orbis sandbox test")
+    _print("Agents can use it only if the policy has a sandbox section: see docs/sandbox.md")
+    return 0
+
+
+def cmd_sandbox_test(args: argparse.Namespace) -> int:
+    box = sandbox.Box.open()
+    _print(f"Running {len(sandbox_check.ATTACKS)} hostile programs in the box (about half a minute).")
+    broken = 0
+    for attack in sandbox_check.try_all(box):
+        broken += bool(attack.problems)
+        verdict = "NOT HELD" if attack.problems else "held"
+        why = "; ".join(attack.problems) or attack.how
+        _print(f"  {verdict:<8}  {attack.name}" + (f": {safe(why, 300)}" if why else ""))
+    if broken:
+        _print("\nThe box did NOT hold. Let no agent run programs here, and please report it (SECURITY.md).")
+        return 1
+    _print("\nThe box held. This shows that known attacks fail, not that no attack can work.")
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="orbis",
@@ -985,6 +1160,10 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--fast", action="store_true", help="no pauses between the steps")
     p.add_argument("--plain", action="store_true", help="print lines instead of the live view")
     p.set_defaults(func=cmd_demo)
+
+    p = sub.add_parser("new", help="create a folder with a small working agent, to change into your own")
+    p.add_argument("folder", type=Path, help="the new folder, for example my-agent")
+    p.set_defaults(func=cmd_new)
 
     p = sub.add_parser("run", help="run a task with an agent")
     p.add_argument("task", type=Path, help="task contract (YAML)")
@@ -1113,12 +1292,49 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--json", action="store_true")
     p.set_defaults(func=cmd_status)
 
+    p = sub.add_parser("open", help="watch your tasks and agents in the browser, on this computer only")
+    p.add_argument(
+        "task",
+        type=Path,
+        nargs="?",
+        help="a task to start at once, or the folder whose tasks the page offers (default: this folder)",
+    )
+    p.add_argument("--agent", type=Path, help="the task's agent (YAML)")
+    p.add_argument(
+        "--script", type=Path, help="the task's scripted model, instead of a real one (free, offline)"
+    )
+    p.add_argument("--policy", type=Path, help="harness policy (default: <state-dir>/policy.yaml if present)")
+    p.add_argument(
+        "--project-root",
+        action="append",
+        metavar="NAME=FOLDER",
+        help="add a project_roots entry to the policy for this command (repeatable)",
+    )
+    p.add_argument("--port", type=int, default=0, help="a fixed port instead of any free one")
+    p.add_argument("--no-browser", action="store_true", help="only print the address")
+    p.set_defaults(func=cmd_open)
+
     p = sub.add_parser("trace", help="show what happened during a run")
     p.add_argument("run", help="run id (or a unique part of it)")
     p.add_argument("--json", action="store_true", help="export events as JSON Lines")
     p.add_argument("--verify", action="store_true", help="check the trace's hash chain for tampering")
     p.add_argument("--tree", action="store_true", help="show the run and its child runs: who, why, what used")
     p.set_defaults(func=cmd_trace)
+
+    p = sub.add_parser("agents", help="the agents that planners created, and keeping a good one")
+    p.add_argument("--limit", type=_positive, default=20)
+    p.set_defaults(func=cmd_agents_list)
+    agents = p.add_subparsers(dest="agents_command")
+    q = agents.add_parser("keep", help="read a created agent's whole text, and save it as an agent file")
+    q.add_argument("run", help="the run that created it (or a unique part of its id)")
+    q.add_argument("name", help="its name, with or without 'new:'")
+    q.add_argument(
+        "--as", dest="as_name", metavar="NAME", help="a new name (default: its own, without 'new:')"
+    )
+    q.add_argument("--out", type=Path, help="the file to write (default: <name>.yaml in this folder)")
+    q.add_argument("--policy", type=Path, help="harness policy (default: <state-dir>/policy.yaml if present)")
+    q.add_argument("--yes", action="store_true", help="don't ask")
+    q.set_defaults(func=cmd_agents_keep)
 
     p = sub.add_parser("cancel", help="ask a running run to stop")
     p.add_argument("run")
@@ -1206,6 +1422,14 @@ def build_parser() -> argparse.ArgumentParser:
     q.add_argument("--script", type=Path, help="scripted model for every run (offline, free)")
     q.set_defaults(func=cmd_a2a_serve)
 
+    p = sub.add_parser("sandbox", help="the closed box in which agents may run Python programs")
+    box = p.add_subparsers(dest="sandbox_command", required=True)
+    q = box.add_parser("install", help="download the box's Python (6 MB), check it and prepare it")
+    q.add_argument("--file", type=Path, help="use this file instead of downloading it")
+    q.set_defaults(func=cmd_sandbox_install)
+    q = box.add_parser("test", help="run hostile programs in the box, and say whether it holds")
+    q.set_defaults(func=cmd_sandbox_test)
+
     p = sub.add_parser("version", help="print the ORBIS version")
     p.set_defaults(func=cmd_version)
     return parser
@@ -1225,6 +1449,24 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 2
     except OrbisError as exc:
         print(f"error: {_safe(exc)}", file=sys.stderr)
+        return 1
+    except BrokenPipeError:
+        # Whoever read the output stopped, as in `orbis status | head`. Python would complain once more
+        # when it empties its own buffers at the end, so those go nowhere.
+        os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
+        return 1
+    except OSError as exc:
+        where = f": {exc.filename}" if exc.filename is not None else ""
+        print(f"error: {_safe(exc.strerror or exc)}{_safe(where)}", file=sys.stderr)
+        return 1
+    except sqlite3.DatabaseError as exc:
+        print(f"error: ORBIS's own database can't be used: {_safe(exc)}", file=sys.stderr)
+        return 1
+    except UnicodeDecodeError:  # also from sqlite3, when a damaged database's own message isn't text
+        print(
+            "error: a file or ORBIS's own database holds bytes that aren't text; is it damaged?",
+            file=sys.stderr,
+        )
         return 1
     except KeyboardInterrupt:
         print("interrupted", file=sys.stderr)

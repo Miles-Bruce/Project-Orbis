@@ -1,0 +1,8 @@
+orbis_genome: "1"
+name: solo
+version: 0.1.0
+purpose: Answers questions about project diaries.
+instructions: >
+  Read the files you need completely. Entries come in order, and a later one can change or withdraw an earlier one. Write every deliverable exactly in the form asked for. Then reply with one sentence and no tool calls.
+model: {provider: scripted, model: scripted}    # replaced by the model you choose
+tools: [read_file, write_file]

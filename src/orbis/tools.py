@@ -31,6 +31,7 @@ class ToolContext:
     policy: HarnessPolicy
     mcp: Any = None  # the run's McpBackend when MCP tools are granted (see orbis.mcp)
     memory: Any = None  # the run's MemoryBackend when memory tools are granted (see orbis.memory.agent_tools)
+    programs: Any = None  # the run's ProgramRunner when it may run programs (see orbis.programs)
     deadline: float | None = None  # time.monotonic() value when the run's time is up
 
 
@@ -61,6 +62,11 @@ class Tool(ABC):
 
     @abstractmethod
     def run(self, args: Any, ctx: ToolContext) -> ToolOutcome: ...
+
+    def approval_details(self, args: Any, ctx: ToolContext) -> tuple[str, ...]:
+        """For a sensitive tool: more lines a person must read before deciding, made safe to display. A
+        WorkspaceError means that the call can't work, so nobody is asked."""
+        return ()
 
     def input_schema(self) -> dict[str, Any]:
         schema = self.Input.model_json_schema()

@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+import contextlib
 import io
 import json
+import random
+import sqlite3
 import sys
 from pathlib import Path
 
@@ -327,3 +330,38 @@ def test_runs_are_matched_by_scope_name_and_version(tmp_path: Path) -> None:
     assert runs_that_used(state, "private:someone-else", "a.md", [1]) == []
     assert runs_that_used(state, "private:test-agent", "missing.md", [1]) == []
     assert len(runs_that_used(state, "project:docs", "a.md", [1])) == 1
+
+
+def test_a_damaged_memory_file_is_never_read_wrong_and_never_ends_in_a_python_error(tmp_path: Path) -> None:
+    note, out = tmp_path / "note.txt", tmp_path / "out"
+    for number in range(4):
+        note.write_text(f"note {number} " + "lamp clock chair " * (number * 40), encoding="utf-8")
+        assert run(tmp_path, "add", "project:x", f"n{number}", str(note)) == 0
+    db, rng = tmp_path / "memory.db", random.Random(1)
+    good, noticed = db.read_bytes(), 0
+    for _ in range(40):
+        damaged = bytearray(good)
+        for _ in range(30):
+            damaged[rng.randrange(len(good))] = rng.randrange(256)
+        db.write_bytes(damaged)
+        for command in (["verify"], ["list", "project:x"], ["search", "lamp", "--scope", "project:x"]):
+            noticed += run(tmp_path, *command) != 0
+        out.unlink(missing_ok=True)
+        if run(tmp_path, "get", "project:x", "n3", "--out", str(out)) == 0:
+            assert out.read_bytes() == note.read_bytes()
+    assert noticed > 20
+
+
+@pytest.mark.parametrize("column", ["source", "created_at"])
+def test_an_unreadable_date_or_origin_is_noticed(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], column: str
+) -> None:
+    note = tmp_path / "note.txt"
+    note.write_text("a note", encoding="utf-8")
+    assert run(tmp_path, "add", "project:x", "n", str(note)) == 0
+    with contextlib.closing(sqlite3.connect(tmp_path / "memory.db")) as db, db:
+        db.execute(f"UPDATE items SET {column} = 'x'")
+    for command in (["verify"], ["list", "project:x"]):
+        assert run(tmp_path, *command) == 1
+        printed = capsys.readouterr()
+        assert "damaged" in printed.out + printed.err

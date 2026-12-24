@@ -1,0 +1,11 @@
+# The operator's side: who may create agents, what they are made from, and how many there can be.
+orbis_policy: "1"
+genesis:
+  planners: [planner]                 # only this agent may use create_team
+  template:                           # every created agent gets this model, and at most these tools
+    model: {provider: anthropic, model: claude-opus-5-5, max_output_tokens: 4000}
+    tools: [read_file, write_file]
+  max_agents: 12                      # for one task, all rounds together
+  max_parallel: 3
+  max_share: 0.7                      # most of what is left that one round may use
+  ask_first: true                     # show me every team before it starts

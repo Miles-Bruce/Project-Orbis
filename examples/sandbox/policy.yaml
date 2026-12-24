@@ -1,0 +1,6 @@
+# With a sandbox section, agents may run their Python programs in the closed box (docs/sandbox.md).
+orbis_policy: "1"
+sandbox:
+  # No 'run_risk:' line, so you see every program and say yes before it runs. With 'run_risk: low' nobody is asked.
+  max_seconds: 10
+  max_memory_mb: 256

@@ -1,0 +1,15 @@
+# The agent: who does the work. The same agent can do many tasks.
+orbis_genome: "1"
+name: note-taker
+version: 0.1.0          # raise it when you change the agent; `orbis compare` shows if the new one is better
+purpose: Turns notes into short, exact lists.
+instructions: >
+  Read the input file first. Then write the file that the task asks for with write_file, exactly in the form
+  asked for. When it is written, reply with one sentence and use no more tools.
+model:
+  provider: ollama      # a free model on this computer (see README.md). For Claude, use the lines below instead.
+  model: qwen3.5:4b
+  max_output_tokens: 4000
+  # provider: anthropic
+  # model: claude-opus-5-5
+tools: [read_file, write_file]      # it can use nothing else

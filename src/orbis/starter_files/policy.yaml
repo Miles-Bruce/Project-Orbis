@@ -1,0 +1,9 @@
+# Your rules as the owner. They stand above every task and agent, and no agent can change them.
+orbis_policy: "1"
+allowed_providers: [scripted, ollama, anthropic]
+endpoints:
+  ollama:
+    kind: openai_compatible
+    base_url: http://localhost:11434/v1     # Ollama on this computer
+prices:
+  "ollama/*": {input_per_mtok: 0, output_per_mtok: 0}   # ORBIS never assumes that a model is free

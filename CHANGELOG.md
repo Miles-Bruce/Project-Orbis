@@ -7,6 +7,59 @@ file formats, commands or the library API.
 
 ## [Unreleased]
 
+Milestone 9, a closed box for agents' programs ([how to use it](docs/sandbox.md)), and the first part of Milestone 10, a
+page in the browser ([plan](docs/milestone-10.md)).
+
+### Added
+
+- `orbis open` shows your tasks and their agents in the browser: who works on what, who waits for whose files, the checks
+  and the results. Only this computer can open the page.
+- `orbis open task.yaml --agent agent.yaml` also starts that task. You answer its questions on the page and can stop it there.
+- The page can also start tasks, from the files of a folder or from a form, and save a checked result into your folder.
+- The tool `run_python` and the policy section `sandbox`: an agent can run its Python program in a closed box, on a copy
+  of the task's files, without network. Off by default, and you approve each program unless you decide otherwise.
+- The check `program_output`: ORBIS runs the agent's program on inputs of the task and compares what it prints.
+- `orbis sandbox install` gets the box's Python and checks it. `orbis sandbox test` runs 28 hostile programs in the box and
+  says whether it holds.
+- The optional extra `sandbox` (`pip install "project-orbis[sandbox]"`), which adds the package `wasmtime`.
+
+## [0.6.1] - 2026-12-24
+
+Release notes: [docs/releases/v0.6.1.md](docs/releases/v0.6.1.md).
+
+The first version on PyPI. It also holds Milestone 8, agents that create agents ([plan](docs/milestone-8.md)), tested
+with scripted agents only so far.
+
+### Added
+
+- ORBIS can be installed with `pip install project-orbis`. Publishing a release on GitHub uploads the package to PyPI,
+  without a stored password or token ([how](docs/releasing.md)).
+- The `create_team` tool and the policy section `genesis`: a planner splits a task, designs a specialist for each piece
+  from the operator's template, and gets their checked files back. It can ask for more agents in further rounds. ORBIS
+  checks the whole plan and asks a person before a team starts. Agents that don't need each other work at the same time.
+- `orbis agents` lists the agents that planners created, and `orbis agents keep` saves one as an ordinary agent file after
+  showing you its whole text. The live view and `orbis trace --tree` show who waits for whom and who created whom.
+  [Example](examples/genesis/README.md).
+- In a script file, `piece` says which piece of a created team the turns are for.
+- `orbis new my-agent` creates a folder with a small working agent: a task with checks, the agent, your policy, a
+  free offline script and a short guide. It never replaces a file. Useful after `pip install`, which has no examples.
+- Before the first run, `orbis compare` says how much better a new version has to be so that these runs notice it in 4 of
+  5 comparisons. So you can see beforehand that a few runs only find large improvements.
+
+### Fixed
+
+- A missing Anthropic key is noticed before a run starts, with advice, and doesn't count as a try in `orbis compare`.
+- `orbis compare` and `orbis propose` check before the first run that `--out` can be written, and `compare` prints
+  its report first, so a result can't get lost at the end.
+- A damaged record of comparisons is still listed, with a warning. Nothing is added to it if its end is unknown.
+- `orbis verify-bundle` and `--replay` refuse files in an unexpected form or a damaged zip with a message. Before,
+  such a file could end the program with a Python error; it was never accepted.
+- A caller of `orbis mcp serve` could end the session with broken Unicode in its own request id. Now it gets an answer.
+- `orbis memory` commands say that a damaged `memory.db` is damaged instead of ending with a Python error. Content was
+  re-checked before, and is still never returned wrong.
+- A folder in place of a file, a file that isn't text, an unusable state folder and a full disk give a message
+  instead of a Python error.
+
 ## [0.6.0] - 2026-12-23
 
 Release notes: [docs/releases/v0.6.0.md](docs/releases/v0.6.0.md).
@@ -243,7 +296,8 @@ Release notes: [docs/releases/v0.3.0.md](docs/releases/v0.3.0.md).
 - The trace is tamper-evident, not tamper-proof. Evidence bundles are not signed.
 - Not on PyPI; install from GitHub.
 
-[Unreleased]: https://github.com/Miles-Bruce/Project-Orbis/compare/v0.6.0...HEAD
+[Unreleased]: https://github.com/Miles-Bruce/Project-Orbis/compare/v0.6.1...HEAD
+[0.6.1]: https://github.com/Miles-Bruce/Project-Orbis/releases/tag/v0.6.1
 [0.6.0]: https://github.com/Miles-Bruce/Project-Orbis/releases/tag/v0.6.0
 [0.5.0]: https://github.com/Miles-Bruce/Project-Orbis/releases/tag/v0.5.0
 [0.4.0]: https://github.com/Miles-Bruce/Project-Orbis/releases/tag/v0.4.0

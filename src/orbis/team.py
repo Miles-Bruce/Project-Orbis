@@ -19,8 +19,12 @@ from pathlib import Path
 
 from .contracts import AgentGenome, AgentReview, HarnessPolicy, TaskContract, load_genome
 from .errors import ContractError
+from .memory.agent_tools import MEMORY_TOOLS
+from .pricing import lookup_price, price_key
+from .tools import ToolRegistry
 
 DELEGATE = "delegate"
+CREATE_TEAM = "create_team"  # M8, see orbis.genesis
 REVIEW_TOOLS = ("read_file", "write_file")  # all a reviewer gets
 
 
@@ -63,7 +67,7 @@ class Lineage:
     root_run_id: str
     depth: int  # 1 for a child of the root
     agents: tuple[str, ...]  # every agent above, root first
-    kind: str  # "delegate" or "review"
+    kind: str  # "delegate", "review", or "piece" of a created team
     reason: str
 
 
@@ -135,3 +139,60 @@ def resolve_team(
             "(team.delegates in the policy, without agents already working above it or reviewing the task)"
         )
     return TeamAccess(tuple(helpers)), problems
+
+
+@dataclass(frozen=True)
+class GenesisAccess:
+    """What a planner may make a team from (M8)."""
+
+    helpers: tuple[tuple[str, str], ...]  # existing agents it may use: (name, purpose)
+    tools: tuple[str, ...]  # the most a created agent can have in this task
+    max_agents: int
+
+
+def resolve_genesis(
+    task: TaskContract,
+    genome: AgentGenome,
+    policy: HarnessPolicy,
+    registry: AgentRegistry | None,
+    known: ToolRegistry,
+    tools: Iterable[str],
+    lineage: Lineage | None = None,
+) -> tuple[GenesisAccess | None, list[str]]:
+    """What a run granted ``create_team`` may create, and why it can't start (empty if it can)."""
+    tools = list(tools)
+    if CREATE_TEAM not in tools:
+        return None, []
+    genesis = policy.genesis
+    if genesis is None:
+        return None, ["the create_team tool needs the policy's genesis section"]
+    problems: list[str] = []
+    if lineage is not None:
+        problems.append("only the first agent of a task can create a team")
+    if genome.name not in genesis.planners:
+        problems.append(f"{genome.name!r} is not one of the policy's genesis.planners")
+    if DELEGATE in tools:
+        problems.append("an agent can have the delegate tool or create_team, not both")
+    template = genesis.template
+    for name in template.tools:
+        if name not in known:
+            problems.append(f"genesis.template asks for the unknown tool {name!r}")
+        elif name in (DELEGATE, CREATE_TEAM, *MEMORY_TOOLS) or known.get(name).risk != "low":
+            problems.append(f"genesis.template can't have {name!r}: created agents get low-risk tools only")
+    usable = tuple(t for t in template.tools if t in task.allowed_tools and _permits(policy, t))
+    if not usable:
+        problems.append("the task and the policy allow none of the tools in genesis.template")
+    provider, model = template.model.provider, template.model.model
+    if provider not in policy.allowed_providers:
+        problems.append(f"genesis.template uses the model provider {provider!r}, which the policy forbids")
+    if lookup_price(policy.price_table(), provider, model) is None:
+        problems.append(f"no price is known for genesis.template's model {price_key(provider, model)}")
+    reviewers = {v.agent for v in task.verification if isinstance(v, AgentReview)}
+    helpers = []
+    for name in policy.team.delegates.get(genome.name, []) if policy.team is not None else []:
+        helper = registry.get(name) if registry is not None else None
+        if helper is None:
+            problems.append(f"the agent file of helper {name!r} is not loaded")
+        elif name not in reviewers:
+            helpers.append((name, helper.purpose.strip()))
+    return GenesisAccess(tuple(helpers), usable, genesis.max_agents), problems

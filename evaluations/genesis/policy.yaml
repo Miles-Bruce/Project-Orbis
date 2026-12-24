@@ -1,0 +1,23 @@
+# The test's policy. run.py puts the chosen model into every agent and into the template.
+orbis_policy: "1"
+allowed_providers: [anthropic, ollama, scripted]
+endpoints:
+  ollama: {kind: openai_compatible, base_url: "http://localhost:11434/v1"}
+prices:
+  "ollama/*": {input_per_mtok: 0, output_per_mtok: 0}
+team:                       # the fixed team of Milestone 4
+  agents:
+    helper: agents/helper.yaml
+  delegates:
+    lead: [helper]
+  max_runs: 12
+  max_depth: 1
+genesis:                    # the created team of Milestone 8
+  planners: [planner]
+  template:
+    model: {provider: scripted, model: scripted}
+    tools: [read_file, write_file]
+  max_agents: 12
+  max_parallel: 3
+  max_share: 0.7
+  ask_first: false          # only here: nobody can sit through all runs. The tasks are made-up text and cost is capped

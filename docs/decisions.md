@@ -2,6 +2,44 @@
 
 Each entry records what was decided, by whom, when, and why. Newest first.
 
+## D-033: a real browser tests the page (owner, 2026-12-24)
+
+**Playwright** opens the page of `orbis open` in a real browser on GitHub's computers, with every change. It is a tool for that
+one job, pinned to one version. People who install ORBIS don't get it. The owner also agreed to merge the page after v0.6.1
+and Milestone 9.
+
+## D-032: next comes a page to watch and steer your agents (owner, 2026-12-24)
+
+The owner chose [Milestone 10](milestone-10.md) from three suggestions: `orbis open`, a page in the browser, on this computer
+only. It needs no new package.
+
+## D-031: plan for Milestone 9 accepted, agents run programs in a closed box (owner, 2026-12-24)
+
+The [plan](milestone-9.md) is accepted. The owner first allowed only a trial, then the rest if it also held on Windows,
+which it did:
+
+1. **Programs run in Python compiled to WebAssembly,** never directly on the computer. Off unless the policy says so.
+2. **The package `wasmtime` is an optional extra:** `pip install "project-orbis[sandbox]"`.
+3. **A person approves each program** unless the operator switches that off.
+4. **ORBIS builds the box's Python itself,** from Python's own source, on GitHub's computers.
+
+## D-030: plan for Milestone 8 accepted, agents that create agents (owner, 2026-12-24)
+
+The [plan](milestone-8.md) is accepted with its recommendations:
+
+1. **A planner agent may create specialists** from a template in the operator's policy, within one budget. At first at
+   most 12 for one task, 3 of them at the same time.
+2. **ORBIS asks a person before each new team starts.** The operator can switch that off.
+3. **A created agent is gone after its task,** unless a person keeps it.
+4. **Agents work together through files, notes and the planner,** not in an open chat.
+5. **Which real model tests it is decided later.** It needs a download or money.
+
+## D-029: v0.6.0 published, and easy installing comes next (owner, 2026-12-24)
+
+1. **v0.6.0 is published** as a pre-release.
+2. **ORBIS shall be easy to install:** `pip install project-orbis`. Registering on PyPI and publishing there stay the
+   owner's own steps ([releasing.md](releasing.md)).
+
 ## D-028: results added, and v0.6.0 prepared (owner, 2026-12-23)
 
 The results of the real-model test are merged, and **v0.6.0 is prepared** with all of Milestone 7

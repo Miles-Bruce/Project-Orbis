@@ -130,6 +130,9 @@ As built (format 2, [store.py](../src/orbis/memory/store.py)):
 | `dictionaries`, `dictionary_sources` | Trained dictionaries and what each learned from (benchmark only today) |
 | `index_*` | Keyword search: small scopes only list their text items and are searched by reading; from 512 KiB of latest text a scope gets a compact stored index ([index.py](../src/orbis/memory/index.py)) |
 
+`orbis memory verify` re-checks the content of every item, but **not its date or where it came from**: no SHA-256 covers
+those two. Someone who can write to `memory.db` can change them without being noticed.
+
 Summaries and embeddings would add their own tables; there are none yet.
 
 ## 6. Scopes, privacy, and the dedup side channel

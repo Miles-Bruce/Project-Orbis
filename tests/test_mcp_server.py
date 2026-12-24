@@ -163,6 +163,13 @@ def test_bad_messages_get_standard_errors_and_the_session_carries_on(
     assert peer.recv() == {"jsonrpc": "2.0", "id": 9, "result": {}}
 
 
+def test_half_a_character_in_an_id_does_not_end_the_session(peer: Peer) -> None:
+    peer.send_raw(b'{"jsonrpc": "2.0", "id": "\\ud800", "method": "ping"}\n')
+    assert peer.recv() == {"jsonrpc": "2.0", "id": "\ud800", "result": {}}
+    peer.request(9, "ping")
+    assert peer.recv()["id"] == 9
+
+
 def test_an_over_long_message_is_refused_and_skipped(peer: Peer) -> None:
     peer.send_raw(
         b'{"jsonrpc": "2.0", "id": 1, "method": "ping", "pad": "' + b"x" * MAX_MESSAGE_BYTES + b'"}\n'

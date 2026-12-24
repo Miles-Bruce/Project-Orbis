@@ -1,0 +1,31 @@
+# Pre-written "model" turns for a free, offline demo. Only the agent's words are pre-written: its programs really
+# run in the box, and ORBIS really checks them. The first one is wrong, and running it shows that.
+orbis_script: "1"
+turns:
+  - text: I'll write a first version.
+    tool_calls:
+      - name: write_file
+        arguments:
+          path: slugify.py
+          content: |
+            title = input()
+            print(title.lower().replace(" ", "-"))
+  - text: Let me try it with an odd title.
+    tool_calls:
+      - name: run_python
+        arguments: {path: slugify.py, input: "  What?  A  test!"}
+  - text: That has hyphens at the start and keeps the question mark. I'll look for the words instead.
+    tool_calls:
+      - name: write_file
+        arguments:
+          path: slugify.py
+          content: |
+            import re
+
+            title = input()
+            print("-".join(re.findall("[a-z0-9]+", title.lower())))
+  - text: And again.
+    tool_calls:
+      - name: run_python
+        arguments: {path: slugify.py, input: "  What?  A  test!"}
+  - text: slugify.py is ready. I ran it, and it now handles spaces and punctuation.

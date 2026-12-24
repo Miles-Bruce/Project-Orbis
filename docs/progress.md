@@ -13,6 +13,11 @@ Where the build stands and how to continue. Updated with every working step.
 | M7, the record of comparisons | released in v0.6.0 | `main` |
 | M7, proposed instructions | released in v0.6.0 | `main` |
 | M7, [skills](milestone-7-skills.md), first part | released in v0.6.0 | `main` |
+| Installing with `pip`, from PyPI: [how](releasing.md) | built; waits for the first upload | v0.6.1 |
+| `orbis new`, a first agent of your own | in v0.6.1 | v0.6.1 |
+| M8, agents that create agents: [plan](milestone-8.md) | in v0.6.1; scripted agents only, no real model yet | v0.6.1 |
+| M9, a closed box for agents' programs: [plan and status](milestone-9.md) | built, not merged; no real model yet; its Python must be published once | branch `m9-sandbox` |
+| M10, a page in the browser: [plan and status](milestone-10.md) | steps 1 to 3 built, not merged | branches `m10-page`, `m10-answer`, `m10-start` |
 
 What needs the owner's yes: [pending-approvals.md](pending-approvals.md).
 

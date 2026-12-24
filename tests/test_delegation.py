@@ -230,10 +230,10 @@ def test_an_internal_error_in_a_child_is_a_failed_child_and_is_charged(
 
     real = h.run_verifiers
 
-    def broken(specs: Any, ws: Any, start: Any = None) -> Any:
+    def broken(specs: Any, ws: Any, *rest: Any) -> Any:
         if any(s.type == "file_exists" for s in specs):  # only the child's contract has this one
             raise RuntimeError("boom")
-        return real(specs, ws, start)
+        return real(specs, ws, *rest)
 
     monkeypatch.setattr(h, "run_verifiers", broken)
     team = Team(tmp_path)

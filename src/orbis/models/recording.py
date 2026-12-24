@@ -50,7 +50,7 @@ from .base import (
 
 FORMAT = "1"
 MAX_RECORDING_BYTES = 50_000_000
-EXTRA_KINDS = ("mcp_server", "mcp_call", "memory_call", "approval", "child_run")
+EXTRA_KINDS = ("mcp_server", "mcp_call", "memory_call", "approval", "child_run", "sandbox_run")
 
 
 # --------------------------------------------------------------------------------- serialisation
@@ -213,8 +213,10 @@ class RecordingAdapter(ModelAdapter):
     def fallback_models(self) -> tuple[str, ...]:
         return self.inner.fallback_models()
 
-    def for_child(self, agent: str) -> ModelAdapter | None:
-        return self.inner.for_child(agent)  # the harness records the child, then embeds that recording
+    def for_child(self, agent: str, piece: str | None = None) -> ModelAdapter | None:
+        return (
+            self.inner.for_child(agent, piece) if piece else self.inner.for_child(agent)
+        )  # the harness records the child, then embeds that recording
 
     def complete(self, request: ModelRequest, *, timeout: float) -> ModelResponse:
         self.turn += 1
@@ -269,6 +271,7 @@ class ReplayAdapter(ModelAdapter):
         self.provider = str(header["provider"])
         self.model = str(header["model"])
         self.served = 0
+        self.children_left = list(self.extras["child_run"])
         self.children_served = 0
         self.divergences: list[str] = []
 
@@ -281,9 +284,11 @@ class ReplayAdapter(ModelAdapter):
             lines = [ln for ln in p.read_text(encoding="utf-8").split("\n") if ln.strip()]
         except OSError as exc:
             raise ContractError(f"cannot read recording {p}: {exc.strerror or exc}") from None
+        except UnicodeDecodeError as exc:
+            raise ContractError(f"recording {p} is not UTF-8 text: {exc}") from None
         try:
             records = [json.loads(ln) for ln in lines]
-        except ValueError as exc:
+        except (ValueError, RecursionError) as exc:
             raise ContractError(f"recording {p} is not valid JSON Lines: {exc}") from None
         return cls.from_records(records, mode=mode, source=str(p))
 
@@ -297,6 +302,8 @@ class ReplayAdapter(ModelAdapter):
         header, turns = records[0], []
         if "provider" not in header or "model" not in header:
             raise ContractError(f"recording {p} is damaged: the first line has no provider or model")
+        if not isinstance(header.get("fallback_models") or [], list):
+            raise ContractError(f"recording {p} is damaged: fallback_models is not a list")
         extras: dict[str, list[dict[str, Any]]] = {kind: [] for kind in EXTRA_KINDS}
         for line_no, rec in enumerate(records[1:], start=2):
             kind = next(iter(rec)) if isinstance(rec, dict) and len(rec) == 1 else None
@@ -309,6 +316,8 @@ class ReplayAdapter(ModelAdapter):
         for i, t in enumerate(turns, start=1):
             if not isinstance(t, dict) or t.get("turn") != i or "request_hash" not in t:
                 raise ContractError(f"recording {p} is damaged at turn {i}")
+            if "error" in t and not isinstance(t["error"], dict):
+                raise ContractError(f"recording {p} is damaged at turn {i}: the error is not an object")
             if ("response" in t) == ("error" in t):
                 raise ContractError(f"recording {p} turn {i} must have exactly one of response or error")
         return cls(header, turns, mode=mode, source=p, extras=extras)
@@ -316,14 +325,16 @@ class ReplayAdapter(ModelAdapter):
     def fallback_models(self) -> tuple[str, ...]:
         return tuple(self.header.get("fallback_models") or ())
 
-    def for_child(self, agent: str) -> ReplayAdapter:
+    def for_child(self, agent: str, piece: str | None = None) -> ReplayAdapter:
         n = self.children_served
         self.children_served += 1
-        recorded = self.extras["child_run"]
-        if n >= len(recorded) or recorded[n].get("agent") != agent:
-            had = f"{recorded[n].get('agent')!r}" if n < len(recorded) else "none"
-            raise ReplayDiverged(f"replay diverged at child run {n + 1}: recorded {had}, now {agent!r}")
-        records = recorded[n].get("records")
+        recorded = next((c for c in self.children_left if c.get("piece") == piece), None)
+        if recorded is None or recorded.get("agent") != agent:
+            had = f"{recorded.get('agent')!r}" if recorded is not None else "none"
+            of = f" for the piece {piece!r}" if piece else ""
+            raise ReplayDiverged(f"replay diverged at child run {n + 1}{of}: recorded {had}, now {agent!r}")
+        self.children_left.remove(recorded)
+        records = recorded.get("records")
         if not isinstance(records, list):
             raise ReplayDiverged(f"recording child run {n + 1} has no valid recording")
         return ReplayAdapter.from_records(records, mode=self.mode, source=f"{self.source} (child {n + 1})")
@@ -349,5 +360,5 @@ class ReplayAdapter(ModelAdapter):
             raise ModelTimeout(text) if err.get("kind") == "timeout" else ModelError(text)
         try:
             return response_from_dict(turn["response"])
-        except (KeyError, TypeError, ValueError) as exc:
+        except (AttributeError, KeyError, TypeError, ValueError, OverflowError) as exc:
             raise ModelError(f"recording turn {index + 1} has an invalid response: {exc}") from None

@@ -72,6 +72,8 @@ from .errors import (
     ToolInputError,
     WorkspaceError,
 )
+from .genesis import CreateTeamTool, TeamOrder, prepare_team, run_team, settle_team, with_create_team
+from .genesis import describe as describe_team
 from .governance import RunPlan, authorize, resolve_plan
 from .mcp import McpBackend, McpReplay, McpSessions, McpTool, with_mcp_tools
 from .memory.agent_tools import MemoryBackend, MemoryLive, MemoryReplay, with_memory_tools
@@ -90,9 +92,18 @@ from .models import (
 from .models.base import AssistantMessage, Message
 from .models.recording import RecordingAdapter, ReplayAdapter
 from .pricing import ModelUsage, estimate_cost, lookup_price
+from .programs import (
+    RUN_PYTHON,
+    FromRecording,
+    InTheBox,
+    ProgramRunner,
+    needs_sandbox,
+    with_run_python,
+)
 from .project import (
     ApplyPlan,
     ApplyRefused,
+    Change,
     apply_changes,
     as_changes,
     check_apply,
@@ -105,6 +116,7 @@ from .project import (
 )
 from .redaction import Redactor, valid_unicode
 from .review import label, run_review
+from .sandbox import SandboxError
 from .store import Checkpoint, Event, RunRecord, Store, new_run_id
 from .team import AgentRegistry, Lineage
 from .tools import Tool, ToolContext, ToolRegistry, ToolTimeout, call_with_timeout, default_registry
@@ -215,9 +227,8 @@ class Harness:
         self.policy = policy or HarnessPolicy()
         self.agents = agents or AgentRegistry()  # the team's agents (see AgentRegistry.load)
         # Operator-approved MCP tools join the registry; their servers start only when a run uses them.
-        self.registry = with_delegate(
-            with_memory_tools(with_mcp_tools(registry or default_registry(), self.policy), self.policy)
-        )
+        tools = with_memory_tools(with_mcp_tools(registry or default_registry(), self.policy), self.policy)
+        self.registry = with_create_team(with_delegate(with_run_python(tools, self.policy)), self.policy)
         self.store = Store(self.state_dir, Redactor.from_env(self.policy.secret_names()))
 
     @classmethod
@@ -253,15 +264,23 @@ class Harness:
             raise ApplyRefused(f"run {run_id} has no record of its starting files")
         return started.payload
 
-    def diff(self, run_id: str, *, stat_only: bool = False) -> str:
-        """What the run changed in its workspace: one line per file, then line-by-line differences."""
+    def changes(self, run_id: str) -> tuple[Change, ...]:
+        """The files that the run changed in its workspace, in a fixed order."""
         run_id = self.store.find_run(run_id).run_id
         start = self._started(run_id)["start_files"]
         workspace = self.state_dir / "runs" / run_id / "workspace"
         now = workspace_hashes(workspace.resolve()) if workspace.is_dir() else {}
-        changes = as_changes(start, workspace_changes(start, now))
+        return tuple(as_changes(start, workspace_changes(start, now)))
+
+    def diff(self, run_id: str, *, stat_only: bool = False) -> str:
+        """What the run changed in its workspace: one line per file, then line-by-line differences."""
+        run_id = self.store.find_run(run_id).run_id
+        workspace = self.state_dir / "runs" / run_id / "workspace"
         return render_diff(
-            changes, self.state_dir / "runs" / run_id / "original", workspace, stat_only=stat_only
+            self.changes(run_id),
+            self.state_dir / "runs" / run_id / "original",
+            workspace,
+            stat_only=stat_only,
         )
 
     def plan_apply(self, run_id: str) -> ApplyPlan:
@@ -484,7 +503,7 @@ class _Settled:
     )
     result: ToolResult | None  # given to the model as the call's result; None = the call is handled again
     written: tuple[str, ...] = ()  # workspace paths the call is known to have written (allowed to differ)
-    interrupted: Interrupted | None = None  # for a delegation: what to charge and hand over
+    interrupted: tuple[Interrupted, ...] = ()  # for helpers: what to charge and hand over
 
 
 def _readable(response: ModelResponse) -> ModelResponse:
@@ -570,11 +589,13 @@ class _Run:
         self.reported_divergences = 0
         self.mcp: McpBackend | None = None
         self.memory: MemoryBackend | None = None
+        self.programs: ProgramRunner | None = None
         self.approver: Approver | None = None
         self.origin: dict[str, Any] | None = None
         self.approvals = 0
         self.lineage: Lineage | None = None  # set for a child run: who started it, and who is above
         self.parent: _Run | None = None
+        self.piece: str | None = None  # the piece of a created team that a child works on
         self.tree = Tree(workers={genome.name})  # shared by every run under one root task
         self.children: list[dict[str, Any]] = []  # what each child run used (see charge_child)
         self.must_end_by = float("inf")  # a child's share of its parent's remaining time
@@ -596,7 +617,7 @@ class _Run:
 
     def notify(self, event: Event) -> Event:
         if self.on_event is not None:
-            with contextlib.suppress(Exception):  # a display callback must never break a run
+            with self.tree.lock, contextlib.suppress(Exception):  # a display callback must never break a run
                 self.on_event(event)
         return event
 
@@ -741,8 +762,9 @@ class _Run:
             save_originals(self.start_files, workspace, self.task.write_paths, self.originals_dir)
             self.connect_mcp(plan)
             self.connect_memory(plan)
-        except (PolicyViolation, WorkspaceError, McpError) as exc:
-            reason = str(exc) if not isinstance(exc, McpError) else f"run rejected: {exc}"
+            self.connect_sandbox(plan)
+        except (PolicyViolation, WorkspaceError, McpError, SandboxError) as exc:
+            reason = f"run rejected: {exc}" if isinstance(exc, McpError | SandboxError) else str(exc)
             self.emit("run.rejected", "governance", {"reason": reason})
             return self.finish("rejected", reason)
 
@@ -768,7 +790,9 @@ class _Run:
             },
         )
         self.deadline = min(time.monotonic() + plan.limits.timeout_seconds, self.must_end_by)
-        first = UserMessage(build_task_message(self.task, plan.tools, input_sizes, plan.memory, plan.team))
+        first = UserMessage(
+            build_task_message(self.task, plan.tools, input_sizes, plan.memory, plan.team, plan.genesis)
+        )
         return self.drive(plan, workspace, _LoopState([first]))
 
     def drive(self, plan: RunPlan, workspace: Workspace, state: _LoopState) -> RunResult:
@@ -777,6 +801,7 @@ class _Run:
         self.time_limit = plan.limits.timeout_seconds
         if self.lineage is None:
             self.tree.reviewers = {v.agent for v in self.reviews()}
+            self.tree.most = plan.genesis.max_agents if plan.genesis is not None else None
         try:
             return self.loop(plan, workspace, state)
         except _Stop as stop:
@@ -817,6 +842,7 @@ class _Run:
     def team_hashes(self, plan: RunPlan) -> dict[str, str]:
         """The agent files this run may use, by hash, so a resume can tell whether one changed."""
         names = set(plan.team.names()) if plan.team is not None else set()
+        names |= {name for name, _ in plan.genesis.helpers} if plan.genesis is not None else set()
         names |= {v.agent for v in self.reviews()}
         found = {name: self.h.agents.get(name) for name in sorted(names)}
         return {name: hash_document(document_data(g)) for name, g in found.items() if g is not None}
@@ -824,18 +850,26 @@ class _Run:
     def seconds_left(self) -> float:
         return max(0.0, self.deadline - time.monotonic())
 
-    def make_child(self, genome: AgentGenome, task: TaskContract, lineage: Lineage, seconds: float) -> _Run:
+    def make_child(
+        self,
+        genome: AgentGenome,
+        task: TaskContract,
+        lineage: Lineage,
+        seconds: float,
+        piece: str | None = None,
+    ) -> _Run:
         assert self.adapter is not None
         child = _Run(
             self.h,
             task,
             genome,
-            self.adapter.for_child(genome.name),
+            self.adapter.for_child(genome.name, piece) if piece else self.adapter.for_child(genome.name),
             self.on_event,
             new_run_id(),
             record=isinstance(self.adapter, RecordingAdapter),
         )
         child.parent, child.lineage, child.tree = self, lineage, self.tree
+        child.piece = piece
         child.approver = self.approver
         child.must_end_by = time.monotonic() + seconds
         return child
@@ -844,18 +878,36 @@ class _Run:
         """Run a child to its end, in this thread. However it ends, its status says so; only Ctrl+C goes on
         to stop the parent too."""
         try:
-            child.execute()
-        except Exception as exc:  # an internal error: finish() has already recorded it in the child's trace
-            child.reason = child.reason or f"internal error: {type(exc).__name__}"
+            self.execute_child(child)
         finally:
             self.deadline += child.waited  # waiting for a person is nobody's working time
             self.waited += child.waited
-            if isinstance(self.adapter, RecordingAdapter) and child.recording_path is not None:
-                lines = child.recording_path.read_text(encoding="utf-8").split("\n")
-                self.adapter.record_extra(
-                    "child_run",
-                    {"agent": child.genome.name, "records": [json.loads(ln) for ln in lines if ln.strip()]},
-                )
+            self.record_child(child)
+
+    def execute_child(self, child: _Run) -> None:
+        try:
+            child.execute()
+        except Exception as exc:  # an internal error: finish() has already recorded it in the child's trace
+            child.reason = child.reason or f"internal error: {type(exc).__name__}"
+
+    def execute_child_aside(self, child: _Run) -> None:
+        """Run a child in a thread of its own, next to others: it writes its trace through its own connection
+        to the database. Touches nothing of this run."""
+        with Store(self.h.state_dir, self.store.redactor) as child.store:
+            self.execute_child(child)
+
+    def record_child(self, child: _Run) -> None:
+        """Put a finished child's recording into this run's own, if it is being recorded."""
+        if isinstance(self.adapter, RecordingAdapter) and child.recording_path is not None:
+            lines = child.recording_path.read_text(encoding="utf-8").split("\n")
+            self.adapter.record_extra(
+                "child_run",
+                {
+                    "agent": child.genome.name,
+                    **({"piece": child.piece} if child.piece else {}),
+                    "records": [json.loads(ln) for ln in lines if ln.strip()],
+                },
+            )
 
     def charge_child(self, agent: str, kind: str, status: str, used: dict[str, Any]) -> None:
         """Count what a child used as this run's own use, so this run's limits hold for both together."""
@@ -873,6 +925,8 @@ class _Run:
 
     def cancel_requested(self) -> bool:
         """Cancelling a run cancels every run below it."""
+        if self.tree.stop.is_set():
+            return True
         run: _Run | None = self
         while run is not None:
             if self.store.is_cancel_requested(run.run_id):
@@ -918,6 +972,22 @@ class _Run:
             },
         )
 
+    def connect_sandbox(self, plan: RunPlan) -> None:
+        """Check that the box is there and is the right one, for a run that may run programs. A replay serves
+        what they did from the recording and runs nothing."""
+        if self.policy.sandbox is None or not needs_sandbox(self.task, plan.tools):
+            return
+        if isinstance(self.adapter, ReplayAdapter):
+            self.programs = FromRecording(
+                self.adapter.extras["sandbox_run"],
+                strict=self.adapter.mode == "strict",
+                divergences=self.adapter.divergences,
+            )
+        else:
+            recorder = self.adapter.record_extra if isinstance(self.adapter, RecordingAdapter) else None
+            self.programs = InTheBox(self.policy.sandbox, self.seconds_left, self.cancel_requested, recorder)
+        self.emit("sandbox.opened", "harness", self.programs.about())
+
     def connect_mcp(self, plan: RunPlan) -> None:
         """Start the MCP servers whose tools this run was granted, and check each tool is exactly the one
         the operator approved. Any problem rejects the run before the model is called."""
@@ -950,7 +1020,12 @@ class _Run:
         does not pass. Results are in the order of the task."""
         specs = self.task.verification
         machine = iter(
-            run_verifiers([v for v in specs if not isinstance(v, AgentReview)], workspace, self.start_files)
+            run_verifiers(
+                [v for v in specs if not isinstance(v, AgentReview)],
+                workspace,
+                self.start_files,
+                self.programs,
+            )
         )
         results: list[CheckResult | None] = [
             None if isinstance(v, AgentReview) else next(machine) for v in specs
@@ -985,7 +1060,13 @@ class _Run:
     def loop(self, plan: RunPlan, workspace: Workspace, state: _LoopState) -> RunResult:
         assert self.adapter is not None
         limits = plan.limits
-        ctx = ToolContext(workspace=workspace, policy=self.policy, mcp=self.mcp, memory=self.memory)
+        ctx = ToolContext(
+            workspace=workspace,
+            policy=self.policy,
+            mcp=self.mcp,
+            memory=self.memory,
+            programs=self.programs,
+        )
         specs = tuple(
             ToolSpec(t.name, t.description, t.input_schema())
             for t in (self.h.registry.get(n) for n in plan.tools)
@@ -995,6 +1076,8 @@ class _Run:
             external_tools=self.mcp is not None,
             memory=self.memory is not None,
             team=plan.team is not None,
+            genesis=plan.genesis is not None,
+            programs=RUN_PYTHON in plan.tools,
         )
         messages = state.messages
         pending = state.pending
@@ -1115,6 +1198,7 @@ class _Run:
             self.store.update_run(self.run_id, status="verifying")
             self.emit("verification.started", "verifier", {"checks": len(self.task.verification)})
             self.checks = self.verify(plan, workspace)
+            self.report_divergences()
             passed = all(c.passed for c in self.checks)
             self.emit(
                 "verification.result",
@@ -1135,8 +1219,8 @@ class _Run:
             )
             if passed:
                 return self.finish("succeeded")
-            if self.reviews():
-                self.check_stopped(plan)  # a review that was cancelled or ran out of time isn't a "no"
+            if self.reviews() or self.programs is not None:
+                self.check_stopped(plan)  # a check that was cancelled or ran out of time isn't a "no"
             failed = "; ".join(f"{c.check}: {c.detail}" for c in self.checks if not c.passed)
             if self.attempts >= limits.max_attempts:
                 return self.finish("failed", f"verification failed: {failed}")
@@ -1350,20 +1434,24 @@ class _Run:
         lost = self.charge_lost_call(after) if stage == "before_model" else None
         in_flight: dict[str, Any] | None = None
         written: tuple[str, ...] = ()
-        delegation: Interrupted | None = None
+        delegations: tuple[Interrupted, ...] = ()
         if (
             isinstance(reply, AssistantMessage)
             and stage == "after_model"
             and len(results) < len(reply.tool_calls)
         ):
             call = reply.tool_calls[len(results)]
-            seen = {e.type: e for e in after if e.payload.get("call_id") == call.id}
+            mine = [e for e in after if e.payload.get("call_id") == call.id]
+            seen = {e.type: e for e in mine}
             if "tool.requested" in seen:
                 if call.id not in self.precounted:
                     self.tool_calls += 1  # it was counted before the interruption
-                handled = self.settle_interrupted(call, seen, workspace, before)
+                if "team.planned" in seen:
+                    handled = self.settle_team(call, plan, mine, workspace)
+                else:
+                    handled = self.settle_interrupted(call, seen, workspace, before)
                 in_flight = {"call_id": call.id, "name": call.name, "outcome": handled.outcome}
-                written, delegation = handled.written, handled.interrupted
+                written, delegations = handled.written, handled.interrupted
                 if handled.result is None:
                     self.precounted.add(call.id)  # handled again below, without counting it twice
                 else:
@@ -1373,8 +1461,7 @@ class _Run:
         settled = settle_reviews(self, after)
         for r in settled:
             self.charge_child(r.result["agent"], "review", r.status, r.used)
-        if delegation is not None:
-            settled.append(delegation)
+        settled += delegations
 
         changed = [
             k
@@ -1413,8 +1500,8 @@ class _Run:
                 "in_flight": in_flight,
             },
         )
-        if delegation is not None:
-            for path, text in delegation.files.items():
+        for one in delegations:
+            for path, text in one.files.items():
                 workspace.write_text(path, text)
         for r in settled:
             if r.finished is not None:
@@ -1424,7 +1511,8 @@ class _Run:
         try:
             self.connect_mcp(plan)
             self.connect_memory(plan)
-        except (McpError, PolicyViolation) as exc:
+            self.connect_sandbox(plan)
+        except (McpError, PolicyViolation, SandboxError) as exc:
             if self.mcp is not None:
                 self.mcp.close()
             reason = f"could not resume: {exc}"
@@ -1495,7 +1583,9 @@ class _Run:
             if needs_person and "approval.granted" not in seen:
                 # It cannot have started: it was waiting for (or about to ask for) a person's yes.
                 return _Settled("asked_again" if "approval.requested" in seen else "not_run", None)
-            if tool.after_interruption == "rerun" or isinstance(tool, DelegateTool):  # no child had started
+            if tool.after_interruption == "rerun" or isinstance(
+                tool, DelegateTool | CreateTeamTool
+            ):  # no child had started
                 return _Settled("rerun", None)
             if tool.after_interruption == "workspace_write":
                 return self.settle_write(call, tool, workspace, before)
@@ -1527,7 +1617,25 @@ class _Run:
             "helper_interrupted" if found.finished is not None else "completed",
             ToolResult(call.id, text, is_error=outcome.is_error),
             written=found.written,
-            interrupted=found,
+            interrupted=(found,),
+        )
+
+    def settle_team(
+        self, call: ToolCall, plan: RunPlan, events: list[Event], workspace: Workspace
+    ) -> _Settled:
+        """A created team was at work. Like settle_delegation, for each of its pieces."""
+        outcome, found = settle_team(self, plan, events, workspace)
+        for agent, one in found:
+            self.charge_child(agent, "piece", one.status, one.used)
+        cut_short = any(one.finished is not None for _, one in found)
+        if cut_short:
+            self.reapprove.add(call.name)
+        text = wrap_tool_output(call.name, outcome.output[: self.policy.max_tool_output_chars])
+        return _Settled(
+            "helper_interrupted" if cut_short else "completed",
+            ToolResult(call.id, text, is_error=outcome.is_error),
+            written=tuple(path for _, one in found for path in one.written),
+            interrupted=tuple(one for _, one in found),
         )
 
     def settle_write(
@@ -1554,7 +1662,7 @@ class _Run:
     # --------------------------------------------------------------------------------- approvals
 
     def request_approval(
-        self, call: ToolCall, tool: Any, args: Any, *, repeat: bool = False
+        self, call: ToolCall, tool: Any, args: Any, *, repeat: bool = False, details: tuple[str, ...] = ()
     ) -> ApprovalDecision:
         """Ask a person about one sensitive call. No answer, no approver, or a failing approver: denied.
         Time spent waiting is added back to the run's deadline. Decisions are recorded for replay."""
@@ -1588,7 +1696,12 @@ class _Run:
             if self.lineage is not None:
                 kind = "reviewer" if self.lineage.kind == "review" else "helper"
                 who += f" ({kind}, working for {' > '.join(self.lineage.agents)})"
-            request = ApprovalRequest(self.run_id, call.id, call.name, risk, source, shown, timeout, who)
+            details = tuple(str(self.store.redactor.value(line)) for line in details)
+            if isinstance(tool, CreateTeamTool):
+                shown = "the team described below"
+            request = ApprovalRequest(
+                self.run_id, call.id, call.name, risk, source, shown, timeout, who, details
+            )
             decision = self.wait_for_approver(request, timeout)
         if isinstance(self.adapter, RecordingAdapter):
             self.adapter.record_extra(
@@ -1669,11 +1782,30 @@ class _Run:
             self.emit("tool.failed", "tool", {"call_id": call.id, "name": call.name, "error": str(exc)})
             return ToolResult(call.id, str(exc), is_error=True)
 
+        team: TeamOrder | None = None
+        if isinstance(tool, CreateTeamTool):  # a person is only asked about a team that could really start
+            try:
+                team = prepare_team(self, args, plan, ctx)
+            except Refused as exc:
+                self.emit(
+                    "tool.denied", "governance", {"call_id": call.id, "name": call.name, "reason": str(exc)}
+                )
+                return ToolResult(call.id, f"Refused by the ORBIS harness: {exc}", is_error=True)
+
         # Sensitive tools, and repeats of calls whose result a crash made unknown (T30): only after the
         # arguments passed every check, and only with a person's yes.
         repeat = call.name in self.reapprove
         if tool.risk == "sensitive" or repeat:
-            decision = self.request_approval(call, tool, args, repeat=repeat)
+            if team is not None:
+                details = describe_team(team)
+            else:
+                try:
+                    details = tool.approval_details(args, ctx)
+                except WorkspaceError as exc:  # it can't work, so there is nothing to decide
+                    problem = {"call_id": call.id, "name": call.name, "error": str(exc)}
+                    self.emit("tool.failed", "tool", problem)
+                    return ToolResult(call.id, f"Error: {exc}", is_error=True)
+            decision = self.request_approval(call, tool, args, repeat=repeat, details=details)
             if not decision.approved:
                 reason = f"not approved by a person: {decision.reason}"
                 self.emit(
@@ -1691,6 +1823,8 @@ class _Run:
         try:
             if isinstance(tool, DelegateTool):  # a whole run: it has its own limits and stays in this thread
                 outcome = run_delegate(self, call.id, args, plan, ctx)
+            elif team is not None:
+                outcome = run_team(self, call.id, team, plan, ctx)
             else:
                 outcome = call_with_timeout(lambda: tool.run(args, ctx), wait)
         except Refused as exc:

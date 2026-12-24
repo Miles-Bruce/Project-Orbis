@@ -7,6 +7,7 @@ on:
 
 permissions:
   contents: read
+  actions: read  # to fetch the sandbox's Python, which sandbox-python.yml built
 
 # A newer push to the same branch cancels the older run, to save CI minutes.
 concurrency:
@@ -49,10 +50,42 @@ jobs:
         run: python -m ruff format --check .
       - name: Type check
         run: python -m mypy
+      # Built from Python's own source by sandbox-python.yml. ORBIS refuses it if it is any other file.
+      - name: Get the sandbox's Python
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh run download 51466716012 --name orbis-sandbox-python --dir "${{ runner.temp }}/box"
+          python -m orbis sandbox install --file "${{ runner.temp }}/box/orbis-python-3.14.11-wasi.zip"
+      - name: Try to break out of the sandbox
+        run: python -m orbis sandbox test
       - name: Tests (no network, no paid API calls)
+        env:
+          ORBIS_TEST_NEEDS_BOX: "1"  # a missing box is a failure here, not a skipped test
         run: python -m pytest
 
-  # What a new user does: install the built package (not the source folder), then one command (M5's exit test).
+  # The page of `orbis open` (M10). Playwright is a tool for this job only: ORBIS doesn't need it (D-033).
+  page:
+    name: The page in a real browser
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: "3.13"
+      - name: Install ORBIS, Playwright and the browser that belongs to it
+        run: |
+          python -m pip install -q -e . "pytest>=8" "playwright==1.66.1"
+          python -m playwright install --with-deps --only-shell chromium
+      - name: Tests in the browser
+        env:
+          ORBIS_TEST_NEEDS_BROWSER: "1"  # a missing browser is a failure here, not a skipped test
+        run: python -m pytest tests/test_page_browser.py
+
+  # What a new user does: install the built packages (not the source folder), then one command (M5's exit test).
   install:
     name: Clean install and demo / ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
@@ -68,5 +101,7 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
         with:
           python-version: "3.13"
-      - name: Build the package, install it, run the demo in an empty folder
-        run: python tests/clean_install.py
+      - name: Build both packages, install each, and run the demo in an empty folder
+        run: |
+          python -m pip install -q "build==1.6.1"
+          python tests/clean_install.py
