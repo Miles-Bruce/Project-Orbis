@@ -1,0 +1,16 @@
+# The test's policy. run.py puts the chosen model into the template, and sets max_questions for each side.
+orbis_policy: "1"
+allowed_providers: [anthropic, ollama, scripted]
+endpoints:
+  ollama: {kind: openai_compatible, base_url: "http://localhost:11434/v1"}
+prices:
+  "ollama/*": {input_per_mtok: 0, output_per_mtok: 0}
+genesis:
+  planners: [planner]
+  template:
+    model: {provider: scripted, model: scripted}
+    tools: [read_file, write_file]
+  max_agents: 2
+  max_parallel: 1
+  max_share: 0.9
+  ask_first: false          # only here: nobody can sit through all runs. The team is always the same one

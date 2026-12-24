@@ -47,7 +47,8 @@ it, chats can go in circles, and a replay couldn't repeat them. Those reasons st
 | 1 | Ask the agents you build on. Budget, trace, live view, record and replay | Built, tested with pre-written answers only |
 | 2 | An example that runs free and offline, and the questions and answers on the page of `orbis open` | Built: [examples/genesis](../examples/genesis/README.md) |
 | 3 | Ask the planner: "What did you mean by …?" It waits while its team works, so it can answer | |
-| 4 | The real test: the same large tasks, with and without questions, with a real model | Needs a free model on the owner's computer |
+| 4 | A first real test: the same team with and without questions ([method](../evaluations/questions/README.md)) | Ready, not run |
+| 5 | The test that decides about the default: large tasks that weren't built for questions | |
 
 ## Exit test
 
@@ -76,4 +77,4 @@ it, chats can go in circles, and a replay couldn't repeat them. Those reasons st
 |---|---|---|
 | 1 | Approve this plan? | Yes |
 | 2 | Off by default until the real test? | **Yes** |
-| 3 | May I run the real test on your computer, with a free model? | **Later,** when steps 2 and 3 are built. It means a download, and hours of the graphics card |
+| 3 | Test it on your computer with a free model? | **Yes,** the first test, with the model that is there for the other tests, so without a new download |
