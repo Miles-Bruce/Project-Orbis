@@ -88,7 +88,7 @@ jobs:
         env:
           ORBIS_TEST_BROWSER_KIND: ${{ matrix.browser }}
           ORBIS_TEST_NEEDS_BROWSER: "1"  # a missing browser is a failure here, not a skipped test
-        run: python -m pytest tests/test_page_browser.py
+        run: python -m pytest -v -o faulthandler_timeout=90 tests/test_page_browser.py  # says where a test hangs
 
   # What a new user does: install the built packages (not the source folder), then one command (M5's exit test).
   install:
