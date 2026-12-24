@@ -38,6 +38,7 @@ Side = Literal["old", "new"]
 SIDES: tuple[Side, Side] = ("old", "new")
 LUCK = 0.05  # a result this likely by chance alone proves nothing (shared by all tries, see ``tries``)
 CHEAPER_BY = 0.10
+NOTICED_IN = 0.8
 
 # Ends that say nothing about the agent: a person or the computer stopped it, the policy forbids it, or the
 # model's server failed. (The harness starts the reason with these words.)
@@ -136,6 +137,47 @@ def smallest_chance(suite: Suite) -> float:
     return float(1 / comb(2 * suite.runs, suite.runs) ** len(suite.tasks))
 
 
+def noticed(runs: int, before: float, after: float, tries: int = 1) -> float:
+    """How often a comparison says that a new version passes more often, if the old one really passes
+    the share ``before`` of its runs and the new one ``after``. ``runs``: of each version, over all tasks.
+
+    Exact for one task. Close for several, whose runs are taken together here as if they were one task's."""
+    ways = [comb(runs, n) for n in range(runs + 1)]
+
+    def likely(share: float) -> list[float]:
+        return [w * share**n * (1 - share) ** (runs - n) for n, w in enumerate(ways)]
+
+    old, new = likely(before), likely(after)
+    total, enough = 0.0, 0
+    for x, chance in enumerate(old):
+        # The fewest passes of the new version that count as more, if the old one has x. It only grows with x.
+        while enough <= runs:
+            both = x + enough
+            luck = sum(ways[n] * ways[both - n] for n in range(enough, min(both, runs) + 1))
+            if enough > x and luck / comb(2 * runs, both) <= LUCK / tries:
+                break
+            enough += 1
+        total += chance * sum(new[enough:])
+    return total
+
+
+def _needed(suite: Suite, tasks: int, tries: int) -> str | None:
+    """How much better a new version has to be. None for so many runs that working it out takes seconds."""
+    runs = tasks * suite.runs
+    if runs > 500:
+        return None
+    for percent in range(55, 101, 5):
+        if noticed(runs, 0.5, percent / 100, tries) >= NOTICED_IN:
+            return (
+                f"If the old version passes half of its runs, a new one must really pass about {percent}% "
+                "to be noticed in 4 of 5 comparisons."
+            )
+    return (
+        "Few runs: if the old version passes half of them, even a new one that always passes is noticed in "
+        "fewer than 4 of 5 comparisons. More runs or more tasks find more."
+    )
+
+
 def most(policy: HarnessPolicy, pairs: Sequence[tuple[TaskContract, AgentGenome]], name: str) -> float:
     """The most these runs can use of one limit. As in governance: for each run, the smaller of the task's and
     the agent's limit, or else the policy's default."""
@@ -174,6 +216,8 @@ def plan(given: Given, policy: HarnessPolicy, *, scripted: bool, tries: int = 1)
             f"Too few runs to ever show that the new version passes more often: even all against none "
             f"happens by luck in {chance:.2%} of cases."
         )
+    elif not scripted and (needed := _needed(suite, len(given.tasks), tries)):
+        lines.append(needed)
     return lines
 
 
@@ -185,6 +229,19 @@ def _same_agent(genome: AgentGenome) -> str:
     return hash_document({k: v for k, v in document_data(genome).items() if k != "version"})
 
 
+_HOLDS = {
+    "started": {"suite", "old", "new", "base", "tasks", "scripted", "try"},
+    "finished": {"verdict", "why", "gained", "stopped"},
+    "accepted": {"by", "note"},
+}
+
+
+def _entries(store: Store) -> list[Event]:
+    """The record without entries that were damaged so much that they can't be used. The store's check of the
+    record reports the damage; it must not stop a person from reading the rest."""
+    return [e for e in store.comparison_log() if e.type in _HOLDS and _HOLDS[e.type] <= set(e.payload)]
+
+
 def tries(store: Store, given: Given) -> int:
     """How many times something was compared with this old version on any of these tasks, this time included.
 
@@ -193,7 +250,7 @@ def tries(store: Store, given: Given) -> int:
     doesn't count if its answers were scripted, or if it ended for a reason outside the agents."""
     base, tasks = _same_agent(given.old), {content_hash(t) for t in given.tasks.values()}
     counted = set()
-    for event in store.comparison_log():
+    for event in _entries(store):
         p = event.payload
         if event.type == "started" and not p["scripted"] and p["base"] == base and tasks & set(p["tasks"]):
             counted.add(event.run_id)
@@ -219,9 +276,13 @@ class Past:
 def history(store: Store) -> list[Past]:
     """All comparisons, oldest first."""
     found: dict[str, dict[str, Event]] = {}
-    for event in store.comparison_log():
+    for event in _entries(store):
         found.setdefault(event.run_id, {})[event.type] = event
-    return [Past(i, e["started"], e.get("finished"), e.get("accepted")) for i, e in found.items()]
+    return [
+        Past(i, e["started"], e.get("finished"), e.get("accepted"))
+        for i, e in found.items()
+        if "started" in e
+    ]
 
 
 def accept(store: Store, past: Past, by: str, note: str) -> Event:
@@ -263,7 +324,13 @@ def run(
     store.log_comparison(comparison, "started", start)
     rows: list[Row] = []
     for number, (name, task), side in _order(given):
-        rows.append(_one(harness, given, name, task, side, number, scripts))
+        try:
+            rows.append(_one(harness, given, name, task, side, number, scripts))
+        except Exception as exc:  # a bug or a full disk says nothing about the agents, so it is no try
+            why = [f"{name}, {side}, run {number}: internal error: {type(exc).__name__}"]
+            stop = {"verdict": "incomplete", "why": why, "gained": [], "stopped": False, "runs": []}
+            store.log_comparison(comparison, "finished", stop)
+            raise
         if on_row:
             on_row(rows[-1])
         if rows[-1].outside:

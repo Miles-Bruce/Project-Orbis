@@ -4,10 +4,10 @@ build-backend = "hatchling.build"
 
 [project]
 name = "project-orbis"
-version = "0.6.0"
+version = "0.6.1"
 # The project's full official name is written only at the top of README.md (a test checks this).
 description = "A secure, observable harness for AI agents, with enforced limits and independent verification."
-readme = "README.md"
+readme = "docs/pypi.md"  # the page on PyPI, where the README's links into the repository would not work
 license = "Apache-2.0"
 license-files = ["LICENSE", "NOTICE"]
 requires-python = ">=3.11"
@@ -43,12 +43,15 @@ Security = "https://github.com/Miles-Bruce/Project-Orbis/security/policy"
 [project.optional-dependencies]
 # Provider SDKs are optional so the core never depends on one company.
 anthropic = ["anthropic>=2.0,<3"]
+# The closed box for agents' Python programs (approved by the owner, D-031). Each version is tested first.
+sandbox = ["wasmtime>=51,<52"]
 dev = [
     "pytest>=8",
     "ruff>=0.6",
     "mypy>=1.10",
     "types-PyYAML",
     "anthropic>=2.0,<3",
+    "wasmtime>=51,<52",
 ]
 
 [project.scripts]

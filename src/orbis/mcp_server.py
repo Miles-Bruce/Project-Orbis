@@ -111,7 +111,10 @@ class McpServerSession:
     # ---------------------------------------------------------------------------------- writing
 
     def _write(self, message: dict[str, Any]) -> None:
-        data = json.dumps(message, ensure_ascii=False, separators=(",", ":")).encode("utf-8") + b"\n"
+        try:
+            data = json.dumps(message, ensure_ascii=False, separators=(",", ":")).encode("utf-8") + b"\n"
+        except UnicodeEncodeError:  # half a character, for example in the caller's own id: send it as \\udXXX
+            data = json.dumps(message, separators=(",", ":")).encode("ascii") + b"\n"
         with self._write_lock:
             try:
                 self.output.write(data)

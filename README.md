@@ -71,11 +71,17 @@ improve over time. That is built step by step on top of this harness. See the [r
 
 ## Install
 
-ORBIS is not on the Python Package Index (PyPI) yet, so you install it from this repository. You need
-Python 3.11 or newer and git. Use a virtual environment, so ORBIS and its dependencies stay out of your
-system Python.
+You need Python 3.11 or newer. Use a virtual environment, so ORBIS and its dependencies stay out of your system
+Python:
 
-**To try the examples** (recommended to start; the examples are files in the repository):
+```bash
+python -m venv .venv
+# Windows:  .venv\Scripts\activate      macOS/Linux:  source .venv/bin/activate
+pip install "project-orbis[anthropic]"
+orbis demo
+```
+
+**To try the examples,** you also need git, because they are files in this repository:
 
 ```bash
 git clone https://github.com/Miles-Bruce/Project-Orbis.git
@@ -84,12 +90,6 @@ python -m venv .venv
 # Windows:  .venv\Scripts\activate      macOS/Linux:  source .venv/bin/activate
 pip install -e ".[anthropic]"
 orbis version
-```
-
-**To use ORBIS in your own project** without cloning it:
-
-```bash
-pip install "project-orbis[anthropic] @ git+https://github.com/Miles-Bruce/Project-Orbis.git"
 ```
 
 Leave out `[anthropic]` if you will only use local models or the scripted model: it adds Anthropic's SDK,
@@ -121,6 +121,18 @@ all: turns 14/30 [##----]  tokens 11,688/200,000 [------]  $0.0000/$1.00
 **No AI model is used:** the agents' words are pre-written. The permission checks, budget, files, checks and
 record are real. `--plain` prints lines instead of a changing view, `--fast` skips the pauses. With `--live`,
 `orbis run` shows the same view for your own tasks.
+
+## Make your own agent
+
+```bash
+orbis new my-agent
+cd my-agent
+orbis run task.yaml --agent agent.yaml --policy policy.yaml --script script.yaml
+```
+
+The new folder holds a small agent that turns meeting notes into a to-do list, with checks that prove whether it did.
+With `--script` it runs free and offline: the pre-written agent forgets a job, ORBIS notices, and it is corrected. The
+folder's `README.md` explains each file, how to use a real model, and how to make the agent your own.
 
 ## Quick start (free, offline, about 2 minutes)
 
@@ -172,6 +184,7 @@ ORBIS does before you pay for, or download, a real model. Run them from the repo
 | [compare](examples/compare/) | Is a new version of an agent better, or was it lucky? | see [its README](examples/compare/README.md) |
 | [skills](examples/skills/) | Instructions that several agents share, in the open Agent Skills format | see [its README](examples/skills/README.md) |
 | [genesis](examples/genesis/) | A planner creates five specialists to compare three offers, in two rounds | see [its README](examples/genesis/README.md) |
+| [sandbox](examples/sandbox/) | An agent runs its program in a closed box and corrects it; ORBIS checks what it prints | see [its README](examples/sandbox/README.md) |
 | [team](examples/team/) | A coordinator, a builder and a reviewer make one report on one budget | see [its README](examples/team/README.md) |
 
 To run the same task on a real model, leave out `--script` (see the next two sections).
@@ -607,6 +620,46 @@ orbis run examples/genesis/task.yaml --agent examples/genesis/agents/planner.yam
 
 Plan and status: [docs/milestone-8.md](docs/milestone-8.md).
 
+## Agents that run their own programs
+
+An agent can try the Python program it wrote in a closed box: a copy of the task's files, no network, no other programs,
+none of your files or keys. ORBIS can also run the finished program itself and compare what it prints, so a program that
+only looks right doesn't pass. This is off until you add a `sandbox` section to your policy, and then you still see and
+approve each program.
+
+**Newer than v0.6.1:** until the next version, install it from a copy of this repository, with `pip install -e ".[sandbox]"`.
+
+```bash
+pip install "project-orbis[sandbox]"
+orbis sandbox install   # the box's Python, 6 MB, compiled from Python's own source and checked
+orbis sandbox test      # 28 hostile programs try to get out
+```
+
+It is a strong wall, not a promise, and it has been used with a scripted agent only. How to use it and what it can't do:
+[docs/sandbox.md](docs/sandbox.md). Example: [examples/sandbox/](examples/sandbox/README.md).
+
+## Watch your agents in the browser
+
+**Newer than v0.6.1,** like the sandbox above: until the next version, install ORBIS from a copy of this repository.
+
+```bash
+orbis open
+```
+
+A page opens with your tasks: which agents work on what, who waits for whose files, the checks and the results. Only your own
+computer can open it, and nothing is sent anywhere. Start a task with it, and you answer the agents' questions there too:
+
+```bash
+orbis open examples/genesis/task.yaml --agent examples/genesis/agents/planner.yaml \
+  --policy examples/genesis/policy.yaml --script examples/genesis/script.yaml
+```
+
+On the page, "Start a task" offers the task files of the folder where you ran the command, or a form for a new one. You see the
+whole task and the most it can cost before it starts. A result that passed its checks can be saved into your folder.
+
+Tasks that you start with `orbis run` appear on the page as well, but ask in their terminal.
+[How to use the page](docs/page.md).
+
 ## Use it as a library
 
 ```python
@@ -646,6 +699,7 @@ validate them too. Key ideas:
   | `file_matches` | A Python regular expression (`pattern`, at most 500 characters) matches somewhere in the file |
   | `json_schema` | The file is JSON that matches `schema` (failures name the place and the rule, never the expected value) |
   | `files_unchanged` | Every file in `paths` (or, without `paths`, every file outside `write_paths`) is byte-identical to how it was when the run started |
+  | `program_output` | A Python program prints the right `output` for each `input` in `cases`; it runs in the [sandbox](docs/sandbox.md) |
 
   `file_matches` and `json_schema` run in a separate process that is stopped after 10 seconds, because
   some patterns can take practically forever on the wrong text. A schema's references to other schemas
@@ -680,8 +734,8 @@ Full analysis: [docs/threat-model.md](docs/threat-model.md).
   teams.
 - An evidence bundle holds one run. For a team it holds the root run, with the children's final hashes (and,
   if the run was recorded, their recordings), but not the children's own traces.
-- Tools run in the ORBIS process. That is fine for the two file tools, and it is why no tool can run
-  shell commands or code yet.
+- Tools run in the ORBIS process, except an agent's Python programs, which run in the [sandbox](docs/sandbox.md). No tool
+  can run shell commands or other languages.
 - The trace is tamper-*evident*, not tamper-*proof*: someone with write access to `.orbis/orbis.db` can
   rebuild the whole chain. Keep the final hash printed at the end of a run if it matters.
 - Costs are estimates from a price table (as of 2026-11-03) and can go out of date. Unknown models are

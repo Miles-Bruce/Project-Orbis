@@ -94,11 +94,14 @@ class Workspace:
     def write_text(self, rel: str, content: str, *, preparing: bool = False) -> int:
         """Write a file. ``preparing`` is for the harness placing a task's input files before the agent
         starts; write_paths limits only what happens after that."""
+        return self.write_bytes(rel, content.encode("utf-8"), preparing=preparing)
+
+    def write_bytes(self, rel: str, data: bytes, *, preparing: bool = False, used: int | None = None) -> int:
+        """``used``: used_bytes(), if the caller keeps count of it while writing many files."""
         norm = self.relative(rel)
         if not preparing and not within_write_paths(norm, self.write_paths):
             allowed = ", ".join(self.write_paths or ())
             raise WorkspaceError(f"{norm} is outside the paths this task may write ({allowed})")
-        data = content.encode("utf-8")
         if len(data) > self.max_file_bytes:
             raise WorkspaceError(
                 f"content is {len(data)} bytes; the limit per file is {self.max_file_bytes} bytes"
@@ -107,7 +110,9 @@ class Workspace:
         if path.is_dir():
             raise WorkspaceError(f"{rel} is a directory")
         existing = path.stat().st_size if path.is_file() else 0
-        if self.used_bytes() - existing + len(data) > self.quota_bytes:
+        if used is None:
+            used = self.used_bytes()
+        if used - existing + len(data) > self.quota_bytes:
             raise WorkspaceError(
                 f"writing {rel} would exceed the workspace quota of {self.quota_bytes} bytes"
             )

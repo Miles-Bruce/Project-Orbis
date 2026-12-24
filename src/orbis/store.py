@@ -13,6 +13,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import secrets
 import socket
 import sqlite3
@@ -206,24 +207,43 @@ class ChainReport:
 
 
 class Store:
-    def __init__(self, state_dir: str | Path, redactor: Redactor | None = None) -> None:
+    def __init__(
+        self, state_dir: str | Path, redactor: Redactor | None = None, *, read_only: bool = False
+    ) -> None:
         self.state_dir = Path(state_dir)
         self.state_dir.mkdir(parents=True, exist_ok=True)
         self.db_path = self.state_dir / "orbis.db"
         self.redactor = redactor or Redactor()
         self._conn = sqlite3.connect(self.db_path, timeout=10, isolation_level=None)
         self._conn.row_factory = sqlite3.Row
-        self._conn.execute("PRAGMA journal_mode=WAL")
+        self._use_wal()
         self._conn.execute("PRAGMA foreign_keys=ON")
         self._conn.execute("PRAGMA busy_timeout=10000")
         self._conn.executescript(_SCHEMA)
+        # "OR IGNORE": two programs may open a new database at the same moment.
+        self._conn.execute(
+            "INSERT OR IGNORE INTO meta(key, value) VALUES ('schema_version', ?)", (SCHEMA_VERSION,)
+        )
         row = self._conn.execute("SELECT value FROM meta WHERE key='schema_version'").fetchone()
-        if row is None:
-            self._conn.execute("INSERT INTO meta(key, value) VALUES ('schema_version', ?)", (SCHEMA_VERSION,))
-        elif row["value"] != SCHEMA_VERSION:
+        if row["value"] != SCHEMA_VERSION:
             raise StoreError(
                 f"{self.db_path} uses schema version {row['value']}; this ORBIS expects {SCHEMA_VERSION}"
             )
+        if read_only:  # for those who only show things: the database itself refuses any change
+            self._conn.execute("PRAGMA query_only=ON")
+
+    def _use_wal(self) -> None:
+        """Only the first program to open a new database really changes something here. SQLite then doesn't
+        wait for others, whatever the timeout says, so this does."""
+        end = time.monotonic() + 10
+        while True:
+            try:
+                self._conn.execute("PRAGMA journal_mode=WAL")
+                return
+            except sqlite3.OperationalError as exc:
+                if "locked" not in str(exc) or time.monotonic() > end:
+                    raise
+                time.sleep(0.01)
 
     def close(self) -> None:
         self._conn.close()
@@ -316,6 +336,15 @@ class Store:
 
     def list_runs(self, limit: int = 20) -> list[RunRecord]:
         rows = self._conn.execute("SELECT * FROM runs ORDER BY created_at DESC LIMIT ?", (limit,)).fetchall()
+        return [_record(r) for r in rows]
+
+    def list_tasks(self, limit: int = 20) -> list[RunRecord]:
+        """The newest runs that no other agent started, so a team counts once."""
+        rows = self._conn.execute(
+            "SELECT runs.* FROM runs LEFT JOIN events e ON e.run_id=runs.run_id AND e.seq=1 "
+            "WHERE json_extract(e.payload, '$.parent') IS NULL ORDER BY runs.created_at DESC LIMIT ?",
+            (limit,),
+        ).fetchall()
         return [_record(r) for r in rows]
 
     def request_cancel(self, run_id: str) -> bool:
@@ -468,8 +497,14 @@ class Store:
         safe_payload = self.redactor.value(payload)
         payload_json = _canonical(safe_payload)
         with self._tx() as c:
-            seq, prev = self._comparison_head(c)
-            seq, ts = seq + 1, time.time()
+            head = self._comparison_head(c)
+            last = c.execute("SELECT max(seq) AS seq FROM comparison_log").fetchone()["seq"] or 0
+            if head is None or last > head[0]:
+                raise StoreError(
+                    f"the record of comparisons in {self.db_path} is damaged, so nothing can be added to it. "
+                    "Look at it with `orbis comparisons list`; another --state-dir starts a new record"
+                )
+            (seq, prev), ts = (head[0] + 1, head[1]), time.time()
             digest = event_hash(prev, comparison_id, seq, ts, type_, "harness", payload_json)
             c.execute(
                 "INSERT INTO comparison_log (seq, ts, type, comparison_id, payload, prev_hash, hash) "
@@ -483,14 +518,16 @@ class Store:
             )
         return Event(comparison_id, seq, ts, type_, "harness", safe_payload, prev, digest)
 
-    def _comparison_head(self, c: sqlite3.Connection) -> tuple[int, str]:
+    def _comparison_head(self, c: sqlite3.Connection) -> tuple[int, str] | None:
+        """The last entry's number and hash; None if that note itself can't be read."""
         row = c.execute("SELECT value FROM meta WHERE key='comparison_head'").fetchone()
         if row is None:
             return 0, GENESIS_HASH
-        seq, digest = str(row["value"]).split(" ")
-        return int(seq), digest
+        found = re.fullmatch(r"([0-9]{1,18}) ([0-9a-f]{64})", str(row["value"]))
+        return (int(found[1]), found[2]) if found else None
 
     def comparison_log(self) -> list[Event]:
+        """All entries. An unreadable one has an empty payload; ``verify_comparison_log`` tells."""
         rows = self._conn.execute("SELECT * FROM comparison_log ORDER BY seq").fetchall()
         return [
             Event(
@@ -499,7 +536,7 @@ class Store:
                 r["ts"],
                 r["type"],
                 "harness",
-                json.loads(r["payload"]),
+                _payload(r["payload"]),
                 r["prev_hash"],
                 r["hash"],
             )
@@ -530,10 +567,18 @@ def _event(r: sqlite3.Row) -> Event:
         r["ts"],
         r["type"],
         r["actor"],
-        json.loads(r["payload"]),
+        _payload(r["payload"]),
         r["prev_hash"],
         r["hash"],
     )
+
+
+def _payload(text: Any) -> dict[str, Any]:
+    try:
+        found = json.loads(text)
+    except (TypeError, ValueError, RecursionError):
+        return {}
+    return found if isinstance(found, dict) else {}
 
 
 def _record(row: sqlite3.Row) -> RunRecord:

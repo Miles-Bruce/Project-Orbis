@@ -92,9 +92,18 @@ from .models import (
 from .models.base import AssistantMessage, Message
 from .models.recording import RecordingAdapter, ReplayAdapter
 from .pricing import ModelUsage, estimate_cost, lookup_price
+from .programs import (
+    RUN_PYTHON,
+    FromRecording,
+    InTheBox,
+    ProgramRunner,
+    needs_sandbox,
+    with_run_python,
+)
 from .project import (
     ApplyPlan,
     ApplyRefused,
+    Change,
     apply_changes,
     as_changes,
     check_apply,
@@ -107,6 +116,7 @@ from .project import (
 )
 from .redaction import Redactor, valid_unicode
 from .review import label, run_review
+from .sandbox import SandboxError
 from .store import Checkpoint, Event, RunRecord, Store, new_run_id
 from .team import AgentRegistry, Lineage
 from .tools import Tool, ToolContext, ToolRegistry, ToolTimeout, call_with_timeout, default_registry
@@ -218,7 +228,7 @@ class Harness:
         self.agents = agents or AgentRegistry()  # the team's agents (see AgentRegistry.load)
         # Operator-approved MCP tools join the registry; their servers start only when a run uses them.
         tools = with_memory_tools(with_mcp_tools(registry or default_registry(), self.policy), self.policy)
-        self.registry = with_create_team(with_delegate(tools), self.policy)
+        self.registry = with_create_team(with_delegate(with_run_python(tools, self.policy)), self.policy)
         self.store = Store(self.state_dir, Redactor.from_env(self.policy.secret_names()))
 
     @classmethod
@@ -254,15 +264,23 @@ class Harness:
             raise ApplyRefused(f"run {run_id} has no record of its starting files")
         return started.payload
 
-    def diff(self, run_id: str, *, stat_only: bool = False) -> str:
-        """What the run changed in its workspace: one line per file, then line-by-line differences."""
+    def changes(self, run_id: str) -> tuple[Change, ...]:
+        """The files that the run changed in its workspace, in a fixed order."""
         run_id = self.store.find_run(run_id).run_id
         start = self._started(run_id)["start_files"]
         workspace = self.state_dir / "runs" / run_id / "workspace"
         now = workspace_hashes(workspace.resolve()) if workspace.is_dir() else {}
-        changes = as_changes(start, workspace_changes(start, now))
+        return tuple(as_changes(start, workspace_changes(start, now)))
+
+    def diff(self, run_id: str, *, stat_only: bool = False) -> str:
+        """What the run changed in its workspace: one line per file, then line-by-line differences."""
+        run_id = self.store.find_run(run_id).run_id
+        workspace = self.state_dir / "runs" / run_id / "workspace"
         return render_diff(
-            changes, self.state_dir / "runs" / run_id / "original", workspace, stat_only=stat_only
+            self.changes(run_id),
+            self.state_dir / "runs" / run_id / "original",
+            workspace,
+            stat_only=stat_only,
         )
 
     def plan_apply(self, run_id: str) -> ApplyPlan:
@@ -571,6 +589,7 @@ class _Run:
         self.reported_divergences = 0
         self.mcp: McpBackend | None = None
         self.memory: MemoryBackend | None = None
+        self.programs: ProgramRunner | None = None
         self.approver: Approver | None = None
         self.origin: dict[str, Any] | None = None
         self.approvals = 0
@@ -743,8 +762,9 @@ class _Run:
             save_originals(self.start_files, workspace, self.task.write_paths, self.originals_dir)
             self.connect_mcp(plan)
             self.connect_memory(plan)
-        except (PolicyViolation, WorkspaceError, McpError) as exc:
-            reason = str(exc) if not isinstance(exc, McpError) else f"run rejected: {exc}"
+            self.connect_sandbox(plan)
+        except (PolicyViolation, WorkspaceError, McpError, SandboxError) as exc:
+            reason = f"run rejected: {exc}" if isinstance(exc, McpError | SandboxError) else str(exc)
             self.emit("run.rejected", "governance", {"reason": reason})
             return self.finish("rejected", reason)
 
@@ -952,6 +972,22 @@ class _Run:
             },
         )
 
+    def connect_sandbox(self, plan: RunPlan) -> None:
+        """Check that the box is there and is the right one, for a run that may run programs. A replay serves
+        what they did from the recording and runs nothing."""
+        if self.policy.sandbox is None or not needs_sandbox(self.task, plan.tools):
+            return
+        if isinstance(self.adapter, ReplayAdapter):
+            self.programs = FromRecording(
+                self.adapter.extras["sandbox_run"],
+                strict=self.adapter.mode == "strict",
+                divergences=self.adapter.divergences,
+            )
+        else:
+            recorder = self.adapter.record_extra if isinstance(self.adapter, RecordingAdapter) else None
+            self.programs = InTheBox(self.policy.sandbox, self.seconds_left, self.cancel_requested, recorder)
+        self.emit("sandbox.opened", "harness", self.programs.about())
+
     def connect_mcp(self, plan: RunPlan) -> None:
         """Start the MCP servers whose tools this run was granted, and check each tool is exactly the one
         the operator approved. Any problem rejects the run before the model is called."""
@@ -984,7 +1020,12 @@ class _Run:
         does not pass. Results are in the order of the task."""
         specs = self.task.verification
         machine = iter(
-            run_verifiers([v for v in specs if not isinstance(v, AgentReview)], workspace, self.start_files)
+            run_verifiers(
+                [v for v in specs if not isinstance(v, AgentReview)],
+                workspace,
+                self.start_files,
+                self.programs,
+            )
         )
         results: list[CheckResult | None] = [
             None if isinstance(v, AgentReview) else next(machine) for v in specs
@@ -1019,7 +1060,13 @@ class _Run:
     def loop(self, plan: RunPlan, workspace: Workspace, state: _LoopState) -> RunResult:
         assert self.adapter is not None
         limits = plan.limits
-        ctx = ToolContext(workspace=workspace, policy=self.policy, mcp=self.mcp, memory=self.memory)
+        ctx = ToolContext(
+            workspace=workspace,
+            policy=self.policy,
+            mcp=self.mcp,
+            memory=self.memory,
+            programs=self.programs,
+        )
         specs = tuple(
             ToolSpec(t.name, t.description, t.input_schema())
             for t in (self.h.registry.get(n) for n in plan.tools)
@@ -1030,6 +1077,7 @@ class _Run:
             memory=self.memory is not None,
             team=plan.team is not None,
             genesis=plan.genesis is not None,
+            programs=RUN_PYTHON in plan.tools,
         )
         messages = state.messages
         pending = state.pending
@@ -1150,6 +1198,7 @@ class _Run:
             self.store.update_run(self.run_id, status="verifying")
             self.emit("verification.started", "verifier", {"checks": len(self.task.verification)})
             self.checks = self.verify(plan, workspace)
+            self.report_divergences()
             passed = all(c.passed for c in self.checks)
             self.emit(
                 "verification.result",
@@ -1170,8 +1219,8 @@ class _Run:
             )
             if passed:
                 return self.finish("succeeded")
-            if self.reviews():
-                self.check_stopped(plan)  # a review that was cancelled or ran out of time isn't a "no"
+            if self.reviews() or self.programs is not None:
+                self.check_stopped(plan)  # a check that was cancelled or ran out of time isn't a "no"
             failed = "; ".join(f"{c.check}: {c.detail}" for c in self.checks if not c.passed)
             if self.attempts >= limits.max_attempts:
                 return self.finish("failed", f"verification failed: {failed}")
@@ -1462,7 +1511,8 @@ class _Run:
         try:
             self.connect_mcp(plan)
             self.connect_memory(plan)
-        except (McpError, PolicyViolation) as exc:
+            self.connect_sandbox(plan)
+        except (McpError, PolicyViolation, SandboxError) as exc:
             if self.mcp is not None:
                 self.mcp.close()
             reason = f"could not resume: {exc}"
@@ -1646,7 +1696,8 @@ class _Run:
             if self.lineage is not None:
                 kind = "reviewer" if self.lineage.kind == "review" else "helper"
                 who += f" ({kind}, working for {' > '.join(self.lineage.agents)})"
-            if details:
+            details = tuple(str(self.store.redactor.value(line)) for line in details)
+            if isinstance(tool, CreateTeamTool):
                 shown = "the team described below"
             request = ApprovalRequest(
                 self.run_id, call.id, call.name, risk, source, shown, timeout, who, details
@@ -1745,7 +1796,15 @@ class _Run:
         # arguments passed every check, and only with a person's yes.
         repeat = call.name in self.reapprove
         if tool.risk == "sensitive" or repeat:
-            details = describe_team(team) if team is not None else ()
+            if team is not None:
+                details = describe_team(team)
+            else:
+                try:
+                    details = tool.approval_details(args, ctx)
+                except WorkspaceError as exc:  # it can't work, so there is nothing to decide
+                    problem = {"call_id": call.id, "name": call.name, "error": str(exc)}
+                    self.emit("tool.failed", "tool", problem)
+                    return ToolResult(call.id, f"Error: {exc}", is_error=True)
             decision = self.request_approval(call, tool, args, repeat=repeat, details=details)
             if not decision.approved:
                 reason = f"not approved by a person: {decision.reason}"

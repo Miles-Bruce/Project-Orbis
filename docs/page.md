@@ -1,0 +1,59 @@
+# The page: watch and steer your agents in the browser
+
+`orbis open` opens a page in your browser. It runs on your computer only, needs no account, and sends nothing anywhere.
+Close it with Ctrl+C in the terminal.
+
+*Newer than v0.6.1. Until the next version, [install ORBIS from a copy of the repository](../README.md#install).*
+
+## Try it, free and offline
+
+The agents' answers are written in advance, so no AI model is needed.
+
+```bash
+orbis new my-agent
+orbis open my-agent --policy my-agent/policy.yaml
+```
+
+1. Press **Start a task**. The task is chosen already.
+2. Under "Who answers for the agent?", choose the answers written in advance.
+3. Press **Check it**. You see the whole task, what the agent may use, and the most it can cost.
+4. Press **Start it**. When it is done, press **Show what the agents wrote**, then **Download**.
+
+To see a team that asks you before it starts, from a copy of the repository:
+
+```bash
+orbis open examples/genesis/task.yaml --agent examples/genesis/agents/planner.yaml \
+  --policy examples/genesis/policy.yaml --script examples/genesis/script.yaml
+```
+
+## What you see
+
+- **The map.** The first agent is in the middle, and each agent that works for it is around it. A sandy line means that one
+  agent needs another's files: dashed while it waits, solid when they are there. Click an agent to read its job, its instructions
+  and its checks.
+- **A yellow box** is a question. Read it to the end. "Yes" allows this one thing, once. No answer in time means no.
+- **Done** means that the checks of the task passed. ORBIS runs them itself. An agent's own "done" doesn't count.
+- **Stop this task** ends it before its next step. It can't go on afterwards.
+
+## Save a result into your folder
+
+Agents work on a copy. To let a task work on a copy of one of your folders, name that folder in your policy:
+
+```yaml
+project_roots:
+  notes: C:/Users/me/Documents/notes
+```
+
+Then choose it in the form, or write `project: {root: notes}` in the task file. After the task has passed its checks,
+**Save these changes** copies them into your folder. If your folder has changed in the meantime, nothing is copied.
+
+## Good to know
+
+- The address works once. If you closed the page, press Enter in the terminal to open it again.
+- `orbis open` looks for task and agent files in the folder where you run it, or in the one that you name.
+- Tasks that you start with `orbis run` appear on the page too, but ask their questions in their own terminal.
+- The policy comes from `--policy` or from the state folder, never from the tasks' folder by itself.
+- Tasks that were started on the page end when you close `orbis open`.
+- Programs that run under your user name could read the page's key. ORBIS can't protect you from those.
+
+The plan, the safety rules and what is not tested yet: [milestone-10.md](milestone-10.md).

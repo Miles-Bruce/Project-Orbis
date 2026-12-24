@@ -15,7 +15,7 @@ from orbis import compare
 from orbis.cli import main
 from orbis.compare import LUCK, Given, Row, chance_of, chance_of_fewer_tokens, changes, judge
 from orbis.contracts import Suite, load_suite
-from orbis.errors import ContractError
+from orbis.errors import ContractError, StoreError
 from orbis.harness import Harness
 from orbis.store import Store
 
@@ -282,6 +282,32 @@ def test_the_most_it_can_cost_uses_the_agents_own_limit_and_the_policys_default(
     assert "$5.40" in " ".join(lines)  # 2 tasks, 5 runs: $0.50 (the default) and $0.04
 
 
+def test_how_often_an_improvement_is_noticed() -> None:
+    # One task, checked against every possible pair of results.
+    for runs, before, after, tries in ((4, 0.5, 0.9, 1), (6, 0.3, 0.8, 1), (6, 0.5, 1.0, 3)):
+        expected = sum(
+            comb(runs, x) * before**x * (1 - before) ** (runs - x)
+            * comb(runs, y) * after**y * (1 - after) ** (runs - y)
+            for x, y in itertools.product(range(runs + 1), repeat=2)
+            if chance_of([(x, y)], runs)[0] <= LUCK / tries
+        )  # fmt: skip
+        assert compare.noticed(runs, before, after, tries) == pytest.approx(expected)
+    assert compare.noticed(36, 0.5, 0.5) < LUCK  # no difference: hardly ever noticed
+    assert compare.noticed(36, 0.5, 0.8) == pytest.approx(0.8, abs=0.05)  # as simulated with three tasks
+
+
+@pytest.mark.parametrize(
+    ("runs", "tries", "says"),
+    [(2, 1, "Few runs"), (5, 1, "must really pass about"), (5, 40, "Few runs"), (100, 1, "pass about 65%")],
+)
+def test_the_plan_says_how_large_an_improvement_must_be(runs: int, tries: int, says: str) -> None:
+    given = example()
+    more = Given(given.suite.model_copy(update={"runs": runs}), given.tasks, given.old, given.new)
+    lines = " ".join(compare.plan(more, compare.HarnessPolicy(), scripted=False, tries=tries))
+    assert says in lines
+    assert "4 of 5" not in " ".join(compare.plan(more, compare.HarnessPolicy(), scripted=True, tries=tries))
+
+
 def test_a_suite_too_small_to_show_anything_says_so() -> None:
     given = compare.load(HERE / "suite.yaml", HERE / "old.yaml", HERE / "new.yaml")
     for runs, small in ((1, True), (2, False)):
@@ -462,3 +488,64 @@ def test_a_changed_record_is_noticed(
         assert not report["record_intact"] and "WARNING" in "\n".join(compare.render(report))
     assert main(["--state-dir", str(tmp_path), "comparisons", "list"]) == 1
     assert "this record was changed" in capsys.readouterr().err
+
+
+def test_an_internal_error_is_written_down_and_is_no_try(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def broken(*args: Any) -> Row:
+        raise RuntimeError("a bug")
+
+    monkeypatch.setattr(compare, "_one", broken)
+    with Harness(state_dir=tmp_path) as harness:
+        with pytest.raises(RuntimeError, match="a bug"):
+            compare.run(harness, example())
+        assert compare.tries(harness.store, example()) == 1
+        (past,) = compare.history(harness.store)
+        assert past.finished and past.finished.payload["verdict"] == "incomplete"
+        assert harness.store.verify_comparison_log().ok
+
+
+@pytest.mark.parametrize("payload", ["", "[1]", "{}", "not json", '{"suite": 1}'])
+def test_a_damaged_entry_does_not_hide_the_others(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch, payload: str
+) -> None:
+    pretend(monkeypatch, {"old": 5, "new": 5})
+    with Harness(state_dir=tmp_path) as harness:
+        for _ in range(2):
+            compare.run(harness, example())
+        harness.store._conn.execute("UPDATE comparison_log SET payload = ? WHERE seq = 1", (payload,))
+        assert len(compare.history(harness.store)) == 1
+    assert main(["--state-dir", str(tmp_path), "comparisons", "list"]) == 1
+    printed = capsys.readouterr()
+    assert "this record was changed" in printed.err and "no difference shown" in printed.out
+
+
+@pytest.mark.parametrize("value", ["", "x", "1 abc", "0 " + "0" * 64])
+def test_nothing_is_added_to_a_record_whose_end_is_unknown(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, value: str
+) -> None:
+    pretend(monkeypatch, {"old": 5, "new": 5})
+    with Harness(state_dir=tmp_path) as harness:
+        compare.run(harness, example())
+        done = harness.store._conn.execute(
+            "UPDATE meta SET value = ? WHERE key LIKE '%comparison%'", (value,)
+        ).rowcount
+        assert done == 1
+        with pytest.raises(StoreError, match="damaged, so nothing can be added"):
+            compare.run(harness, example())
+
+
+def test_a_report_that_can_not_be_written_is_refused_before_the_runs(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def never(*args: Any) -> Row:
+        raise AssertionError("a run was started")
+
+    monkeypatch.setattr(compare, "_one", never)
+    there = tmp_path / "there.json"
+    there.write_text("mine", encoding="utf-8")
+    for out, says in ((tmp_path / "no" / "x.json", "doesn't exist"), (there, "exists already")):
+        code = main(["--state-dir", str(tmp_path / "s"), "compare", *FILES, *SCRIPTS, "--out", str(out)])
+        assert code == 2 and says in capsys.readouterr().err
+    assert there.read_text(encoding="utf-8") == "mine"

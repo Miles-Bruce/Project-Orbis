@@ -39,7 +39,7 @@ class Unpredictable(ScriptedAdapter):
             "tool_calls": r.choice([0, 2, 1000]),
             "tokens": r.choice([1, 5000, 10**9]),
             "cost_usd": r.choice([0, 0.01, 1000]),
-            "seconds": r.choice([5, 10**6]),
+            "seconds": r.choice([60, 10**6]),  # not so short that a slow computer reaches it
         }
         return ask(
             agent=r.choice([*NAMES, *NAMES, "nobody"]),

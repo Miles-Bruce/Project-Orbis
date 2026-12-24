@@ -101,12 +101,12 @@ flowchart TB
 
 | Layer | Milestone 1 implementation | Later |
 |---|---|---|
-| 1. Execution environment | Each run gets its own folder. File tools cannot escape it (path traversal and symlink checks). M2: a task may start from a copy of a real folder named in the policy; writes are limited to the task's `write_paths`; `orbis apply` copies changes back after review. | Container sandbox (M5+), network policy |
+| 1. Execution environment | Each run gets its own folder. File tools cannot escape it (path traversal and symlink checks). M2: a task may start from a copy of a real folder named in the policy; writes are limited to the task's `write_paths`; `orbis apply` copies changes back after review. M9: agents' Python programs run only in [a closed box](sandbox.md). | Other languages in containers |
 | 2. Tool interface | Tool registry; each tool declares a typed input schema, a risk level, and a timeout. Arguments are validated before the tool runs. | MCP tools wrapped as ORBIS tools (M2) |
 | 3. Context management | System prompt assembled from Genome (identity, purpose) + Task Contract (objective, requirements, acceptance criteria in words). M3: recalled memory enters as labelled, untrusted data. | Token budgeting and summaries |
 | 4. Lifecycle | One agent, one run loop, a state machine (below), bounded retries after failed verification. | M2: checkpoints and resume. M4: child runs, one at a time (section 10) |
 | 5. Observability | Every step writes a structured event to SQLite. `orbis trace` renders a readable timeline; JSONL export. M2: `orbis export` writes an evidence bundle that `orbis verify-bundle` checks offline. M5: `--live`, a view that changes in place, fed by the same events. | OpenTelemetry export |
-| 6. Verification | Verifiers declared in the Task Contract run in harness code, not inside the agent. M2 adds `file_contains_all`, `file_matches`, `json_schema` and `files_unchanged`; pattern and schema checks run in a separate, time-limited process. | Test-command verifiers in a sandbox. M4 (built): `agent_review`, a check by another agent, never the only one |
+| 6. Verification | Verifiers declared in the Task Contract run in harness code, not inside the agent. M2 adds `file_contains_all`, `file_matches`, `json_schema` and `files_unchanged`; pattern and schema checks run in a separate, time-limited process. | M9 (built): `program_output` runs the agent's program in the sandbox. M4 (built): `agent_review`, a check by another agent, never the only one |
 | 7. Governance | Least-privilege tool set, global ceilings, budgets, timeouts, cancel, fail-closed rules. | Interactive approvals (M2), autonomy modes beyond `supervised` |
 
 ## 5. Core data objects
@@ -342,11 +342,15 @@ Project-Orbis/
 │   ├── propose.py           # an agent proposes instructions for another one (M7)
 │   ├── delegation.py        # the delegate tool: form, slices, files, charging, after a crash (M4)
 │   ├── genesis.py           # the create_team tool: agents created for a task (M8)
+│   ├── programs.py          # the run_python tool, and who runs an agent's programs (M9)
+│   ├── sandbox.py, sandbox_worker.py  # the closed box: Python as WebAssembly in its own process (M9)
+│   ├── sandbox_check.py     # orbis sandbox test: hostile programs (M9)
 │   ├── created.py           # orbis agents: list created agents, keep one as a file (M8)
 │   ├── review.py            # the agent_review check: another agent's verdict (M4)
 │   ├── team_view.py         # orbis trace --tree (M4)
 │   ├── live.py              # the live view: orbis run --live (M5)
 │   ├── demo.py, demo_files/ # orbis demo: examples/team/ inside the package (M5)
+│   ├── starter.py, starter_files/ # orbis new: a small working agent to change into your own
 │   ├── team_bench.py        # one agent or a team: python -m orbis.team_bench (M4)
 │   ├── store.py             # layer 5: SQLite runs + hash-chained events
 │   ├── trace.py             # layer 5: readable trace, JSONL export
@@ -358,6 +362,10 @@ Project-Orbis/
 │   ├── mcp_server.py        # ORBIS as an MCP server: the protocol side of `orbis mcp serve` (M2.5)
 │   ├── serve.py             # runs a caller's task under the operator's rules (M2.5; also used by A2A)
 │   ├── a2a_server.py        # ORBIS as an A2A 1.0 agent: the protocol side of `orbis a2a serve` (M6)
+│   ├── page.py              # orbis open: what the browser page asks for (M10)
+│   ├── desk.py              # the tasks that orbis open runs, and the questions they ask on the page (M10)
+│   ├── kit.py               # what the page can start, and the look at it before it starts (M10)
+│   ├── page_files/          # the page itself: HTML, a style sheet and two scripts (M10)
 │   ├── local_http.py        # the HTTP server under it: this computer only, tokens, limits (M6)
 │   ├── approvals.py         # a person approves each sensitive tool call (M2)
 │   ├── checkpoint.py        # checkpoint contents and workspace hashes for resume (M2)
@@ -383,7 +391,7 @@ Project-Orbis/
 │       ├── anthropic_adapter.py  # Claude via the official SDK (D-005)
 │       ├── openai_compat.py # OpenAI-compatible servers (Ollama, vLLM, ...), standard library only
 │       └── recording.py     # record a run's model traffic; replay it for free (M2)
-├── examples/hello-file/, injection-guard/, local/, mcp/, approval/, changelog/, mcp-server/, memory/, team/
+├── examples/hello-file/, injection-guard/, local/, mcp/, approval/, changelog/, mcp-server/, memory/, team/, sandbox/
 ├── evaluations/memory/   # benchmark expectations, questions and results
 ├── tests/
 ├── docs/
