@@ -10,7 +10,6 @@ import shutil
 import sqlite3
 import sys
 import textwrap
-import threading
 import time
 import webbrowser
 from collections.abc import Callable, Iterator, Sequence
@@ -816,12 +815,10 @@ def cmd_open(args: argparse.Namespace) -> int:
                     _print(f"Open this address. It works once:\n  {link}")
                 _print("Enter opens it again, Ctrl+C stops it.")
                 sys.stdout.flush()
-                while not sys.stdin.isatty():
-                    threading.Event().wait(1)  # in steps, so that Ctrl+C works on Windows too
-                input()
+                _wait_for_enter()
                 link = page.link(fresh=True)
                 seen = args.no_browser or not webbrowser.open(link)
-        except (KeyboardInterrupt, EOFError):
+        except KeyboardInterrupt:
             _stop_tasks(page.service.desk)
             _print("stopped")
     return 0
@@ -837,6 +834,16 @@ def _stop_tasks(desk: Desk) -> None:
     with contextlib.suppress(KeyboardInterrupt):
         while desk.running():
             time.sleep(0.1)
+
+
+def _wait_for_enter() -> None:
+    """Without a keyboard, waits for Ctrl+C. Windows calls an empty input a terminal, hence EOFError."""
+    with contextlib.suppress(EOFError):
+        if sys.stdin.isatty():
+            input()
+            return
+    while True:
+        time.sleep(1)
 
 
 def _protocol_output() -> Any:
