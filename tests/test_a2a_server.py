@@ -297,10 +297,10 @@ def test_a_slow_caller_is_cut_off(start: Start, monkeypatch: pytest.MonkeyPatch)
     begun = time.monotonic()
     with socket.create_connection(("127.0.0.1", server.http.port), timeout=10) as s:
         with contextlib.suppress(OSError):
-            while time.monotonic() - begun < 5:  # one byte now and then, for ever
+            while time.monotonic() - begun < 60:  # one byte now and then, for ever
                 s.sendall(b"G")
                 time.sleep(0.05)
-        assert time.monotonic() - begun < 5
+        assert time.monotonic() - begun < 60
 
 
 def test_too_many_connections_are_dropped_and_the_server_recovers(

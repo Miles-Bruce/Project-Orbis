@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import io
 import json
+import threading
 import time
 from pathlib import Path
 from typing import Any
@@ -120,23 +121,26 @@ def test_anything_but_a_clear_yes_is_a_no(tmp_path: Path, approver: Any, reason:
 
 
 def test_no_answer_in_time_is_a_no(tmp_path: Path) -> None:
+    over, answered = threading.Event(), threading.Event()
+
     def slow(request: ApprovalRequest) -> bool:
-        time.sleep(3)
+        over.wait(100)
+        answered.set()
         return True
 
-    started = time.monotonic()
     result, _ = _run(tmp_path, slow, "hi", policy=_policy(approval_timeout_seconds=0.5))
-    assert time.monotonic() - started < 3
+    assert not answered.is_set()  # the run didn't wait for it
+    over.set()
     denied = next(e for e in result.events() if e.type == "approval.denied")
     assert denied.payload["reason"] == "no answer within 0.5s"
 
 
 def test_waiting_for_a_person_does_not_use_up_the_run_time(tmp_path: Path) -> None:
     def thoughtful(request: ApprovalRequest) -> bool:
-        time.sleep(6.5)
+        time.sleep(12.5)
         return True
 
-    result, _ = _run(tmp_path, thoughtful, "hi", timeout=6)
+    result, _ = _run(tmp_path, thoughtful, "hi", timeout=12)
     assert result.status == "succeeded"
     assert "approval.granted" in _types(result)
 
@@ -150,17 +154,19 @@ def test_invalid_calls_are_never_put_to_a_person(tmp_path: Path) -> None:
 
 def test_status_shows_the_wait_and_cancel_works_while_waiting(tmp_path: Path) -> None:
     seen: list[str] = []
+    over, answered = threading.Event(), threading.Event()
 
     def cancel_instead(request: ApprovalRequest) -> bool:
         with Store(tmp_path / "state") as store:
             seen.append(store.get_run(request.run_id).status)
             store.request_cancel(request.run_id)
-        time.sleep(5)
+        over.wait(100)
+        answered.set()
         return True
 
-    started = time.monotonic()
     result, _ = _run(tmp_path, cancel_instead, "hi")
-    assert time.monotonic() - started < 4
+    assert not answered.is_set()  # the run didn't wait for it
+    over.set()
     assert seen == ["awaiting_approval"]
     assert result.status == "cancelled"
     assert "tool.completed" not in _types(result)

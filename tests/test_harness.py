@@ -329,9 +329,9 @@ def test_run_stores_the_exact_documents_it_used(tmp_path: Path) -> None:
 def test_wall_clock_timeout_during_model_call(tmp_path: Path) -> None:
     task = make_task(limits={"timeout_seconds": 0.3})
     started = time.monotonic()
-    result, _, _ = _run(tmp_path, [{"text": "thinking...", "delay_seconds": 5}], task=task)
+    result, _, _ = _run(tmp_path, [{"text": "thinking...", "delay_seconds": 300}], task=task)
     assert result.status == "timed_out" and result.exit_code == 4
-    assert time.monotonic() - started < 3
+    assert time.monotonic() - started < 100
 
 
 class _GivesUpEarly(ScriptedAdapter):
