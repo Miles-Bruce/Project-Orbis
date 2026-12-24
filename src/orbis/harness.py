@@ -91,7 +91,7 @@ from .models import (
 )
 from .models.base import AssistantMessage, Message
 from .models.recording import RecordingAdapter, ReplayAdapter
-from .pricing import ModelUsage, estimate_cost, lookup_price
+from .pricing import ModelUsage, estimate_cost, lookup_price, rate_for
 from .programs import (
     RUN_PYTHON,
     FromRecording,
@@ -1227,18 +1227,23 @@ class _Run:
             self.store.update_run(self.run_id, status="running")
             append(UserMessage(verification_feedback(self.checks, self.attempts, limits.max_attempts)))
 
-    def attempt_rates(self, prices: dict[str, tuple[float, float]]) -> list[tuple[float, float]]:
-        """Per-million-token (input, output) rates for every attempt one call could bill: the model
-        itself, plus the most expensive possible fallback if the adapter declares any."""
+    def attempt_rates(
+        self, prices: dict[str, tuple[float, float]], context: int
+    ) -> list[tuple[float, float]]:
+        """Per-million-token (input, output) rates for every attempt that one call could bill if it reads
+        `context` tokens: the model itself, plus the most expensive possible fallback if there is any."""
         assert self.adapter is not None
         primary = lookup_price(prices, self.provider, self.model)
         assert primary is not None  # governance rejects runs whose model has no price
-        rates = [primary]
+        rates = [rate_for(primary, self.provider, self.model, context)]
         fallbacks = self.adapter.fallback_models()
         if fallbacks:
             own = [v for k, v in prices.items() if k.startswith(self.provider + "/")]
             top = (max(v[0] for v in own), max(v[1] for v in own))
-            candidates = [lookup_price(prices, self.provider, m) or top for m in fallbacks]
+            candidates = [
+                rate_for(lookup_price(prices, self.provider, m) or top, self.provider, m, context)
+                for m in fallbacks
+            ]
             rates.append((max(r[0] for r in candidates), max(r[1] for r in candidates)))
         return rates
 
@@ -1249,7 +1254,7 @@ class _Run:
         cost limit, assuming every attempt reads `context` tokens and writes a full-length reply. Stops
         the run if that leaves less than MIN_REPLY_TOKENS."""
         wanted = self.genome.model.max_output_tokens
-        rates = self.attempt_rates(prices)
+        rates = self.attempt_rates(prices, context)
         n = len(rates)
         tokens_left = limits.max_tokens - (self.input_tokens + self.output_tokens)
         token_cap = (tokens_left - n * context) // n
@@ -1541,7 +1546,7 @@ class _Run:
         else:
             estimate = int(request.payload.get("estimated_input_tokens", 0))
             reply = int(request.payload.get("max_output_tokens", self.genome.model.max_output_tokens))
-            rates = self.attempt_rates(self.policy.price_table())
+            rates = self.attempt_rates(self.policy.price_table(), estimate)
             tokens_in, tokens_out = len(rates) * estimate, len(rates) * reply
             usd = sum(estimate * r[0] + reply * r[1] for r in rates) / 1_000_000
             basis = "worst_case"
