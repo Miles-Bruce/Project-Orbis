@@ -195,7 +195,7 @@ class Box:
             if stopped:
                 return BoxResult(stopped, stdout=out, stderr=err, seconds=seconds)
             if not isinstance(answer, dict) or answer.get("ended") not in ("exit", "time", "crash"):
-                raise SandboxError(f"the box itself failed: {(answer or {}).get('why', 'it gave no answer')}")
+                raise SandboxError(f"the box itself failed: {(answer or {}).get('why')}")
             ended = str(answer["ended"])
             changed, left_out = _changes(work, before, limits) if ended == "exit" else ({}, ())
             return BoxResult(
@@ -256,11 +256,15 @@ class Box:
             process.wait()
             with contextlib.suppress(OSError):
                 process.stdin.close()
+        written = (base / "answer").read_bytes()
         try:
-            found = json.loads((base / "answer").read_bytes())
+            found = json.loads(written)
         except ValueError:
             found = None
-        return (found if isinstance(found, dict) else None), None
+        if not isinstance(found, dict):
+            code = process.returncode & 0xFFFFFFFF  # as Windows writes it: 0xc0000005 is a crash
+            found = {"ended": "failed", "why": f"no answer, exit code {code:#x}, it wrote {written[:200]!r}"}
+        return found, None
 
 
 # --------------------------------------------------------------------------------------- its folders

@@ -23,6 +23,7 @@ GRACE_SECONDS = 1.0
 # answering), and the thread around it needs clearly more, which a main thread on Windows doesn't have.
 STACK_BYTES = 2 << 20
 THREAD_STACK_BYTES = 16 << 20
+_answering = threading.Lock()
 
 
 def run(job: dict[str, Any]) -> dict[str, Any]:
@@ -83,6 +84,8 @@ def work(job: dict[str, Any]) -> None:
 
 
 def answer(result: dict[str, Any]) -> None:
+    # Never released: the time can be up just as the program ends, and only one of the two may answer.
+    _answering.acquire()
     os.write(1, json.dumps(result).encode("utf-8"))
     os._exit(0)  # at once, whatever the other thread is doing
 
