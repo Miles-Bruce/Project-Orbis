@@ -29,6 +29,7 @@ from .procs import pid_alive
 from .redaction import Redactor
 
 SCHEMA_VERSION = "1"
+BUSY_SECONDS = 30  # how long to wait while others write: a team of agents on a slow disk needs a while
 GENESIS_HASH = "0" * 64
 ACTIVE_STATUSES = ("created", "running", "verifying", "awaiting_approval")
 TERMINAL_STATUSES = (
@@ -214,17 +215,20 @@ class Store:
         self.state_dir.mkdir(parents=True, exist_ok=True)
         self.db_path = self.state_dir / "orbis.db"
         self.redactor = redactor or Redactor()
-        self._conn = sqlite3.connect(self.db_path, timeout=10, isolation_level=None)
+        self._conn = sqlite3.connect(self.db_path, timeout=BUSY_SECONDS, isolation_level=None)
         self._conn.row_factory = sqlite3.Row
         self._use_wal()
         self._conn.execute("PRAGMA foreign_keys=ON")
-        self._conn.execute("PRAGMA busy_timeout=10000")
+        self._conn.execute(f"PRAGMA busy_timeout={BUSY_SECONDS * 1000}")
         self._conn.executescript(_SCHEMA)
-        # "OR IGNORE": two programs may open a new database at the same moment.
-        self._conn.execute(
-            "INSERT OR IGNORE INTO meta(key, value) VALUES ('schema_version', ?)", (SCHEMA_VERSION,)
-        )
-        row = self._conn.execute("SELECT value FROM meta WHERE key='schema_version'").fetchone()
+        version = "SELECT value FROM meta WHERE key='schema_version'"
+        row = self._conn.execute(version).fetchone()
+        if row is None:  # only then, because writing has to wait for everyone else who writes
+            # "OR IGNORE": two programs may open a new database at the same moment.
+            self._conn.execute(
+                "INSERT OR IGNORE INTO meta(key, value) VALUES ('schema_version', ?)", (SCHEMA_VERSION,)
+            )
+            row = self._conn.execute(version).fetchone()
         if row["value"] != SCHEMA_VERSION:
             raise StoreError(
                 f"{self.db_path} uses schema version {row['value']}; this ORBIS expects {SCHEMA_VERSION}"
@@ -235,7 +239,7 @@ class Store:
     def _use_wal(self) -> None:
         """Only the first program to open a new database really changes something here. SQLite then doesn't
         wait for others, whatever the timeout says, so this does."""
-        end = time.monotonic() + 10
+        end = time.monotonic() + BUSY_SECONDS
         while True:
             try:
                 self._conn.execute("PRAGMA journal_mode=WAL")
