@@ -88,8 +88,8 @@ with the coach's work, $0.* All numbers: [results/](results/).
 
 **What this shows**
 
-- **Nothing about the new instructions, either way.** If they were equal, the new version would still do this badly or worse in 37% of
-  tests.
+- **Nothing about the new instructions, either way.** If the versions were equal, the new one would still
+  do this badly or worse in 37% of tests.
 - **The new instructions weren't good advice.** They describe the two practice tasks and not the job, and tell the agent
   to do everything in a single response, although it has to read the files before it can calculate. A person who reads
   the proposal can see this without any run. That is why `orbis propose` only writes a file and changes nothing.
@@ -99,7 +99,7 @@ with the coach's work, $0.* All numbers: [results/](results/).
 **What went differently than planned**
 
 - **Two of the three tasks were still too easy.** The pilot chose the level with the practice tasks, and those were harder
-  for the model (4 of 6) than region-total and product-total (46 of 48 together). Only best-region had room.
+  for the model (4 of 6) than region-total and product-total (45 of 48 together). Only best-region had room.
 - **So this test could find less than the 81% in the table above,** which assumes three tasks at 50%. With two tasks at
   95% and one at 42%, a rise of the hard one to 80% is called "better" in only about 28% of tests, and a rise to 100% in
   about 48%. *(Simulated 4,000 times each, after the test, with the same rule.)*
