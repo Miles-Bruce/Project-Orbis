@@ -178,9 +178,11 @@ def test_links_in_the_workspace_are_not_copied_in(box: Box, tmp_path: Path) -> N
 
 def test_honest_use_of_temporary_files_is_not_stopped(box: Box) -> None:
     """What the hostile programs overdo is ordinary: deleted files still open, folders that vanish."""
+    # In the box, Windows refuses to delete a file that is open, and TemporaryFile does exactly this.
+    kind = "NamedTemporaryFile" if sys.platform == "win32" else "TemporaryFile"
     program = (
         "import os, tempfile\n"
-        "with tempfile.TemporaryFile() as f:\n"
+        f"with tempfile.{kind}() as f:\n"
         "    f.write(b'x' * 10**6); f.flush()\n"
         "    for i in range(300):\n"
         "        with tempfile.TemporaryDirectory(dir='.') as d:\n"
