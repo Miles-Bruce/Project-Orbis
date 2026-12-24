@@ -14,7 +14,7 @@ Milestone 9, a closed box for agents' programs ([how to use it](docs/sandbox.md)
 - The tool `run_python` and the policy section `sandbox`: an agent can run its Python program in a closed box, on a copy
   of the task's files, without network. Off by default, and you approve each program unless you decide otherwise.
 - The check `program_output`: ORBIS runs the agent's program on inputs of the task and compares what it prints.
-- `orbis sandbox install` gets the box's Python and checks it. `orbis sandbox test` runs 24 hostile programs in the box and
+- `orbis sandbox install` gets the box's Python and checks it. `orbis sandbox test` runs 28 hostile programs in the box and
   says whether it holds.
 - The optional extra `sandbox` (`pip install "project-orbis[sandbox]"`), which adds the package `wasmtime`.
 

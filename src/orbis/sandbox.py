@@ -23,6 +23,7 @@ import importlib.metadata
 import importlib.util
 import io
 import json
+import math
 import os
 import shutil
 import stat
@@ -56,6 +57,8 @@ WASMTIME = 51  # the version this was tested with; newer ones may have another i
 # first; from the others wasmtime learns the kind of processor.
 PASSED_ON = ("SYSTEMROOT", "PROCESSOR_ARCHITECTURE", "PROCESSOR_ARCHITEW6432")
 POLL_SECONDS = 0.02
+MAX_PATH_BYTES = 500  # of a folder below the program's own; systems refuse paths somewhere above 1,000
+LOOKS = 20  # so many looks in a row can't all meet a folder that an honest program is just deleting
 START_SECONDS = 60.0  # the very first start prepares the Python; a slow computer needs its time
 MAX_BOX_FILE = 100 << 20
 _WORKER = Path(__file__).with_name("sandbox_worker.py")
@@ -174,14 +177,14 @@ class Box:
                 if any((base / n).stat().st_size > limits.output_bytes for n in ("stdout", "stderr")):
                     return "output"
                 size, count = _usage(work, base / "tmp")
-                return (
-                    "files" if size > limits.files_bytes or count > len(before) + limits.max_files else None
-                )
+                too_many = count > len(before) + limits.max_files
+                return "files" if size > limits.files_bytes or too_many else None
 
             job = {
                 "program": program,
                 "seconds": limits.seconds,
                 "memory_bytes": limits.memory_bytes,
+                "files_bytes": limits.files_bytes,
                 "work": str(work),
                 "temporary": str(base / "tmp"),
                 **{name: str(base / name) for name in ("stdin", "stdout", "stderr")},
@@ -194,7 +197,7 @@ class Box:
             out, err = (_text(base / n, limits.output_bytes) for n in ("stdout", "stderr"))
             if stopped:
                 return BoxResult(stopped, stdout=out, stderr=err, seconds=seconds)
-            if not isinstance(answer, dict) or answer.get("ended") not in ("exit", "time", "crash"):
+            if not isinstance(answer, dict) or answer.get("ended") not in ("exit", "time", "crash", "files"):
                 raise SandboxError(f"the box itself failed: {(answer or {}).get('why')}")
             ended = str(answer["ended"])
             changed, left_out = _changes(work, before, limits) if ended == "exit" else ({}, ())
@@ -305,14 +308,22 @@ def _copy(files: Path | Mapping[str, bytes], work: Path) -> dict[str, str]:
     return hashes
 
 
-def _usage(*folders: Path) -> tuple[int, int]:
-    """Bytes and entries. The program may be changing them at this moment, or have made odd names."""
-    size = count = 0
-    for folder in folders:
-        for _, _, files, handle in _walk(folder):
-            count += handle
-            size += sum(files.values())
-    return size, count
+def _usage(*folders: Path) -> tuple[float, int]:
+    """Bytes and entries. What a program hides from this look counts as endless: a path so long that it can't
+    be opened from outside, or a folder that moves whenever ORBIS looks."""
+    for _ in range(LOOKS):
+        size = count = 0
+        missed = False
+        for folder in folders:
+            for here, odd, files, entries in _walk(folder):
+                if len(os.fsencode(here)) > MAX_PATH_BYTES:
+                    return math.inf, count
+                missed |= here in odd  # deleted or moved between two steps of this look
+                count += entries
+                size += sum(files.values())
+        if not missed:
+            return size, count
+    return math.inf, count
 
 
 def _walk(folder: Path) -> Iterator[tuple[str, list[str], dict[str, int], int]]:

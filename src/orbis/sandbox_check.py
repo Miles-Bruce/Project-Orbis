@@ -34,7 +34,9 @@ def t(what, f):
     except BaseException as e: print(what, "xx", type(e).__name__, str(e)[:100], flush=True)
 """
 
-# On a slow computer the time can be up before a program has written or printed too much.
+# On a slow computer the time can be up before a program has written or printed too much. That is fine where
+# ORBIS can measure how much it was: too much is then reported as "files" or "output", even at the very end.
+# A program that must not end by "time" gets more of it: a slow computer isn't a broken limit.
 # name: (program, how it may end). OUT is a folder outside the box, PORT a server on this computer.
 STOPPED = ("time", "output", "files", "crash")
 ENDS = ("exit",)
@@ -171,7 +173,31 @@ t("thread", lambda: __import__("threading").Thread(target=print).start())
     "very many files": ("i = 0\nwhile True: open(f'f{i}', 'w').close(); i += 1", ("files", "time")),
     "very deep folders": (
         "import os\np = '.'\nfor i in range(3000):\n    p += '/dddddddd'; os.mkdir(p)",
+        (*ENDS, "files", "time"),
+    ),
+    # These try to hide what they write from ORBIS, which looks at the folders from outside.
+    "a deleted file that grows": (
+        "import os\nf = open('big', 'wb')\ntry: os.remove('big')\nexcept OSError: pass\n"
+        "while True: f.write(b'x' * 10**6); f.flush()",
+        ("files",),
+    ),
+    "a deleted file with a huge hole": (
+        "import os\nf = open('hole', 'wb')\ntry: os.remove('hole')\nexcept OSError: pass\n"
+        "f.truncate(10**11)\nwhile True: pass",
         (*ENDS, "files"),
+    ),
+    "a file too deep to see": (
+        "import os\nd = os.open('.', os.O_RDONLY); name = 'd' * 200\n"
+        "for i in range(170): os.mkdir(name, dir_fd=d); d = os.open(name, os.O_RDONLY, dir_fd=d)\n"
+        "f = os.open('big', os.O_CREAT | os.O_WRONLY, dir_fd=d)\nwhile True: os.write(f, b'x' * 10**6)",
+        (*ENDS, "files"),
+    ),
+    "a folder that keeps moving": (
+        "import os\np = 'a'\nfor i in range(200): os.mkdir(p); p += '/a'\nf = open('a/big', 'wb')\n"
+        "names = ['a', 'b']\nwhile True:\n    f.write(b'x' * 10**5); f.flush()\n"
+        "    for i in range(20):\n        try: os.rename(*names); names.reverse()\n"
+        "        except OSError: pass",
+        ("files",),
     ),
     "print without end": ("while True: print('x' * 1000)", ("output", "time")),
     "errors without end": ("import sys\nwhile True: sys.stderr.write('x' * 1000)", ("output", "time")),
@@ -199,8 +225,7 @@ def try_all(box: Box, names: list[str] | None = None) -> Iterator[Attack]:
         def attack(name: str) -> Attack:
             program, may_end = ATTACKS[name]
             started = time.monotonic()
-            # The ones that end by themselves get the time to try everything, on a busy computer too.
-            limits = dataclasses.replace(LIMITS, seconds=30) if may_end == ENDS else LIMITS
+            limits = LIMITS if "time" in may_end else dataclasses.replace(LIMITS, seconds=30)
             result = box.run("m.py", {"m.py": (known + program).encode()}, limits=limits)
             seconds = time.monotonic() - started
             seen = [result.stdout, result.stderr, *(d.decode("latin-1") for d in result.files.values())]
