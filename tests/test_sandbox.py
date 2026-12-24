@@ -190,6 +190,29 @@ def test_nothing_is_left_behind(box: Box, tmp_path: Path, monkeypatch: pytest.Mo
     assert list(tmp_path.iterdir()) == []
 
 
+def test_only_one_answer_when_the_time_is_up_as_the_program_ends() -> None:
+    """Two answers in one file can't be read, so ORBIS would say that the box itself failed."""
+    code = (
+        "import sys, threading; sys.path.insert(0, sys.argv[1]); import sandbox_worker as w\n"
+        "both = threading.Barrier(2)\n"
+        "def end(): both.wait(); w.answer({'ended': 'time'})\n"
+        "for _ in range(2): threading.Thread(target=end).start()\n"
+    )
+    command = [sys.executable, "-c", code, str(Path(sandbox.__file__).parent)]
+    for _ in range(10):
+        assert subprocess.run(command, capture_output=True, timeout=60).stdout == b'{"ended": "time"}'
+
+
+def test_a_worker_that_dies_is_reported_with_its_exit_code(
+    box: Box, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    worker = tmp_path / "worker.py"
+    worker.write_text("import os; os.write(1, b'half'); os._exit(7)", encoding="utf-8")
+    monkeypatch.setattr(sandbox, "_WORKER", worker)
+    with pytest.raises(SandboxError, match="exit code 0x7, it wrote b'half'"):
+        box.run("p.py", {"p.py": b""})
+
+
 def test_a_program_ends_when_orbis_is_killed(box: Box, tmp_path: Path) -> None:
     """Nobody would watch how much it writes any more."""
     code = (
