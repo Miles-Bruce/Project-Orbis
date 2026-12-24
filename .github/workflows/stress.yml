@@ -1,0 +1,24 @@
+# Temporary, never merged: how often does the sandbox's worker end without an answer on Windows, and with which code?
+name: Stress
+on: {push: {branches: [m9-stress]}}
+permissions: {contents: read, actions: read}
+jobs:
+  stress:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    strategy: {fail-fast: false, matrix: {part: [1, 2, 3]}}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with: {persist-credentials: false}
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with: {python-version: "3.14"}
+      - run: python -m pip install -q -e ".[dev]"
+      - env: {GH_TOKEN: "${{ github.token }}"}
+        run: |
+          gh run download 51466716012 --name orbis-sandbox-python --dir "${{ runner.temp }}/box"
+          python -m orbis sandbox install --file "${{ runner.temp }}/box/orbis-python-3.14.11-wasi.zip"
+      - run: |
+          python tools/race.py "very many files" 150 3 4
+          python tools/race.py "very many files" 300 0.5 6
+          python tools/race.py "calculate for ever" 300 0.5 6
+          python tools/race.py "one huge file" 100 1 6
