@@ -216,19 +216,34 @@ class Store:
         self.redactor = redactor or Redactor()
         self._conn = sqlite3.connect(self.db_path, timeout=10, isolation_level=None)
         self._conn.row_factory = sqlite3.Row
-        self._conn.execute("PRAGMA journal_mode=WAL")
+        self._use_wal()
         self._conn.execute("PRAGMA foreign_keys=ON")
         self._conn.execute("PRAGMA busy_timeout=10000")
         self._conn.executescript(_SCHEMA)
+        # "OR IGNORE": two programs may open a new database at the same moment.
+        self._conn.execute(
+            "INSERT OR IGNORE INTO meta(key, value) VALUES ('schema_version', ?)", (SCHEMA_VERSION,)
+        )
         row = self._conn.execute("SELECT value FROM meta WHERE key='schema_version'").fetchone()
-        if row is None:
-            self._conn.execute("INSERT INTO meta(key, value) VALUES ('schema_version', ?)", (SCHEMA_VERSION,))
-        elif row["value"] != SCHEMA_VERSION:
+        if row["value"] != SCHEMA_VERSION:
             raise StoreError(
                 f"{self.db_path} uses schema version {row['value']}; this ORBIS expects {SCHEMA_VERSION}"
             )
         if read_only:  # for those who only show things: the database itself refuses any change
             self._conn.execute("PRAGMA query_only=ON")
+
+    def _use_wal(self) -> None:
+        """Only the first program to open a new database really changes something here. SQLite then doesn't
+        wait for others, whatever the timeout says, so this does."""
+        end = time.monotonic() + 10
+        while True:
+            try:
+                self._conn.execute("PRAGMA journal_mode=WAL")
+                return
+            except sqlite3.OperationalError as exc:
+                if "locked" not in str(exc) or time.monotonic() > end:
+                    raise
+                time.sleep(0.01)
 
     def close(self) -> None:
         self._conn.close()

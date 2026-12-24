@@ -3,7 +3,7 @@
 const $ = (id) => document.getElementById(id);
 const main = $("main");
 const KEY = "orbis-key";
-let key = null, task = null, chosen = null, view = null, tasksShown = "", timer = 0, turn = 0, late = 0;
+let key = null, task = null, chosen = null, view = null, tasksShown = "", timer = 0, turn = 0, late = 0, said = "";
 
 function el(tag, more, ...inside) {
   const node = document.createElement(tag);
@@ -29,8 +29,8 @@ function duration(s) {
 }
 function notice(text) { $("notice").textContent = text; $("notice").hidden = !text; }
 
-async function ask(path, method = "GET", use = key) {
-  const answer = await fetch(path, { method, headers: { Authorization: `Bearer ${use}` } });
+async function ask(path, method = "GET", use = key, content = undefined) {
+  const answer = await fetch(path, { method, headers: { Authorization: `Bearer ${use}` }, body: content === undefined ? undefined : JSON.stringify(content) });
   const body = await answer.json();
   if (!answer.ok) throw Object.assign(new Error(body.error || "refused"), { status: answer.status });
   return body;
@@ -42,7 +42,9 @@ async function enter() {
   if (code.length >= 32) {
     history.replaceState(null, "", "/");
     try {
-      key = (await ask("/api/enter", "POST", code)).key;
+      const got = await ask("/api/enter", "POST", code);
+      key = got.key;
+      if (got.task) history.replaceState(null, "", `/#${got.task}`);
       try { sessionStorage.setItem(KEY, key); } catch { /* then a reload needs a new link */ }
       return true;
     } catch (error) { if (!error.status) throw error; }
@@ -61,6 +63,7 @@ async function refresh() {
       const seen = view && view.id === task ? `?seen=${view.version}` : "";
       const next = await ask(`/api/tasks/${task}${seen}`);
       if (mine !== turn) return;
+      if (next.starting) { schedule(300); return; }
       if (!next.same) {
         view = next;
         late = Date.now() / 1000 - next.now;
@@ -74,11 +77,11 @@ async function refresh() {
       const text = JSON.stringify(tasks);
       if (text !== tasksShown) { tasksShown = text; drawTasks(tasks); }
     }
-    notice("");
+    notice(said);
   } catch (error) {
     if (mine !== turn) return;
     if (error.status === 401) { notice(EXPIRED); return; }
-    if (error.status === 404) { open(null); return; }
+    if (error.status === 404) { open(null); said = error.message; return; }
     notice("ORBIS doesn't answer. If you closed it, run orbis open again.");
   }
   schedule(document.hidden ? 15000 : wait);
@@ -86,7 +89,7 @@ async function refresh() {
 document.addEventListener("visibilitychange", () => { if (!document.hidden && key) refresh(); });
 
 function open(id) {
-  task = id; chosen = null; view = null; tasksShown = "";
+  task = id; chosen = null; view = null; tasksShown = ""; said = "";
   history.replaceState(null, "", id ? `/#${id}` : "/");
   refresh();
 }
@@ -123,9 +126,10 @@ function drawTask() {
   main.replaceChildren(
     el("div", { class: "top" },
       el("div", null, el("h1", null, v.objective.length > 160 ? `${v.objective.slice(0, 157)}...` : v.objective || v.name || v.id),
-        el("p", { class: "soft" }, el("span", { id: "clock" }), ` Model: ${v.model}.`)),
+        el("p", { class: "soft" }, el("span", { id: "clock" }), ` Model: ${v.model}.`), stopBox(v)),
       el("div", { class: "meters" }, meter("Tokens", v.used.tokens, v.limits.tokens), meter("Model turns", v.used.turns, v.limits.turns),
         v.used.cost > 0 ? meter("Cost, at most", v.used.cost, v.limits.cost, (n) => `$${Number(n).toFixed(4)}`) : null)),
+    ...v.questions.map((q) => questionBox(v, q)),
     el("div", { class: "cols" }, el("div", null, map(v, agent), team), el("div", { class: "side" }, stateBox(v), agentBox(v, agent),
       el("section", { class: "box" }, el("h2", null, "What happened"),
         el("ul", { id: "log", tabindex: "0", "aria-label": "What happened, newest first" }, ...[...v.log].reverse().map((l) => el("li", null, el("span", { class: "soft" }, `${clock(l.at)} `), el("b", null, l.who), ` ${l.text}`)))))),
@@ -146,16 +150,62 @@ function pick(a, agent, where, ...inside) {
 }
 
 function stateBox(v) {
-  const asks = v.agents.find((a) => a.tone === "ask");
-  if (asks) return el("section", { class: "box ask" }, el("h2", null, `${label(asks)} asks you something`), el("p", null, "Please answer in the terminal where you started this task. You can't answer here yet."));
+  const asks = v.agents.find((a) => a.tone === "ask" && !v.questions.some((q) => q.run === a.id));
+  if (v.stopping) return el("section", { class: "box" }, el("h2", null, "Stopping"), el("p", null, "It stops before its next step. What it has written so far stays in its own folder."));
+  if (asks) return el("section", { class: "box ask" }, el("h2", null, `${label(asks)} asks you something`), el("p", null, "Please answer in the terminal where you started this task."));
   const first = v.agents[0], checks = first ? first.checks : [];
   const box = el("section", { class: "box" }, el("h2", { class: toneClass(v.tone) }, v.state));
   if (v.finished && checks.length) box.append(el("p", null, `ORBIS checked the result itself: ${checks.filter((c) => c.passed).length} of ${checks.length} checks passed.`));
   if (v.why && v.tone !== "good") box.append(el("p", { class: "text" }, v.why));
+  if (v.questions.length) box.append(el("p", null, "Your answer is needed, at the top of this page."));
   if (v.tone === "work") box.append(el("p", null, "Nothing needs you now."));
   if (v.problems.length) box.append(el("p", { class: "bad" }, "The record of this task was changed after it was written:"), el("ul", null, ...v.problems.map((p) => el("li", null, p))));
   else if (v.finished) box.append(el("p", { class: "soft" }, "The record of this task is intact."));
   return box;
+}
+
+// A question's box is drawn once and kept, so that a button never moves to another question.
+const drawn = new Map();
+const TITLES = { create_team: "Start this team?", run_python: "Run this program?" };
+function questionBox(v, q) {
+  for (const id of drawn.keys()) if (!v.questions.some((x) => x.id === id)) drawn.delete(id);
+  if (drawn.has(q.id)) return drawn.get(q.id);
+  const reply = async (yes) => {
+    buttons.forEach((b) => { b.disabled = true; });
+    try { await ask(`/api/questions/${q.id}`, "POST", key, { yes }); said = ""; }
+    catch (error) { said = error.status ? error.message : "ORBIS didn't get your answer."; }
+    refresh();
+  };
+  const buttons = [
+    el("button", { type: "button", class: "plain", "data-key": `yes:${q.id}`, click: () => reply(true) }, "Yes, allow this once"),
+    el("button", { type: "button", class: "plain", "data-key": `no:${q.id}`, click: () => reply(false) }, "No"),
+  ];
+  // Nobody has read it in the first second: a click that lands here now was meant for something else.
+  buttons.forEach((b) => { b.disabled = true; });
+  setTimeout(() => buttons.forEach((b) => { b.disabled = false; }), 1000);
+  const known = Object.hasOwn(TITLES, q.tool) && q.source === "built-in tool";
+  const box = el("section", { class: "box ask question", "aria-label": "A question for you" },
+    el("h2", null, known ? TITLES[q.tool] : `Allow one call of ${q.tool}?`),
+    el("p", null, `${q.agent} asks. ${known ? "" : `The tool comes from: ${q.source}. `}Risk: ${q.risk}. Without an answer by ${clock(q.until)}, it counts as no.`),
+    el("p", null, el("b", null, "What it wants to do. The agent wrote this, so read it to the end:")),
+    el("pre", null, [q.tool === "create_team" && known ? "" : q.arguments, ...q.details].filter(Boolean).join("\n")),
+    el("div", { class: "row" }, ...buttons));
+  drawn.set(q.id, box);
+  return box;
+}
+
+let sure = "";
+function stopBox(v) {
+  if (!v.can_stop) return "";
+  if (sure !== v.id) return el("button", { type: "button", class: "plain", "data-key": "stop", click: () => { sure = v.id; drawTask(); } }, "Stop this task");
+  const stop = async () => {
+    sure = "";
+    try { await ask(`/api/tasks/${v.id}/stop`, "POST"); } catch (error) { said = error.message; }
+    refresh();
+  };
+  return el("div", { class: "row" }, el("span", null, "Stop it? It can't go on afterwards."),
+    el("button", { type: "button", class: "plain", "data-key": "stop", click: stop }, "Stop it"),
+    el("button", { type: "button", class: "plain", "data-key": "goon", click: () => { sure = ""; drawTask(); } }, "Let it work"));
 }
 
 function agentBox(v, a) {

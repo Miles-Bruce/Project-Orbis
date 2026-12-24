@@ -1,7 +1,7 @@
 # Milestone 10: a page to watch and steer your agents
 
-> Status: **chosen by the owner on 2026-12-24** (D-032). Step 1, watching, is built and not merged. Steps 2 to 4 are not
-> built. Open decision 3 waits for the owner.
+> Status: **chosen by the owner on 2026-12-24** (D-032). Steps 1 and 2, watching and answering, are built and not
+> merged. Steps 3 and 4 are not built. Open decision 3 waits for the owner.
 
 ## Status: step 1, 2026-12-24
 
@@ -15,6 +15,19 @@ reading, and its database connection refuses to write.
 | What it shows: a created team, a question that waits, a failed task, a task whose process died, a changed trace | the same |
 | In a real browser (Chromium on Linux): hostile text stays text, nothing is loaded from elsewhere, no sideways scrolling at 360 pixels, the keyboard keeps its place while the page updates | **by hand, once,** with a throwaway script. It becomes a test in CI after open decision 3 |
 | Other browsers, a screen reader, a Windows browser | **not checked** |
+
+## Status: step 2, 2026-12-24
+
+`orbis open task.yaml --agent agent.yaml` also starts that task, inside the same command. Its questions appear on the page,
+whole, with "Yes, allow this once" and "No". Any task that is at work can be stopped from the page. Ctrl+C in the terminal
+stops the task that was started with the page.
+
+- A question has a random name of its own. A button answers that question only, once, and only while the task still waits.
+- The buttons do nothing in the first second, so that a click meant for something else approves nothing.
+- Tasks started with `orbis run` still ask in their terminal. The page says so.
+
+Tested in `tests/test_page.py` with a team of scripted agents: yes, no, silence, an old button, another page's request, and
+stopping while a question is open. The page itself was tried by hand in Chromium on Linux, at 360 and 1200 pixels.
 
 ## The idea in one minute
 
