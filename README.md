@@ -630,7 +630,7 @@ approve each program.
 ```bash
 pip install "project-orbis[sandbox]"
 orbis sandbox install   # the box's Python, 6 MB, compiled from Python's own source and checked
-orbis sandbox test      # 24 hostile programs try to get out
+orbis sandbox test      # 28 hostile programs try to get out
 ```
 
 It is a strong wall, not a promise, and it has been used with a scripted agent only. How to use it and what it can't do:

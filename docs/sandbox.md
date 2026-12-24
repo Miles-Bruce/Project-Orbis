@@ -10,7 +10,7 @@ It is **off** until you switch it on.
 ```sh
 pip install "project-orbis[sandbox]"   # ORBIS with the package wasmtime, about 8 MB
 orbis sandbox install                  # the box's Python, 6 MB, checked and prepared
-orbis sandbox test                     # 24 hostile programs try to get out
+orbis sandbox test                     # 28 hostile programs try to get out
 ```
 
 Then add a section to your policy:
@@ -77,6 +77,8 @@ uses too much time, prints too much or writes too much.
   known Python reads, which makes such holes much harder to use. `orbis sandbox test` shows that known attacks fail, not
   that no attack can work.
 - **Not exact about disk space.** ORBIS looks at the folder many times a second. A fast program can write some more than
-  its limit before it is stopped (up to 46 MB with a limit of 5 MB in our trial).
+  its limit before it is stopped (up to 46 MB with a limit of 5 MB in our trial). Hiding doesn't help it: files that are
+  deleted but still open count too, and a folder that ORBIS can't look into (a path of more than 500 characters, or a
+  folder that moves at every look) ends the program.
 - **A file from the box is still untrusted.** A program can write anything into the files it gives back. Read them before
   you run them outside the box.

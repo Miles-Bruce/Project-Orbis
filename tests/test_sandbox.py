@@ -176,6 +176,29 @@ def test_links_in_the_workspace_are_not_copied_in(box: Box, tmp_path: Path) -> N
     assert box.run("p.py", work).stdout == "['p.py']\n"
 
 
+def test_honest_use_of_temporary_files_is_not_stopped(box: Box) -> None:
+    """What the hostile programs overdo is ordinary: deleted files still open, folders that vanish."""
+    program = (
+        "import os, tempfile\n"
+        "with tempfile.TemporaryFile() as f:\n"
+        "    f.write(b'x' * 10**6); f.flush()\n"
+        "    for i in range(300):\n"
+        "        with tempfile.TemporaryDirectory(dir='.') as d:\n"
+        "            os.makedirs(d + '/a/b/c'); open(d + '/a/b/c/x', 'w').close()\n"
+        "    f.seek(0); print(len(f.read()))\n"
+    )
+    result = box.run("p.py", {"p.py": program.encode()}, limits=BoxLimits(seconds=60))
+    assert (result.ended, result.stdout, result.stderr, dict(result.files)) == ("exit", "1000000\n", "", {})
+
+
+def test_too_much_is_noticed_even_if_the_time_is_up_first(box: Box, monkeypatch: pytest.MonkeyPatch) -> None:
+    """So a hostile program that a slow computer ends by time did stay within the other limits."""
+    monkeypatch.setattr(sandbox, "POLL_SECONDS", 60.0)  # nobody looks while it runs
+    program = b"open('big', 'wb').write(b'x' * 3000)\nwhile True: pass"
+    limits = BoxLimits(seconds=1, files_bytes=2000)
+    assert box.run("p.py", {"p.py": program}, limits=limits).ended == "files"
+
+
 def test_known_attacks_fail(box: Box) -> None:
     results = list(sandbox_check.try_all(box))
     assert len(results) == len(sandbox_check.ATTACKS) + 1
