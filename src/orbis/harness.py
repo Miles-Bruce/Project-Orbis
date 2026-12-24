@@ -884,22 +884,27 @@ class _Run:
             self.waited += child.waited
             self.record_child(child)
 
-    def execute_child(self, child: _Run) -> None:
+    def execute_child(self, child: _Run, aside: bool = False) -> None:
+        """``aside``: the child writes its trace through its own connection to the database."""
         try:
-            child.execute()
-        except Exception as exc:  # an internal error: finish() has already recorded it in the child's trace
-            child.reason = child.reason or f"internal error: {type(exc).__name__}"
+            if not aside:
+                child.execute()
+                return
+            with Store(self.h.state_dir, self.store.redactor) as child.store:
+                child.execute()
+        except Exception as exc:
+            # An internal error. finish() has recorded it in the child's trace, unless there is none yet.
+            child.reason = child.reason or f"internal error: {type(exc).__name__}: {exc}"
 
     def execute_child_aside(self, child: _Run) -> None:
-        """Run a child in a thread of its own, next to others: it writes its trace through its own connection
-        to the database. Touches nothing of this run."""
-        with Store(self.h.state_dir, self.store.redactor) as child.store:
-            self.execute_child(child)
+        """Run a child in a thread of its own, next to others. Touches nothing of this run."""
+        self.execute_child(child, aside=True)
 
     def record_child(self, child: _Run) -> None:
         """Put a finished child's recording into this run's own, if it is being recorded."""
-        if isinstance(self.adapter, RecordingAdapter) and child.recording_path is not None:
-            lines = child.recording_path.read_text(encoding="utf-8").split("\n")
+        path = child.recording_path
+        if isinstance(self.adapter, RecordingAdapter) and path is not None and path.exists():
+            lines = path.read_text(encoding="utf-8").split("\n")
             self.adapter.record_extra(
                 "child_run",
                 {
