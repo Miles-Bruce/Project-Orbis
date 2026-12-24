@@ -234,11 +234,11 @@ class Box:
                 env={k: v for k, v in os.environ.items() if k.upper() in PASSED_ON},
                 creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0) if sys.platform == "win32" else 0,
             )
+        assert process.stdin is not None
         try:
-            assert process.stdin is not None
             with contextlib.suppress(OSError):  # it ended already; the missing answer says so
                 process.stdin.write(json.dumps(job).encode("utf-8") + b"\n")
-                process.stdin.close()
+                process.stdin.flush()  # and it stays open: if ORBIS is killed, the worker sees it close
             deadline = time.monotonic() + seconds
             while True:
                 looked = time.monotonic()
@@ -254,6 +254,8 @@ class Box:
         finally:
             process.kill()
             process.wait()
+            with contextlib.suppress(OSError):
+                process.stdin.close()
         try:
             found = json.loads((base / "answer").read_bytes())
         except ValueError:

@@ -87,8 +87,15 @@ def answer(result: dict[str, Any]) -> None:
     os._exit(0)  # at once, whatever the other thread is doing
 
 
+def end_with_orbis() -> None:
+    """ORBIS keeps stdin open while it watches the program. Without ORBIS nobody would, so nothing goes on."""
+    sys.stdin.buffer.read()
+    os._exit(1)
+
+
 def main() -> None:
     job = json.loads(sys.stdin.buffer.readline().decode("utf-8"))
+    threading.Thread(target=end_with_orbis, daemon=True).start()
     threading.stack_size(THREAD_STACK_BYTES)
     thread = threading.Thread(target=work, args=(job,))
     thread.start()

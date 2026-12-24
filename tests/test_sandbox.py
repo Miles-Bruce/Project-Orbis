@@ -11,6 +11,7 @@ import io
 import os
 import subprocess
 import sys
+import time
 import zipfile
 from collections.abc import Callable, Mapping
 from pathlib import Path
@@ -187,6 +188,28 @@ def test_nothing_is_left_behind(box: Box, tmp_path: Path, monkeypatch: pytest.Mo
     program += b"    try: open(n, 'w').close()\n    except OSError: pass\n"
     box.run("p.py", {"p.py": program})
     assert list(tmp_path.iterdir()) == []
+
+
+def test_a_program_ends_when_orbis_is_killed(box: Box, tmp_path: Path) -> None:
+    """Nobody would watch how much it writes any more."""
+    code = (
+        "import os, sys, tempfile, threading, time\n"
+        "from orbis.sandbox import Box, BoxLimits\n"
+        "tempfile.tempdir = sys.argv[1]\n"
+        "program = b\"import time\\nwhile True: open('beat', 'a').write('x'); time.sleep(0.05)\"\n"
+        "job = lambda: Box.open().run('p.py', {'p.py': program}, limits=BoxLimits(seconds=60))\n"
+        "threading.Thread(target=job, daemon=True).start()\n"
+        "beat = lambda: next(__import__('pathlib').Path(sys.argv[1]).rglob('beat'), None)\n"
+        "while not beat(): time.sleep(0.05)\n"
+        "os._exit(9)\n"
+    )
+    done = subprocess.run([sys.executable, "-c", code, str(tmp_path)], timeout=60, check=False)
+    assert done.returncode == 9
+    beat = next(tmp_path.rglob("beat"))
+    time.sleep(2)  # room for a slow computer to end it
+    size = beat.stat().st_size
+    time.sleep(1)
+    assert beat.stat().st_size == size
 
 
 # ------------------------------------------------------------------------- the attacks can really work
@@ -436,6 +459,20 @@ def test_wrong_output_is_reported_without_the_answer(tmp_path: Path, stand_in: A
     assert len(it.runs) == 3  # it stops at the first wrong case
     assert not (result.workspace / "left.txt").exists()
     assert "20" not in result.reason
+
+
+def test_a_cancelled_run_starts_no_further_program(tmp_path: Path, stand_in: Any) -> None:
+    state = tmp_path / "state"
+
+    def cancel(*_: Any) -> BoxResult:
+        with Harness(state_dir=state) as h:
+            h.cancel(h.store.list_runs()[0].run_id)
+        return BoxResult("exit", 0, "6")
+
+    it = stand_in(cancel)
+    check = {"type": "program_output", "path": "main.py", "cases": CASES}
+    result, _ = go(tmp_path, [write("main.py", DOUBLE)], verification=[check])
+    assert (result.status, len(it.runs)) == ("cancelled", 1)
 
 
 def test_a_missing_program_is_a_failed_check(tmp_path: Path, stand_in: Any) -> None:

@@ -144,6 +144,8 @@ def _program_output(spec: ProgramOutput, ws: Workspace, programs: ProgramRunner 
     for n, case in enumerate(spec.cases, 1):
         given = f" (input: {safe(case.input, 200)})" if case.input else ""
         which = f"case {n} of {len(spec.cases)}{given}"
+        if programs.is_cancelled():
+            return CheckResult(label, False, f"{which}: not run, because the run was cancelled")
         result = programs.run(spec.path, ws, case.input)
         if result.ended != "exit" or result.code != 0:
             said = result.stderr.strip().splitlines()[-1:]

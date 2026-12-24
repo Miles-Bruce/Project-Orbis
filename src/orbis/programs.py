@@ -63,19 +63,28 @@ class ProgramRunner(ABC):
     @abstractmethod
     def about(self) -> dict[str, Any]: ...
 
+    def is_cancelled(self) -> bool:
+        """Between the programs of one check. (During one program, its own time limit has to do.)"""
+        return False
+
 
 class InTheBox(ProgramRunner):
     def __init__(
         self,
         settings: SandboxSettings,
         seconds_left: Callable[[], float],
+        cancelled: Callable[[], bool],
         recorder: Callable[[str, dict[str, Any]], None] | None = None,
     ) -> None:
         self.box = Box.open()
-        self.settings, self.seconds_left, self.recorder = settings, seconds_left, recorder
+        self.settings, self.recorder = settings, recorder
+        self.seconds_left, self.cancelled = seconds_left, cancelled
 
     def about(self) -> dict[str, Any]:
         return {**self.box.about(), "limits": self.settings.model_dump(), "replay": False}
+
+    def is_cancelled(self) -> bool:
+        return self.cancelled()
 
     def run(self, program: str, ws: Workspace, stdin: str) -> BoxResult:
         seconds = min(self.settings.max_seconds, self.seconds_left())

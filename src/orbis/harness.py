@@ -976,7 +976,7 @@ class _Run:
             )
         else:
             recorder = self.adapter.record_extra if isinstance(self.adapter, RecordingAdapter) else None
-            self.programs = InTheBox(self.policy.sandbox, self.seconds_left, recorder)
+            self.programs = InTheBox(self.policy.sandbox, self.seconds_left, self.cancel_requested, recorder)
         self.emit("sandbox.opened", "harness", self.programs.about())
 
     def connect_mcp(self, plan: RunPlan) -> None:
