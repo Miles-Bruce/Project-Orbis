@@ -1,7 +1,8 @@
 """``orbis open`` (M10): a page in the browser, on this computer only, that shows tasks and their agents.
 
-It looks, with a database connection that refuses any change, and it can do two things: answer a question of a
-task that ``orbis open`` started (see ``desk.py``), and ask a task to stop, like ``orbis cancel``.
+It looks, with a database connection that refuses any change. What it can do has a function of its own each:
+start a task (``kit.py``), answer the questions of the tasks it started (``desk.py``), stop a task, like
+``orbis cancel``, and save a result into your folder, like ``orbis apply``.
 
 What it shows comes from the traces, by the same rules as the live view in the terminal, so an agent's text
 can't pass for a state or a result. All text goes to the page as JSON, and the page inserts it as text, never
@@ -13,6 +14,8 @@ trades it for the real key. The code works once: a command line, where it can be
 
 from __future__ import annotations
 
+import base64
+import hashlib
 import json
 import re
 import secrets
@@ -25,28 +28,37 @@ from importlib import resources
 from pathlib import Path
 from typing import Any
 
+from .contracts import HarnessPolicy
 from .desk import Desk, Job
 from .errors import OrbisError, RunNotFound
 from .harness import Harness
+from .kit import Kit
 from .live import ENDS, LiveView, Row
 from .local_http import ADDRESS, LocalServer, Page, Request, Response, Tokens
 from .procs import pid_alive
+from .project import ApplyPlan, ApplyRefused
 from .redaction import show_hidden
 from .store import ACTIVE_STATUSES, Event, RunRecord, Store
+from .team import AgentRegistry
 from .team_view import load_tree, tree_problems
 from .trace import safe
 
 MAX_TASKS = 100
 MAX_LOG = 200
 MAX_DIFF_CHARS = 200_000
+MAX_FILE_BYTES = 20_000_000
+MAX_AT_ONCE = 3
 FILES = {
     "/": ("index.html", "text/html; charset=utf-8"),
     "/page.css": ("page.css", "text/css; charset=utf-8"),
     "/page.js": ("page.js", "text/javascript; charset=utf-8"),
+    "/start.js": ("start.js", "text/javascript; charset=utf-8"),
 }
 _TASK = re.compile(r"/api/tasks/([0-9A-Za-z-]{1,60})(/changes)?(?:\?seen=([0-9A-Za-z_.-]{1,300}))?")
 _ANSWER = re.compile(r"/api/questions/([0-9A-Za-z_-]{1,60})")
 _STOP = re.compile(r"/api/tasks/([0-9A-Za-z-]{1,60})/stop")
+_SAVE = re.compile(r"/api/tasks/([0-9A-Za-z-]{1,60})/save")
+_FILE = re.compile(r"/api/tasks/([0-9A-Za-z-]{1,60})/files/([0-9]{1,5})")
 _CONTROL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f-\x9f]")
 # The live view writes for a narrow terminal, where capitals must do what colour does here.
 _WORDS = {
@@ -199,6 +211,9 @@ def show_task(store: Store, run_id: str, seen: str | None = None, desk: Desk | N
         "can_stop": tone in ("work", "ask") and not stopping,
         "log": list(view.log),
         # Only for a task that has ended: until then a trace has no final hash to compare with.
+        "saved": next(
+            (text(e.payload.get("folder"), 500) for e in events[run_id] if e.type == "run.applied"), ""
+        ),
         "problems": [safe(p, 300) for p in tree_problems(store, load_tree(store, run_id))] if ended else [],
     }
 
@@ -289,8 +304,10 @@ def _link(agents: list[dict[str, Any]], events: dict[str, list[Event]]) -> None:
 class PageService:
     """Answers the page. ``caller`` is "start" for the start code and "page" for the real key."""
 
-    def __init__(self, state_dir: Path) -> None:
+    def __init__(self, state_dir: Path, kit: Kit | None = None) -> None:
         self.state_dir = state_dir
+        self.kit = kit or Kit(state_dir, HarnessPolicy(), AgentRegistry(), state_dir)
+        self._saving = threading.Lock()
         self.desk = Desk(state_dir)
         self.first_task: str | None = None  # the page opens this one at once
         self.key = secrets.token_urlsafe(32)
@@ -316,6 +333,10 @@ class PageService:
             with Store(self.state_dir, read_only=True) as store:
                 if request.path == "/api/tasks":
                     return Response(200, {"tasks": list_tasks(store)})
+                if request.path == "/api/kit":
+                    return Response(200, self.kit.offer())
+                if (one := _FILE.fullmatch(request.path)) is not None:
+                    return self._file(store.get_run(one[1]).run_id, int(one[2]))
                 if (found := _TASK.fullmatch(request.path)) is None:
                     return Response(404, {"error": "there is nothing here"})
                 run_id, changes, seen = found.groups()
@@ -350,12 +371,21 @@ class PageService:
             with Store(self.state_dir) as store:
                 run = store.get_run(stop[1])
                 return Response(200, {"stopping": store.request_cancel(run.run_id)})
-        if (found := _ANSWER.fullmatch(request.path)) is None:
-            return Response(405, {"error": "the page can't do this"})
         try:
             body = json.loads(request.body)
-        except ValueError:
+        except (ValueError, RecursionError):
             body = None
+        if request.path == "/api/prepare":
+            try:
+                return Response(200, self.kit.prepare(body))
+            except OrbisError as exc:
+                return Response(400, {"error": text(exc, 2000)})
+        if request.path == "/api/start":
+            return self._start(body)
+        if (save := _SAVE.fullmatch(request.path)) is not None:
+            return self._save(save[1], body)
+        if (found := _ANSWER.fullmatch(request.path)) is None:
+            return Response(405, {"error": "the page can't do this"})
         yes = body.get("yes") if isinstance(body, dict) else None
         if not isinstance(yes, bool):
             return Response(400, {"error": "the answer must be yes or no"})
@@ -364,24 +394,84 @@ class PageService:
                 return Response(409, {"error": "This question is gone, so nothing was approved."})
         return Response(200, {"answered": True})
 
+    def _start(self, body: Any) -> Response:
+        draft = body.get("draft") if isinstance(body, dict) else None
+        with self._saving:
+            if len(self.desk.running()) >= MAX_AT_ONCE:
+                return Response(409, {"error": f"{MAX_AT_ONCE} tasks are at work already. Wait for one."})
+            job = self.kit.take(draft) if isinstance(draft, str) else None
+            if job is None:
+                return Response(409, {"error": "This was started already, or is too old. Check it again."})
+            return Response(200, {"task": self.desk.start(job)})
+
+    # ----------------------------------------------------------------------------------------- results
+
+    def _harness(self) -> Harness:
+        return Harness(state_dir=self.state_dir, policy=self.kit.policy, agents=self.kit.agents)
+
     def _changes(self, run_id: str) -> dict[str, Any]:
-        with Harness(state_dir=self.state_dir) as harness:
+        with self._harness() as harness:
             try:
-                return {
-                    "files": text(harness.diff(run_id, stat_only=True), 20_000),
+                shown: dict[str, Any] = {
+                    "files": [{"kind": c.kind, "path": safe(c.path, 500)} for c in harness.changes(run_id)],
                     "diff": text(harness.diff(run_id), MAX_DIFF_CHARS),
                 }
             except (OrbisError, OSError) as exc:  # a file can vanish while an agent still works
-                return {"files": "", "diff": "", "error": safe(exc, 300)}
+                return {"files": [], "diff": "", "error": safe(str(exc), 300)}
+            try:
+                plan = harness.plan_apply(run_id)
+                if plan.changes:
+                    shown["save"] = {"folder": str(plan.folder), "plan": _fingerprint(plan)}
+            except (OrbisError, OSError) as exc:
+                shown["cannot_save"] = safe(str(exc), 300)
+            return shown
+
+    def _save(self, run_id: str, body: Any) -> Response:
+        """Copies exactly the changes whose fingerprint the page sends back, after all checks of ``apply``."""
+        seen = body.get("plan") if isinstance(body, dict) else None
+        with self._saving, self._harness() as harness:
+            try:
+                plan = harness.plan_apply(harness.store.get_run(run_id).run_id)
+                if seen != _fingerprint(plan):
+                    return Response(409, {"error": "This is not what you were shown. Look at it again."})
+                done = harness.apply(plan)
+            except (ApplyRefused, OSError) as exc:
+                return Response(409, {"error": text(f"Nothing more was saved: {exc}", 1000)})
+        return Response(200, {"saved": len(done), "folder": str(plan.folder)})
+
+    def _file(self, run_id: str, n: int) -> Response:
+        """One file that the agents wrote, by its place in the list of changes: never a path from outside."""
+        with self._harness() as harness:
+            workspace = (self.state_dir / "runs" / run_id / "workspace").resolve()
+            try:
+                changes = harness.changes(run_id)
+                path = workspace / changes[n].path
+                if (
+                    changes[n].after is None
+                    or path.is_symlink()
+                    or not path.resolve().is_relative_to(workspace)
+                ):
+                    raise IndexError
+                if path.stat().st_size > MAX_FILE_BYTES:
+                    return Response(413, {"error": f"This file is too large to save from here: {path}"})
+                data = path.read_bytes()
+            except (IndexError, OSError, OrbisError):
+                return Response(404, {"error": "there is no such file"})
+        return Response(200, {"name": path.name, "base64": base64.b64encode(data).decode("ascii")})
+
+
+def _fingerprint(plan: ApplyPlan) -> str:
+    what = [str(plan.folder), *([c.path, c.kind, c.before, c.after] for c in plan.changes)]
+    return hashlib.sha256(json.dumps(what).encode()).hexdigest()
 
 
 class PageServer:
     """The page's server, running beside the terminal that started it."""
 
-    def __init__(self, state_dir: Path, port: int = 0) -> None:
+    def __init__(self, state_dir: Path, port: int = 0, kit: Kit | None = None) -> None:
         folder = resources.files(__package__) / "page_files"
         pages = {path: Page(kind, (folder / name).read_bytes()) for path, (name, kind) in FILES.items()}
-        self.service = PageService(state_dir)
+        self.service = PageService(state_dir, kit)
         self.http = LocalServer(port, self.service.new_code(), self.service, pages)
         self._thread = threading.Thread(target=self.http.serve_forever, daemon=True, name="orbis-page")
 

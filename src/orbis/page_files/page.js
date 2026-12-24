@@ -3,7 +3,7 @@
 const $ = (id) => document.getElementById(id);
 const main = $("main");
 const KEY = "orbis-key";
-let key = null, task = null, chosen = null, view = null, tasksShown = "", timer = 0, turn = 0, late = 0, said = "";
+let key = null, task = null, chosen = null, view = null, tasksShown = "", timer = 0, turn = 0, late = 0, said = "", starting = false;
 
 function el(tag, more, ...inside) {
   const node = document.createElement(tag);
@@ -57,6 +57,7 @@ const EXPIRED = "This page isn't connected to ORBIS. Press Enter in the terminal
 function schedule(ms) { clearTimeout(timer); timer = setTimeout(refresh, ms); }
 async function refresh() {
   const mine = ++turn;
+  if (starting) return; // the form stays as it is while someone fills it in
   let wait = 3000;
   try {
     if (task) {
@@ -89,7 +90,7 @@ async function refresh() {
 document.addEventListener("visibilitychange", () => { if (!document.hidden && key) refresh(); });
 
 function open(id) {
-  task = id; chosen = null; view = null; tasksShown = ""; said = "";
+  starting = false; task = id; chosen = null; view = null; tasksShown = ""; said = "";
   history.replaceState(null, "", id ? `/#${id}` : "/");
   refresh();
 }
@@ -101,7 +102,8 @@ function drawTasks(tasks) {
     el("b", { class: toneClass(t.tone) }, t.state),
     el("span", { class: "what" }, el("b", null, t.objective || t.name || t.id), el("span", { class: "soft" }, `${t.name || t.id}, first agent ${t.agent || "unknown"}`)),
     el("span", { class: "soft" }, when(t.started)))));
-  main.replaceChildren(el("h1", null, "Your tasks"), el("p", { class: "soft" }, "Tasks that you start in the terminal appear here by themselves."),
+  main.replaceChildren(el("h1", null, "Your tasks"), el("p", { class: "soft" }, "Tasks that you start in a terminal appear here too."),
+    el("p", null, el("button", { type: "button", class: "plain main", "data-key": "new", click: openStart }, "Start a task")),
     rows.length ? el("ul", { class: "tasks" }, ...rows)
       : el("div", { class: "box" }, el("h2", null, "No tasks yet"), el("p", null, "Run this in a terminal to see a small team work, free and offline:"), el("pre", null, "orbis demo")));
 }
@@ -257,23 +259,45 @@ function map(v, agent) {
   return box;
 }
 
-const CHANGE = { A: "New", M: "Changed", D: "Deleted" };
-function fileList(files) {
-  const lines = files.split("\n").filter(Boolean);
-  if (!lines.length) return el("p", null, "No file was changed.");
-  return el("ul", null, ...lines.map((l) => el("li", null, el("b", null, CHANGE[l[0]] || l[0]), ` ${l.slice(1).trim()}`)));
-}
+const CHANGE = { added: "New", modified: "Changed", deleted: "Deleted" };
 function changesBox(v) {
   const box = el("section", { class: "changes", "data-task": v.id, "data-version": v.version }, el("h2", null, "Files"));
   const button = el("button", { type: "button", class: "plain", "data-key": "changes", click: async () => {
     button.disabled = true;
-    try {
-      const { files, diff, error } = await ask(`/api/tasks/${v.id}/changes`);
-      button.replaceWith(error ? el("p", null, error) : el("div", null, fileList(files), diff ? el("details", null, el("summary", null, "Line by line"), el("pre", { tabindex: "0" }, diff)) : ""));
-    } catch { button.disabled = false; notice("ORBIS doesn't answer. If you closed it, run orbis open again."); }
+    try { button.replaceWith(fileList(v, await ask(`/api/tasks/${v.id}/changes`))); }
+    catch { button.disabled = false; notice("ORBIS doesn't answer. If you closed it, run orbis open again."); }
   } }, "Show what the agents wrote");
-  box.append(el("p", { class: "soft" }, "Agents work in a copy. Your own folder changes only if you say so in the terminal."), button);
+  box.append(el("p", { class: "soft" }, v.saved ? `Saved into ${v.saved}.` : "Agents work in a copy. Your own folder changes only if you save the result there."), button);
   return box;
+}
+function fileList(v, got) {
+  if (got.error) return el("p", null, got.error);
+  if (!got.files.length) return el("p", null, "No file was changed.");
+  const row = (f, n) => el("li", { class: "row" }, el("span", null, el("b", null, CHANGE[f.kind]), ` ${f.path}`),
+    v.finished && f.kind !== "deleted" ? el("button", { type: "button", class: "small", "aria-label": `Download ${f.path}`, click: () => download(v.id, n) }, "Download") : "");
+  const box = el("div", null, el("ul", null, ...got.files.map(row)),
+    el("details", null, el("summary", null, "Line by line"), el("pre", { tabindex: "0" }, got.diff)));
+  if (got.save && !v.saved) {
+    const save = el("button", { type: "button", class: "plain main", click: async () => {
+      save.disabled = true;
+      try { said = `Saved into ${(await ask(`/api/tasks/${v.id}/save`, "POST", key, { plan: got.save.plan })).folder}.`; }
+      catch (error) { said = error.message; }
+      refresh();
+    } }, "Save these changes");
+    box.append(el("p", { class: "below" }, "They will be copied into ", el("b", null, got.save.folder), "."), save);
+  } else if (v.finished && !v.saved && v.tone !== "good") {
+    box.append(el("p", { class: "soft below" }, "This task did not pass its checks, so its files can't be saved into your folder. You can download them."));
+  }
+  return box;
+}
+async function download(id, n) {
+  try {
+    const file = await ask(`/api/tasks/${id}/files/${n}`);
+    const bytes = Uint8Array.from(atob(file.base64), (c) => c.charCodeAt(0));
+    const url = URL.createObjectURL(new Blob([bytes], { type: "application/octet-stream" }));
+    el("a", { href: url, download: file.name }).click();
+    setTimeout(() => URL.revokeObjectURL(url), 10000);
+  } catch (error) { notice(error.message); }
 }
 
 setInterval(drawClock, 1000);

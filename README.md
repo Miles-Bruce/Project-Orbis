@@ -650,6 +650,9 @@ orbis open examples/genesis/task.yaml --agent examples/genesis/agents/planner.ya
   --policy examples/genesis/policy.yaml --script examples/genesis/script.yaml
 ```
 
+On the page, "Start a task" offers the task files of the folder where you ran the command, or a form for a new one. You see the
+whole task and the most it can cost before it starts. A result that passed its checks can be saved into your folder.
+
 Tasks that you start with `orbis run` appear on the page as well, but ask in their terminal.
 [What comes next](docs/milestone-10.md).
 

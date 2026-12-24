@@ -103,6 +103,7 @@ from .programs import (
 from .project import (
     ApplyPlan,
     ApplyRefused,
+    Change,
     apply_changes,
     as_changes,
     check_apply,
@@ -263,15 +264,23 @@ class Harness:
             raise ApplyRefused(f"run {run_id} has no record of its starting files")
         return started.payload
 
-    def diff(self, run_id: str, *, stat_only: bool = False) -> str:
-        """What the run changed in its workspace: one line per file, then line-by-line differences."""
+    def changes(self, run_id: str) -> tuple[Change, ...]:
+        """The files that the run changed in its workspace, in a fixed order."""
         run_id = self.store.find_run(run_id).run_id
         start = self._started(run_id)["start_files"]
         workspace = self.state_dir / "runs" / run_id / "workspace"
         now = workspace_hashes(workspace.resolve()) if workspace.is_dir() else {}
-        changes = as_changes(start, workspace_changes(start, now))
+        return tuple(as_changes(start, workspace_changes(start, now)))
+
+    def diff(self, run_id: str, *, stat_only: bool = False) -> str:
+        """What the run changed in its workspace: one line per file, then line-by-line differences."""
+        run_id = self.store.find_run(run_id).run_id
+        workspace = self.state_dir / "runs" / run_id / "workspace"
         return render_diff(
-            changes, self.state_dir / "runs" / run_id / "original", workspace, stat_only=stat_only
+            self.changes(run_id),
+            self.state_dir / "runs" / run_id / "original",
+            workspace,
+            stat_only=stat_only,
         )
 
     def plan_apply(self, run_id: str) -> ApplyPlan:

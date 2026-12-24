@@ -36,6 +36,7 @@ from .contracts import (
 from .desk import Desk, Job
 from .errors import ContractError, OrbisError, ResumeRefused, RunNotFound
 from .harness import Harness, RunResult, default_state_dir
+from .kit import Kit
 from .live import LiveDisplay, LiveView, Screen, can_redraw
 from .local_http import ADDRESS
 from .mcp import inspect_server, tool_pin
@@ -788,23 +789,23 @@ def cmd_a2a_serve(args: argparse.Namespace) -> int:
 def cmd_open(args: argparse.Namespace) -> int:
     """The page (M10). Without a terminal to press Enter in, it runs until it is stopped."""
     state_dir = Path(args.state_dir or default_state_dir()).resolve()
-    if (args.task is None) != (args.agent is None):
+    folder = args.task if args.task is not None and args.task.is_dir() else None
+    task_file = args.task if folder is None else None
+    if (task_file is None) != (args.agent is None):
         raise ContractError("to start a task, give both: orbis open <task file> --agent <agent file>")
+    # Mistakes in the files are told here, before the page opens.
+    policy, script = _load_policy(args), args.script
+    agents = AgentRegistry.load(policy, _policy_path(args).parent)
     job = None
-    if args.task is not None:  # mistakes in the files are told here, before the page opens
-        policy, script = _load_policy(args), args.script
+    if task_file is not None:
         if script is not None:
             ScriptedAdapter.from_file(script)
-        job = Job(
-            load_task(args.task),
-            load_genome(args.agent),
-            policy,
-            AgentRegistry.load(policy, _policy_path(args).parent),
-            (lambda: ScriptedAdapter.from_file(script)) if script is not None else None,
-        )
+        adapter = (lambda: ScriptedAdapter.from_file(script)) if script is not None else None
+        job = Job(load_task(task_file), load_genome(args.agent), policy, agents, adapter)
+    kit = Kit((folder or Path.cwd()).resolve(), policy, agents, state_dir)
     with Store(state_dir) as store:
         store.mark_interrupted_runs()
-    with PageServer(state_dir, args.port) as page:
+    with PageServer(state_dir, args.port, kit) as page:
         _print("Your tasks and agents, in the browser. Only this computer can open the page.")
         if job is not None:
             _print(f"Started task {page.start(job)}. It asks its questions on the page.")
@@ -1292,7 +1293,12 @@ def build_parser() -> argparse.ArgumentParser:
     p.set_defaults(func=cmd_status)
 
     p = sub.add_parser("open", help="watch your tasks and agents in the browser, on this computer only")
-    p.add_argument("task", type=Path, nargs="?", help="also start this task, and answer its questions there")
+    p.add_argument(
+        "task",
+        type=Path,
+        nargs="?",
+        help="a task to start at once, or the folder whose tasks the page offers (default: this folder)",
+    )
     p.add_argument("--agent", type=Path, help="the task's agent (YAML)")
     p.add_argument(
         "--script", type=Path, help="the task's scripted model, instead of a real one (free, offline)"

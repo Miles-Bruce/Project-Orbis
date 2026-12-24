@@ -1,7 +1,7 @@
 # Milestone 10: a page to watch and steer your agents
 
-> Status: **chosen by the owner on 2026-12-24** (D-032). Steps 1 and 2, watching and answering, are built and not
-> merged. Steps 3 and 4 are not built. Open decision 3 waits for the owner.
+> Status: **chosen by the owner on 2026-12-24** (D-032). Steps 1 to 3, watching, answering and starting, are
+> built and not merged. Step 4 is not built. Open decision 3 waits for the owner.
 
 ## Status: step 1, 2026-12-24
 
@@ -28,6 +28,24 @@ stops the task that was started with the page.
 
 Tested in `tests/test_page.py` with a team of scripted agents: yes, no, silence, an old button, another page's request, and
 stopping while a question is open. The page itself was tried by hand in Chromium on Linux, at 360 and 1200 pixels.
+
+## Status: step 3, 2026-12-24
+
+**Starting.** "Start a task" offers the task and agent files of the folder where you run `orbis open` (or that you name:
+`orbis open my-folder`), or a form for a new task. "Check it" shows the whole Task Contract, the tools, the limits and the most
+it can cost. "Start it" starts exactly that, once, even if the file changes in between. At most three tasks at a time.
+
+**Saving.** A finished task shows its files. Each can be downloaded. If the task worked on a copy of one of your folders and
+passed its checks, "Save these changes" copies them there, after the same checks as `orbis apply`. If the folder or the
+result is no longer what you were shown, nothing is copied.
+
+- The page can only name files that ORBIS found in that folder, never a path of its own.
+- The policy comes from `--policy` or the state folder. A policy file that lies among the tasks is not used, because a
+  downloaded folder could then give itself rights.
+- The form is simple on purpose: one file to make, and texts that must stand in it. For more, write a task file.
+
+Tested in `tests/test_page.py`, and by hand in Chromium on Linux: a task file, a new task on a copy of a folder, download and
+saving. Not tested: a real AI model, other browsers, a browser on Windows.
 
 ## The idea in one minute
 

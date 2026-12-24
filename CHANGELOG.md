@@ -15,6 +15,7 @@ page in the browser ([plan](docs/milestone-10.md)).
 - `orbis open` shows your tasks and their agents in the browser: who works on what, who waits for whose files, the checks
   and the results. Only this computer can open the page.
 - `orbis open task.yaml --agent agent.yaml` also starts that task. You answer its questions on the page and can stop it there.
+- The page can also start tasks, from the files of a folder or from a form, and save a checked result into your folder.
 - The tool `run_python` and the policy section `sandbox`: an agent can run its Python program in a closed box, on a copy
   of the task's files, without network. Off by default, and you approve each program unless you decide otherwise.
 - The check `program_output`: ORBIS runs the agent's program on inputs of the task and compares what it prints.
