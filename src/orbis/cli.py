@@ -15,7 +15,7 @@ from collections.abc import Callable, Iterator, Sequence
 from pathlib import Path
 from typing import Any
 
-from . import __version__, compare, created, demo, propose, skills
+from . import __version__, compare, created, demo, propose, skills, starter
 from .a2a_server import CARD_PATH, build_server
 from .approvals import TerminalApprover
 from .bundle import BundleError, verify_bundle
@@ -152,6 +152,18 @@ def _print_wrapped(text: str, first: str = "", rest: str = "") -> None:
         )
 
 
+def cmd_new(args: argparse.Namespace) -> int:
+    folder: Path = args.folder
+    starter.create(folder)
+    print(f"created {_safe(folder)} with {', '.join(starter.FILES)}\n")
+    print("Try it now, free and offline (the agent's answers are written in advance):")
+    if folder.resolve() != Path.cwd():
+        print(f'  cd "{_safe(folder)}"' if " " in str(folder) else f"  cd {_safe(folder)}")
+    print("  orbis run task.yaml --agent agent.yaml --policy policy.yaml --script script.yaml\n")
+    print("Then read README.md there: how to use a real model, and how to make the agent your own.")
+    return 0
+
+
 def cmd_demo(args: argparse.Namespace) -> int:
     state_dir = Path(args.state_dir or default_state_dir())
     start = time.time()
@@ -189,8 +201,8 @@ def cmd_compare(args: argparse.Namespace) -> int:
     given = compare.load(args.suite, args.old, args.new)
     if bool(args.old_scripts) != bool(args.new_scripts):
         raise ContractError("--old-scripts and --new-scripts go together")
-    if args.out and args.out.exists():
-        raise ContractError(f"{args.out} exists already; choose a new file")
+    if args.out:
+        _new_file(args.out)
     scripts = compare.load_scripts(given, args.old_scripts, args.new_scripts) if args.old_scripts else None
     with _harness(args, agents=True) as harness:
         notes = sys.stderr if args.json else sys.stdout
@@ -215,17 +227,28 @@ def cmd_compare(args: argparse.Namespace) -> int:
 
         report = compare.run(harness, given, scripts=scripts, on_row=show)
     text = json.dumps(report, indent=2)
-    if args.out:
-        with args.out.open("x", encoding="utf-8") as file:
-            file.write(text + "\n")
+    # Shown first: after hours of runs, the result must not depend on a file that can't be written.
     _print(text if args.json else "\n" + "\n".join(compare.render(report)))
+    if args.out:
+        try:
+            with args.out.open("x", encoding="utf-8") as file:
+                file.write(text + "\n")
+        except OSError as exc:
+            raise ContractError(f"the report could not be written to {args.out}: {exc.strerror}") from None
     return 0
+
+
+def _new_file(path: Path) -> None:
+    """Checked before the first run, not after the last one."""
+    if path.exists():
+        raise ContractError(f"{path} exists already; choose a new file")
+    if not path.parent.is_dir():
+        raise ContractError(f"the folder {path.parent} doesn't exist")
 
 
 def cmd_propose(args: argparse.Namespace) -> int:
     given = propose.load(args.suite, args.agent, args.by)
-    if args.out.exists():
-        raise ContractError(f"{args.out} exists already; choose a new file")
+    _new_file(args.out)
     if args.scripts:
         propose.load_scripts(given, args.scripts)
     with _harness(args, agents=True) as harness:
@@ -1041,6 +1064,10 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--plain", action="store_true", help="print lines instead of the live view")
     p.set_defaults(func=cmd_demo)
 
+    p = sub.add_parser("new", help="create a folder with a small working agent, to change into your own")
+    p.add_argument("folder", type=Path, help="the new folder, for example my-agent")
+    p.set_defaults(func=cmd_new)
+
     p = sub.add_parser("run", help="run a task with an agent")
     p.add_argument("task", type=Path, help="task contract (YAML)")
     p.add_argument("--agent", type=Path, required=True, help="agent genome (YAML)")
@@ -1295,6 +1322,24 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 2
     except OrbisError as exc:
         print(f"error: {_safe(exc)}", file=sys.stderr)
+        return 1
+    except BrokenPipeError:
+        # Whoever read the output stopped, as in `orbis status | head`. Python would complain once more
+        # when it empties its own buffers at the end, so those go nowhere.
+        os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
+        return 1
+    except OSError as exc:
+        where = f": {exc.filename}" if exc.filename is not None else ""
+        print(f"error: {_safe(exc.strerror or exc)}{_safe(where)}", file=sys.stderr)
+        return 1
+    except sqlite3.DatabaseError as exc:
+        print(f"error: ORBIS's own database can't be used: {_safe(exc)}", file=sys.stderr)
+        return 1
+    except UnicodeDecodeError:  # also from sqlite3, when a damaged database's own message isn't text
+        print(
+            "error: a file or ORBIS's own database holds bytes that aren't text; is it damaged?",
+            file=sys.stderr,
+        )
         return 1
     except KeyboardInterrupt:
         print("interrupted", file=sys.stderr)

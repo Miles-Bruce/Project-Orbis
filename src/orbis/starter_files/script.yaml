@@ -1,0 +1,26 @@
+# Answers written in advance, to try everything without an AI model. The first list forgets Tom on purpose,
+# so you can see ORBIS catch it. Not needed with a real model.
+orbis_script: "1"
+turns:
+  - text: I'll read the notes first.
+    tool_calls:
+      - {name: read_file, arguments: {path: notes.txt}}
+  - text: Now the list.
+    tool_calls:
+      - name: write_file
+        arguments:
+          path: todo.md
+          content: |
+            - [ ] Priya: update the website, by Friday
+            - [ ] Aisha: send the invoice to the customer, by Wednesday
+  - text: The to-do list is complete.
+  - text: One job was missing. I'll add it.
+    tool_calls:
+      - name: write_file
+        arguments:
+          path: todo.md
+          content: |
+            - [ ] Priya: update the website, by Friday
+            - [ ] Tom: call the printer about the flyers, on Tuesday
+            - [ ] Aisha: send the invoice to the customer, by Wednesday
+  - text: todo.md now lists all three jobs.

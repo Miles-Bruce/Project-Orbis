@@ -456,17 +456,20 @@ class MemoryStore:
                     "SELECT COUNT(*) FROM item_chunks WHERE item_id = ?", (item_id,)
                 ).fetchone()[0]
             )
-        return ItemInfo(
-            scope=scope,
-            name=name,
-            version=int(version),
-            size=int(size),
-            sha256=bytes(sha).hex(),
-            created_at=_iso(int(created_at)),
-            source=json.loads(source),
-            pieces=pieces,
-            versions=versions,
-        )
+        try:
+            return ItemInfo(
+                scope=scope,
+                name=name,
+                version=int(version),
+                size=int(size),
+                sha256=bytes(sha).hex(),
+                created_at=_iso(int(created_at)),
+                source=json.loads(source),
+                pieces=pieces,
+                versions=versions,
+            )
+        except (TypeError, ValueError, OverflowError, OSError) as exc:  # OSError: an impossible date
+            raise MemoryCorruption(f"{scope} {name!r}: its entry in the list is damaged ({exc})") from None
 
     def _dictionary(self, dict_id: int | None, cache: dict[int, bytes]) -> bytes | None:
         if dict_id is None:
@@ -1276,13 +1279,17 @@ class MemoryStore:
                     f"{scope}: {used:,} counted bytes and {versions} versions recorded, but its rows add up "
                     f"to {real_used:,} and {real_versions}"
                 )
-        report.problems += index.verify(self._conn, self._read_item)
+        try:
+            report.problems += index.verify(self._conn, self._read_item)
+        except (TypeError, ValueError) as exc:
+            report.problems.append(f"the search index can't be read ({exc})")
         for scope, name, version in self._conn.execute(
             "SELECT s.name, i.name, i.version FROM items i JOIN scopes s ON s.id = i.scope_id ORDER BY i.id"
         ).fetchall():
             report.items_checked += 1
             try:
                 self.read(scope, name, version)
+                self._info(scope, name, self._item_row(scope, name, version))
             except MemoryCorruption as exc:
                 report.problems.append(f"{scope} {name!r} version {version}: {exc}")
         return report

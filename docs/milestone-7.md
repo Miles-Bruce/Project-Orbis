@@ -53,7 +53,7 @@ second try luck may have 2.5%, on the fifth 1%. Otherwise, whoever tries twenty 
 A comparison that is stopped halfway is a try too.
 
 So a small improvement needs many runs or many tasks. `orbis compare` says beforehand when a suite is too small to
-ever show "better".
+ever show "better", and otherwise how much better a new version has to be to be noticed in 4 of 5 comparisons.
 
 ## What an improvement can never do
 

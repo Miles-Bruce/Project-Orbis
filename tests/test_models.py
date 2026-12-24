@@ -354,3 +354,13 @@ def test_anthropic_declares_its_possible_fallback_models() -> None:
     assert AnthropicAdapter("claude-haiku-5-5", client=client).fallback_models() == ()
     assert AnthropicAdapter("claude-opus-5-5", client=client, fallbacks=False).fallback_models() == ()
     assert AnthropicAdapter("claude-new-model", client=client).fallback_models() == (UNLISTED_FALLBACK,)
+
+
+def test_a_missing_key_is_noticed_before_the_run(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    for name in ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_PROFILE"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path))
+    monkeypatch.setenv("ANTHROPIC_CONFIG_DIR", str(tmp_path / "none"))
+    with pytest.raises(ModelError, match=r"no Anthropic credentials found.*orbis demo"):
+        AnthropicAdapter("claude-opus-5-5")

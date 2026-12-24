@@ -53,6 +53,23 @@ FALLBACK_TARGETS: dict[str, tuple[str, ...]] = {
 UNLISTED_FALLBACK = "(unlisted fallback model)"
 
 
+NO_CREDENTIALS = (
+    "no Anthropic credentials found: set ANTHROPIC_API_KEY or run `ant auth login`. "
+    "Without a key, try `orbis demo`, a --script, or a free local model"
+)
+
+
+def _has_credentials(client: Any) -> bool:
+    """Newer versions of the SDK notice a missing key only at the first request, as a ``TypeError``."""
+    names = {name.lower() for name in client.default_headers}
+    return bool(
+        {"x-api-key", "authorization"} & names
+        or client.api_key
+        or client.auth_token
+        or getattr(client, "credentials", None)
+    )
+
+
 class AnthropicAdapter(ModelAdapter):
     provider = "anthropic"
 
@@ -81,9 +98,9 @@ class AnthropicAdapter(ModelAdapter):
             try:
                 client = anthropic.Anthropic(max_retries=max_retries)
             except anthropic.AnthropicError as exc:
-                raise ModelError(
-                    f"no Anthropic credentials found: run `ant auth login` or set ANTHROPIC_API_KEY ({exc})"
-                ) from None
+                raise ModelError(f"{NO_CREDENTIALS} ({exc})") from None
+            if not _has_credentials(client):
+                raise ModelError(NO_CREDENTIALS)
         self.client = client
 
     def fallback_models(self) -> tuple[str, ...]:
