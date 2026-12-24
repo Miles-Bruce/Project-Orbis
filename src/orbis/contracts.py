@@ -792,6 +792,13 @@ class GenesisSettings(_Strict):
     ask_first: bool = Field(
         True, description="Show a person every team, with its new agents' instructions, before it starts."
     )
+    max_questions: int = Field(
+        0,
+        ge=0,
+        le=10,
+        exclude_if=lambda v: v == 0,
+        description="Questions each agent of a team may ask those whose work it builds on (M11). 0: none.",
+    )
 
 
 class SandboxSettings(_Strict):

@@ -15,6 +15,8 @@ Rules:
   task. A run granted ``delegate`` with no helper, or asking for a review that can't happen, is rejected.
 - Created agents (M8): only policy.genesis.planners may create them, from policy.genesis.template. They get
   low-risk tools only, and can't create or use agents themselves.
+- Questions (M11): an agent of a created team may ask those whose work it builds on, if policy.genesis has
+  max_questions. Nobody can grant ask_teammate in a file: the harness adds it.
 - Programs (M9): run_python and the check program_output need policy.sandbox, and the box must be installed.
 """
 
@@ -28,10 +30,12 @@ from .memory.agent_tools import MEMORY_TOOLS, MemoryAccess, memory_problems, res
 from .pricing import lookup_price, price_key
 from .programs import sandbox_problems
 from .team import (
+    ASK_TEAMMATE,
     CREATE_TEAM,
     AgentRegistry,
     GenesisAccess,
     Lineage,
+    QuestionAccess,
     TeamAccess,
     resolve_genesis,
     resolve_team,
@@ -48,6 +52,7 @@ class RunPlan:
     memory: MemoryAccess | None = None  # the memory scopes the run may use (None: no memory)
     team: TeamAccess | None = None  # the helpers the run may use (None: it can't delegate)
     genesis: GenesisAccess | None = None  # what the run may create a team from (None: nothing)
+    questions: QuestionAccess | None = None  # whom the run may ask (None: nobody)
 
 
 def resolve_plan(
@@ -60,6 +65,7 @@ def resolve_plan(
     model: str,
     agents: AgentRegistry | None = None,
     lineage: Lineage | None = None,
+    teammates: tuple[str, ...] = (),
 ) -> RunPlan:
     errors: list[str] = []
     notes: list[str] = []
@@ -136,6 +142,13 @@ def resolve_plan(
 
     errors += sandbox_problems(task, tuple(effective), policy)
 
+    if ASK_TEAMMATE in requested:
+        errors.append(f"{ASK_TEAMMATE} can't be granted in a file; see genesis.max_questions in the policy")
+    questions = None
+    if teammates and policy.genesis is not None and policy.genesis.max_questions:
+        questions = QuestionAccess(teammates, policy.genesis.max_questions)
+        effective = sorted([*effective, ASK_TEAMMATE])
+
     if errors:
         raise PolicyViolation("run rejected:\n  - " + "\n  - ".join(errors))
 
@@ -147,6 +160,7 @@ def resolve_plan(
         memory=memory,
         team=team,
         genesis=genesis,
+        questions=questions,
     )
 
 

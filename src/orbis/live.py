@@ -122,6 +122,15 @@ class LiveView:
         elif t == "model.response":
             row.tokens += int(p.get("input_tokens", 0)) + int(p.get("output_tokens", 0))
             row.cost += float(p.get("cost_usd", 0))
+        elif t == "question.asked":
+            row.turns += 1
+            row.state = f"asking {clean(p.get('piece'), 32)}"
+            self.say(row, f"asks {clean(p.get('piece'), 32)}: {clean(p.get('question'), 160)}")
+        elif t == "question.answered":
+            row.tokens += int(p.get("input_tokens", 0)) + int(p.get("output_tokens", 0))
+            row.cost += float(p.get("cost_usd", 0))
+            if p.get("answered"):
+                self.latest.append((clean(p.get("agent"), 24), f"answers: {clean(p.get('text'), 160)}"))
         elif t == "tool.requested":
             row.state = f"using {clean(p.get('name'), 40)}"
         elif t == "tool.completed":

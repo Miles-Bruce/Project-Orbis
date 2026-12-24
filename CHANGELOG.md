@@ -7,6 +7,11 @@ file formats, commands or the library API.
 
 ## [Unreleased]
 
+### Added
+
+- In a created team, an agent can ask the agent whose work it builds on (`ask_teammate`). That agent answers from its own
+  conversation. Off unless the policy sets `genesis.max_questions` ([plan](docs/milestone-11.md)).
+
 ## [0.7.0] - 2026-12-25
 
 Release notes: [docs/releases/v0.7.0.md](docs/releases/v0.7.0.md).

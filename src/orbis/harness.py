@@ -91,7 +91,7 @@ from .models import (
 )
 from .models.base import AssistantMessage, Message
 from .models.recording import RecordingAdapter, ReplayAdapter
-from .pricing import ModelUsage, estimate_cost, lookup_price
+from .pricing import ModelUsage, attempt_rates, estimate_cost, lookup_price, reply_caps
 from .programs import (
     RUN_PYTHON,
     FromRecording,
@@ -114,6 +114,7 @@ from .project import (
     save_originals,
     workspace_changes,
 )
+from .questions import AskTeammateTool, Teammate, ask, with_questions
 from .redaction import Redactor, valid_unicode
 from .review import label, run_review
 from .sandbox import SandboxError
@@ -228,7 +229,8 @@ class Harness:
         self.agents = agents or AgentRegistry()  # the team's agents (see AgentRegistry.load)
         # Operator-approved MCP tools join the registry; their servers start only when a run uses them.
         tools = with_memory_tools(with_mcp_tools(registry or default_registry(), self.policy), self.policy)
-        self.registry = with_create_team(with_delegate(with_run_python(tools, self.policy)), self.policy)
+        tools = with_create_team(with_delegate(with_run_python(tools, self.policy)), self.policy)
+        self.registry = with_questions(tools, self.policy)
         self.store = Store(self.state_dir, Redactor.from_env(self.policy.secret_names()))
 
     @classmethod
@@ -596,6 +598,9 @@ class _Run:
         self.lineage: Lineage | None = None  # set for a child run: who started it, and who is above
         self.parent: _Run | None = None
         self.piece: str | None = None  # the piece of a created team that a child works on
+        self.teammates: dict[str, Teammate] = {}  # by piece: the finished agents this one may ask (M11)
+        self.questions = 0  # asked so far
+        self.finished_as: Teammate | None = None  # of a piece that passed: what a question to it starts from
         self.tree = Tree(workers={genome.name})  # shared by every run under one root task
         self.children: list[dict[str, Any]] = []  # what each child run used (see charge_child)
         self.must_end_by = float("inf")  # a child's share of its parent's remaining time
@@ -746,6 +751,7 @@ class _Run:
                 model=self.model,
                 agents=self.h.agents,
                 lineage=self.lineage,
+                teammates=tuple(sorted(self.teammates)),
             )
             workspace = self.open_workspace()
             project: dict[str, Any] | None = None
@@ -791,7 +797,9 @@ class _Run:
         )
         self.deadline = min(time.monotonic() + plan.limits.timeout_seconds, self.must_end_by)
         first = UserMessage(
-            build_task_message(self.task, plan.tools, input_sizes, plan.memory, plan.team, plan.genesis)
+            build_task_message(
+                self.task, plan.tools, input_sizes, plan.memory, plan.team, plan.genesis, plan.questions
+            )
         )
         return self.drive(plan, workspace, _LoopState([first]))
 
@@ -898,13 +906,17 @@ class _Run:
 
     def record_child(self, child: _Run) -> None:
         """Put a finished child's recording into this run's own, if it is being recorded."""
-        if isinstance(self.adapter, RecordingAdapter) and child.recording_path is not None:
-            lines = child.recording_path.read_text(encoding="utf-8").split("\n")
+        if child.recording_path is not None:
+            self.embed_recording(child.recording_path, child.genome.name, child.piece)
+
+    def embed_recording(self, path: Path, agent: str, piece: str | None) -> None:
+        if isinstance(self.adapter, RecordingAdapter):
+            lines = path.read_text(encoding="utf-8").split("\n")
             self.adapter.record_extra(
                 "child_run",
                 {
-                    "agent": child.genome.name,
-                    **({"piece": child.piece} if child.piece else {}),
+                    "agent": agent,
+                    **({"piece": piece} if piece else {}),
                     "records": [json.loads(ln) for ln in lines if ln.strip()],
                 },
             )
@@ -1078,6 +1090,7 @@ class _Run:
             team=plan.team is not None,
             genesis=plan.genesis is not None,
             programs=RUN_PYTHON in plan.tools,
+            questions=plan.questions is not None,
         )
         messages = state.messages
         pending = state.pending
@@ -1218,6 +1231,18 @@ class _Run:
                 },
             )
             if passed:
+                if self.piece is not None:
+                    fallbacks = self.adapter.fallback_models()
+                    self.finished_as = Teammate(
+                        self.genome,
+                        system,
+                        tuple(messages),
+                        specs,
+                        context,
+                        self.provider,
+                        self.model,
+                        fallbacks,
+                    )
                 return self.finish("succeeded")
             if self.reviews() or self.programs is not None:
                 self.check_stopped(plan)  # a check that was cancelled or ran out of time isn't a "no"
@@ -1228,19 +1253,8 @@ class _Run:
             append(UserMessage(verification_feedback(self.checks, self.attempts, limits.max_attempts)))
 
     def attempt_rates(self, prices: dict[str, tuple[float, float]]) -> list[tuple[float, float]]:
-        """Per-million-token (input, output) rates for every attempt one call could bill: the model
-        itself, plus the most expensive possible fallback if the adapter declares any."""
         assert self.adapter is not None
-        primary = lookup_price(prices, self.provider, self.model)
-        assert primary is not None  # governance rejects runs whose model has no price
-        rates = [primary]
-        fallbacks = self.adapter.fallback_models()
-        if fallbacks:
-            own = [v for k, v in prices.items() if k.startswith(self.provider + "/")]
-            top = (max(v[0] for v in own), max(v[1] for v in own))
-            candidates = [lookup_price(prices, self.provider, m) or top for m in fallbacks]
-            rates.append((max(r[0] for r in candidates), max(r[1] for r in candidates)))
-        return rates
+        return attempt_rates(prices, self.provider, self.model, self.adapter.fallback_models())
 
     def reply_limit(
         self, limits: ResolvedLimits, prices: dict[str, tuple[float, float]], context: int
@@ -1252,18 +1266,12 @@ class _Run:
         rates = self.attempt_rates(prices)
         n = len(rates)
         tokens_left = limits.max_tokens - (self.input_tokens + self.output_tokens)
-        token_cap = (tokens_left - n * context) // n
-        cost_left = limits.max_cost_usd - self.cost
-        input_cost = context * sum(r[0] for r in rates) / 1_000_000
-        output_rate = sum(r[1] for r in rates) / 1_000_000
-        if output_rate > 0:
-            cost_cap = int((cost_left - input_cost) / output_rate)
-        else:
-            cost_cap = wanted if input_cost <= cost_left else -1
-        allowed = min(wanted, token_cap, cost_cap)
+        token_cap, cost_cap = reply_caps(rates, context, tokens_left, limits.max_cost_usd - self.cost)
+        allowed = int(min(wanted, token_cap, cost_cap))
         if allowed < min(MIN_REPLY_TOKENS, wanted):
             if cost_cap <= token_cap:
-                worst = input_cost + min(wanted, MIN_REPLY_TOKENS) * output_rate
+                reply = min(wanted, MIN_REPLY_TOKENS)
+                worst = sum(context * r[0] + reply * r[1] for r in rates) / 1_000_000
                 self.limit_exceeded("max_cost_usd", round(self.cost, 6), limits.max_cost_usd)
                 raise _Stop(
                     "budget_exceeded",
@@ -1291,8 +1299,13 @@ class _Run:
             )
         return allowed
 
-    def account(self, usage: tuple[ModelUsage, ...], prices: dict[str, tuple[float, float]]) -> None:
-        estimate = estimate_cost(prices, self.provider, usage)
+    def account(
+        self,
+        usage: tuple[ModelUsage, ...],
+        prices: dict[str, tuple[float, float]],
+        provider: str | None = None,
+    ) -> None:
+        estimate = estimate_cost(prices, provider or self.provider, usage)
         self.step_cost = estimate.usd
         self.cost += estimate.usd
         self.cost_conservative = self.cost_conservative or estimate.conservative
@@ -1797,7 +1810,8 @@ class _Run:
         repeat = call.name in self.reapprove
         if tool.risk == "sensitive" or repeat:
             if team is not None:
-                details = describe_team(team)
+                genesis = self.policy.genesis
+                details = describe_team(team, genesis.max_questions if genesis is not None else 0)
             else:
                 try:
                     details = tool.approval_details(args, ctx)
@@ -1825,6 +1839,8 @@ class _Run:
                 outcome = run_delegate(self, call.id, args, plan, ctx)
             elif team is not None:
                 outcome = run_team(self, call.id, team, plan, ctx)
+            elif isinstance(tool, AskTeammateTool):
+                outcome = ask(self, call.id, args, plan, lambda t: _utf8(t) + MESSAGE_OVERHEAD_TOKENS)
             else:
                 outcome = call_with_timeout(lambda: tool.run(args, ctx), wait)
         except Refused as exc:

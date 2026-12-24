@@ -25,6 +25,7 @@ from .tools import ToolRegistry
 
 DELEGATE = "delegate"
 CREATE_TEAM = "create_team"  # M8, see orbis.genesis
+ASK_TEAMMATE = "ask_teammate"  # M11, see orbis.questions
 REVIEW_TOOLS = ("read_file", "write_file")  # all a reviewer gets
 
 
@@ -142,6 +143,14 @@ def resolve_team(
 
 
 @dataclass(frozen=True)
+class QuestionAccess:
+    """Whom an agent of a created team may ask (M11)."""
+
+    pieces: tuple[str, ...]
+    most: int
+
+
+@dataclass(frozen=True)
 class GenesisAccess:
     """What a planner may make a team from (M8)."""
 
@@ -177,11 +186,13 @@ def resolve_genesis(
     for name in template.tools:
         if name not in known:
             problems.append(f"genesis.template asks for the unknown tool {name!r}")
-        elif name in (DELEGATE, CREATE_TEAM, *MEMORY_TOOLS) or known.get(name).risk != "low":
+        elif name in (DELEGATE, CREATE_TEAM, ASK_TEAMMATE, *MEMORY_TOOLS) or known.get(name).risk != "low":
             problems.append(f"genesis.template can't have {name!r}: created agents get low-risk tools only")
     usable = tuple(t for t in template.tools if t in task.allowed_tools and _permits(policy, t))
     if not usable:
         problems.append("the task and the policy allow none of the tools in genesis.template")
+    if genesis.max_questions and not _permits(policy, ASK_TEAMMATE):
+        problems.append(f"genesis.max_questions needs {ASK_TEAMMATE!r} in the policy's allowed_tools")
     provider, model = template.model.provider, template.model.model
     if provider not in policy.allowed_providers:
         problems.append(f"genesis.template uses the model provider {provider!r}, which the policy forbids")
