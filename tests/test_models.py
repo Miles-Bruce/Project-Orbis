@@ -351,6 +351,11 @@ def test_anthropic_declares_its_possible_fallback_models() -> None:
         "claude-opus-5",
         "claude-opus-4-8",
     )
+    assert AnthropicAdapter("claude-opus-5-6", client=client).fallback_models() == (
+        "claude-opus-5-5",
+        "claude-opus-5",
+        "claude-opus-4-8",
+    )
     assert AnthropicAdapter("claude-haiku-5-5", client=client).fallback_models() == ()
     assert AnthropicAdapter("claude-opus-5-5", client=client, fallbacks=False).fallback_models() == ()
     assert AnthropicAdapter("claude-new-model", client=client).fallback_models() == (UNLISTED_FALLBACK,)

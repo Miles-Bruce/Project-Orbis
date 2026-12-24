@@ -40,13 +40,16 @@ _STOP_REASONS: dict[str, StopReason] = {
 }
 
 
-# Documented server-side fallback targets per requested model (checked 2026-12-12). Anthropic says the
+# Documented server-side fallback targets per requested model (checked 2026-12-24). Anthropic says the
 # list may grow; a model not listed here is budgeted at the highest known Anthropic price, and any
 # model that actually answers is costed from the API's per-attempt usage either way.
 FALLBACK_TARGETS: dict[str, tuple[str, ...]] = {
+    "claude-opus-5-6": ("claude-opus-5-5", "claude-opus-5", "claude-opus-4-8"),
     "claude-opus-5-5": ("claude-opus-5", "claude-opus-4-8"),
-    "claude-fable-5-2": ("claude-opus-5", "claude-opus-4-8"),
+    "claude-fable-5-2": ("claude-fable-5-1", "claude-opus-5", "claude-opus-4-8"),
+    "claude-fable-5-1": ("claude-opus-5", "claude-opus-4-8"),
     "claude-opus-5": ("claude-opus-4-8",),
+    "claude-sonnet-5-6": ("claude-sonnet-5-5", "claude-sonnet-5"),
     "claude-sonnet-5-5": ("claude-sonnet-5",),
     "claude-haiku-5-5": (),  # no server-side fallback for this model
 }
