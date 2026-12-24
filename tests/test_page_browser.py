@@ -2,8 +2,8 @@
 what hostile text, another website or a hasty key can do.
 
 Needs Playwright, which only CI installs; without it these tests are skipped. ``ORBIS_TEST_NEEDS_BROWSER=1``
-turns that into a failure. ``ORBIS_TEST_BROWSER_KIND`` picks chromium (as if not set), msedge, firefox or webkit, and
-``ORBIS_TEST_BROWSER`` can name the file of a browser that is already on the computer."""
+turns that into a failure. ``ORBIS_TEST_BROWSER_KIND`` picks chromium (as if not set), msedge, firefox or
+webkit, and ``ORBIS_TEST_BROWSER`` can name the file of a browser that is already on the computer."""
 
 from __future__ import annotations
 
