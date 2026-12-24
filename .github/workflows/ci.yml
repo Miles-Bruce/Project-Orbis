@@ -7,7 +7,6 @@ on:
 
 permissions:
   contents: read
-  actions: read  # to fetch the sandbox's Python, which sandbox-python.yml built
 
 # A newer push to the same branch cancels the older run, to save CI minutes.
 concurrency:
@@ -51,12 +50,8 @@ jobs:
       - name: Type check
         run: python -m mypy
       # Built from Python's own source by sandbox-python.yml. ORBIS refuses it if it is any other file.
-      - name: Get the sandbox's Python
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          gh run download 51466716012 --name orbis-sandbox-python --dir "${{ runner.temp }}/box"
-          python -m orbis sandbox install --file "${{ runner.temp }}/box/orbis-python-3.14.11-wasi.zip"
+      - name: Get the sandbox's Python, as a user does
+        run: python -m orbis sandbox install
       - name: Try to break out of the sandbox
         run: python -m orbis sandbox test
       - name: Tests (no network, no paid API calls)

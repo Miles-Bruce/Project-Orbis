@@ -3,6 +3,8 @@
 `orbis open` opens a page in your browser. It runs on your computer only, needs no account, and sends nothing anywhere.
 Close it with Ctrl+C in the terminal.
 
+*Newer than v0.6.1. Until the next version, [install ORBIS from a copy of the repository](../README.md#install).*
+
 ## Try it, free and offline
 
 The agents' answers are written in advance, so no AI model is needed.
