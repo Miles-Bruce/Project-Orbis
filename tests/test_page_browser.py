@@ -24,7 +24,7 @@ from orbis.page import PageServer
 from orbis.team import AgentRegistry
 
 from .conftest import make_genome, make_task
-from .test_page import AGENT, SCRIPT, TASK, team_job
+from .test_page import AGENT, SCRIPT, TASK, run_genesis, team_job
 
 if os.environ.get("ORBIS_TEST_NEEDS_BROWSER"):
     from playwright import sync_api as pw
@@ -129,6 +129,19 @@ def test_a_question_waits_for_a_real_answer(tab: Any, server: PageServer) -> Non
     tab.wait_for_function(ENDED)
     assert tab.title().startswith("Done")
     assert tab.locator("#map button").count() == 9
+
+
+def test_the_talk_of_two_agents_can_be_read_at_both(tab: Any, server: PageServer, tmp_path: Path) -> None:
+    run_genesis(tmp_path / "state")
+    tab.goto(server.link())
+    tab.get_by_role("button", name="chair-offers").click()
+    tab.locator("#map").get_by_role("button", name="totals").click()
+    tab.get_by_text("Asked read-cedar (new:offer-reader):").wait_for()
+    tab.locator("#map").get_by_role("button", name="read-cedar").click()
+    tab.get_by_text("totals (new:cost-calculator) asked:").wait_for()
+    tab.get_by_text("Answer: Both. The offer says: all prices in US dollars.").wait_for()
+    if folder := os.environ.get("ORBIS_TEST_PICTURES"):
+        tab.screenshot(path=f"{folder}/talk.png", full_page=True)
 
 
 def test_stopping_takes_two_presses(tab: Any, server: PageServer) -> None:

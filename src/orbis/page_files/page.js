@@ -231,6 +231,11 @@ function agentBox(v, a) {
   if (a.purpose) box.append(el("p", { class: "text" }, a.purpose));
   if (parent) box.append(el("p", { class: "soft" }, `${a.created ? "Created" : "Started"} by ${label(parent)}${a.why ? `, because: ${a.why}` : "."}`));
   if (a.checks.length) box.append(el("ul", null, ...a.checks.map((c) => el("li", null, el("b", { class: c.passed ? "good" : "bad" }, c.passed ? "Passed" : "Failed"), ` ${c.what}`, c.passed || !c.detail ? null : el("div", { class: "soft text" }, c.detail)))));
+  if (a.talk.length) box.append(el("h3", null, "Questions"), el("ul", null, ...a.talk.map((t) => {
+    const other = v.agents.find((x) => x.id === t.with), name = other ? label(other) : "another agent";
+    return el("li", null, el("b", null, t.asks ? `Asked ${name}:` : `${name} asked:`), el("div", { class: "text" }, t.question),
+      t.answer ? el("div", { class: "soft text" }, `Answer: ${t.answer}`) : el("div", { class: "soft" }, "Waiting for the answer."));
+  })));
   const more = (name, text) => text ? el("details", { "data-key": `more:${name}` }, el("summary", null, name), el("p", { class: "text" }, text)) : "";
   box.append(more("Its job", a.root ? [v.objective, ...v.requirements.map((r) => `- ${r}`)].join("\n") : a.job), more("Its instructions", a.instructions), more("What it may use", a.tools.join(", ")));
   return box;

@@ -223,6 +223,15 @@ def test_a_team_that_made_its_own_agents(browser: Browser, tmp_path: Path) -> No
     }
     assert totals["instructions"] and totals["tools"] and all(c["passed"] for c in totals["checks"])
     assert shown["used"]["tokens"] == sum(a["tokens"] for a in shown["agents"])
+    # Both the one who asked and the one who answered show their talk.
+    (asked,), (answered,) = totals["talk"], agents["read-cedar"]["talk"]
+    assert asked["asks"] and asked["with"] == agents["read-cedar"]["id"] and "delivery" in asked["question"]
+    assert (
+        not answered["asks"] and answered["with"] == totals["id"] and answered["answer"].startswith("Both.")
+    )
+    assert [a["piece"] for a in agents.values() if a["talk"]] == ["read-cedar", "totals"]
+    said = [line["text"] for line in shown["log"] if line["who"] == "new:offer-reader"]
+    assert any(line.startswith("answers: Both.") for line in said)
     assert shown["problems"] == []
     same = browser.get(f"/api/tasks/{run.run_id}?seen={shown['version']}")
     assert same == {"version": shown["version"], "same": True}

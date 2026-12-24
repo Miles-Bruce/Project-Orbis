@@ -259,6 +259,7 @@ def _agent(
         "needs": [],
         "why": "",
         "created": False,
+        "talk": [],
     }
 
 
@@ -299,6 +300,25 @@ def _link(agents: list[dict[str, Any]], events: dict[str, list[Event]]) -> None:
                 if agent is not None:
                     agent["parent"] = run_id
                     agent["why"] = agent["why"] or text(p.get("reason"), 1000)
+    for agent in agents:
+        _talk(agent, by_id, events.get(agent["id"], []))
+
+
+def _talk(agent: dict[str, Any], by_id: dict[str, dict[str, Any]], own: list[Event]) -> None:
+    """The questions one agent asked (M11), shown with it and with the one that was asked."""
+    answers = {e.payload.get("call_id"): e.payload for e in own if e.type == "question.answered"}
+    asked = {by_id[n]["piece"]: by_id[n] for n in agent["needs"] if n in by_id}
+    for e in own:
+        if e.type != "question.asked":
+            continue
+        other, answer = asked.get(str(e.payload.get("piece"))), answers.get(e.payload.get("call_id"))
+        words = {
+            "question": text(e.payload.get("question"), 2000),
+            "answer": "" if answer is None else text(answer.get("text"), 2000) or "(no answer)",
+        }
+        agent["talk"].append({"with": other["id"] if other else "", "asks": True, **words})
+        if other is not None:
+            other["talk"].append({"with": agent["id"], "asks": False, **words})
 
 
 class PageService:

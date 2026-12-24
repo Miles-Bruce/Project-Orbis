@@ -1,6 +1,6 @@
 # Milestone 11: agents that ask each other
 
-> Status: **proposed** 2026-12-25. Step 1 is built, and it is off unless you switch it on. The owner hasn't decided about the plan yet.
+> Status: **proposed** 2026-12-25. Steps 1 and 2 are built, and it is off unless you switch it on. The owner hasn't decided about the plan yet.
 
 ## The idea in one minute
 
@@ -45,7 +45,7 @@ it, chats can go in circles, and a replay couldn't repeat them. Those reasons st
 | Step | What | State |
 |---|---|---|
 | 1 | Ask the agents you build on. Budget, trace, live view, record and replay | Built, tested with pre-written answers only |
-| 2 | An example that runs free and offline, and the questions and answers on the page of `orbis open` | |
+| 2 | An example that runs free and offline, and the questions and answers on the page of `orbis open` | Built: [examples/genesis](../examples/genesis/README.md) |
 | 3 | Ask the planner: "What did you mean by …?" It waits while its team works, so it can answer | |
 | 4 | The real test: the same large tasks, with and without questions, with a real model | Needs a free model on the owner's computer |
 

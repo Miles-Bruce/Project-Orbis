@@ -129,6 +129,10 @@ children:
               path: facts/cedar.md
               content: "price per chair: 99 USD\ndelivery: 200 USD, 2 weeks\nwarranty: 7 years\n"
       - text: "Careful: Cedar's prices are in US dollars, not euros. The offer gives no exchange rate."
+  - agent: new:offer-reader       # its answer to the first question of whoever works on "totals"
+    piece: "totals?1"
+    turns:
+      - text: "Both. The offer says: all prices in US dollars."
   - agent: new:cost-calculator
     piece: totals
     turns:
@@ -137,6 +141,10 @@ children:
           - {name: read_file, arguments: {path: facts/alder.md}}
           - {name: read_file, arguments: {path: facts/birch.md}}
           - {name: read_file, arguments: {path: facts/cedar.md}}
+      - text: I must know whether only the chairs are in dollars, or the delivery too.
+        tool_calls:
+          - name: ask_teammate
+            arguments: {piece: read-cedar, question: "Is the delivery of 200 in US dollars too, or only the price per chair?"}
       - tool_calls:
           - name: write_file
             arguments:

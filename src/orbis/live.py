@@ -130,7 +130,7 @@ class LiveView:
             row.tokens += int(p.get("input_tokens", 0)) + int(p.get("output_tokens", 0))
             row.cost += float(p.get("cost_usd", 0))
             if p.get("answered"):
-                self.latest.append((clean(p.get("agent"), 24), f"answers: {clean(p.get('text'), 160)}"))
+                self.say(Row(clean(p.get("agent"), 24)), f"answers: {clean(p.get('text'), 160)}")
         elif t == "tool.requested":
             row.state = f"using {clean(p.get('name'), 40)}"
         elif t == "tool.completed":

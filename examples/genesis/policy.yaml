@@ -9,3 +9,4 @@ genesis:
   max_parallel: 3
   max_share: 0.7                      # most of what is left that one round may use
   ask_first: true                     # show me every team before it starts
+  max_questions: 1                    # how often each may ask those whose work it builds on (0: never)
