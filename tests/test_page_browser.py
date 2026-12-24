@@ -2,7 +2,8 @@
 what hostile text, another website or a hasty key can do.
 
 Needs Playwright, which only CI installs; without it these tests are skipped. ``ORBIS_TEST_NEEDS_BROWSER=1``
-turns that into a failure. ``ORBIS_TEST_BROWSER`` can name a Chromium that is already on the computer."""
+turns that into a failure. ``ORBIS_TEST_BROWSER_KIND`` picks chromium (as if not set), msedge, firefox or
+webkit, and ``ORBIS_TEST_BROWSER`` can name the file of a browser that is already on the computer."""
 
 from __future__ import annotations
 
@@ -35,9 +36,13 @@ ENDED = "() => /^(Done|Failed|Cancelled)/.test(document.title)"
 
 
 @pytest.fixture(scope="module")
-def chromium() -> Iterator[Any]:
+def browser() -> Iterator[Any]:
+    kind = os.environ.get("ORBIS_TEST_BROWSER_KIND") or "chromium"
+    options: dict[str, Any] = {"executable_path": os.environ.get("ORBIS_TEST_BROWSER") or None}
+    if kind == "msedge":  # the Edge that is installed on the computer
+        kind, options = "chromium", {"channel": "msedge"}
     with pw.sync_playwright() as p:
-        browser = p.chromium.launch(executable_path=os.environ.get("ORBIS_TEST_BROWSER") or None)
+        browser = getattr(p, kind).launch(**options)
         yield browser
         browser.close()
 
@@ -58,16 +63,18 @@ def server(tmp_path: Path) -> Iterator[PageServer]:
 
 
 @pytest.fixture
-def tab(chromium: Any, server: PageServer) -> Iterator[Any]:
+def tab(browser: Any, server: PageServer) -> Iterator[Any]:
     """A tab with the page open. At the end: no script error, and nothing was fetched from anywhere else."""
-    context = chromium.new_context(viewport={"width": 1200, "height": 900})
+    context = browser.new_context(viewport={"width": 1200, "height": 900})
     page = context.new_page()
     page.set_default_timeout(20_000)
     own, errors, elsewhere = f"http://127.0.0.1:{server.http.port}/", [], []
     page.on("pageerror", lambda error: errors.append(str(error)))
 
-    def on_console(message: Any) -> None:  # a refused request is logged too, and may be part of a test
-        if message.type == "error" and not message.text.startswith("Failed to load resource"):
+    def on_console(message: Any) -> None:
+        # Not errors of the page: a refused request may be part of a test, and Firefox looks for an icon.
+        known = message.text.startswith("Failed to load resource") or "/favicon.ico" in message.text
+        if message.type == "error" and not known:
             errors.append(message.text)
 
     page.on("console", on_console)
@@ -222,9 +229,9 @@ def test_every_button_has_a_name_and_nothing_scrolls_sideways_on_a_phone(
     look()
 
 
-def test_a_used_link_opens_nothing_in_another_browser(chromium: Any, server: PageServer) -> None:
+def test_a_used_link_opens_nothing_in_another_browser(browser: Any, server: PageServer) -> None:
     link = server.link()
-    first, second = chromium.new_context().new_page(), chromium.new_context().new_page()
+    first, second = browser.new_context().new_page(), browser.new_context().new_page()
     first.goto(link)
     first.get_by_text("No tasks yet").wait_for()
     assert "#" not in first.url  # the code is gone from the address
@@ -233,7 +240,7 @@ def test_a_used_link_opens_nothing_in_another_browser(chromium: Any, server: Pag
     assert second.locator("main").inner_text() == ""
 
 
-def test_another_website_can_neither_read_nor_frame_the_page(chromium: Any, server: PageServer) -> None:
+def test_another_website_can_neither_read_nor_frame_the_page(browser: Any, server: PageServer) -> None:
     class Evil(BaseHTTPRequestHandler):
         def do_GET(self) -> None:
             self.send_response(200)
@@ -247,10 +254,12 @@ def test_another_website_can_neither_read_nor_frame_the_page(chromium: Any, serv
     evil = HTTPServer(("127.0.0.1", 0), Evil)
     threading.Thread(target=evil.serve_forever, daemon=True).start()
     try:
-        page = chromium.new_context().new_page()
+        page, asked = browser.new_context().new_page(), []
+        page.on("request", lambda r: asked.append(r.url))
         page.goto(f"http://127.0.0.1:{evil.server_port}/")
-        page.wait_for_timeout(300)
-        assert all("ORBIS" not in frame.content() for frame in page.frames)
+        page.wait_for_timeout(500)
+        orbis = [url for url in asked if url.startswith(f"http://127.0.0.1:{server.http.port}/")]
+        assert orbis == [f"http://127.0.0.1:{server.http.port}/"]  # shown, it would ask for its script too
         # Even with the real key, which it can't know.
         got = page.evaluate(
             """async ([address, key]) => {

@@ -13,8 +13,8 @@ reading, and its database connection refuses to write.
 |---|---|
 | Who gets in: `Host`, `Origin`, the key, a link that works once | `tests/test_page.py`, on every pull request |
 | What it shows: a created team, a question that waits, a failed task, a task whose process died, a changed trace | the same |
-| In a real browser (Chromium on Linux): hostile text stays text, nothing is loaded from elsewhere, no sideways scrolling at 360 pixels, the keyboard keeps its place while the page updates | `tests/test_page_browser.py`, on every pull request, with Playwright (D-033) |
-| Other browsers, a screen reader, a Windows browser | **not checked** |
+| In real browsers (Edge on Windows; Chromium, Firefox and WebKit, which Safari is made of, on Linux): hostile text stays text, nothing is loaded from elsewhere, no sideways scrolling at 360 pixels, the keyboard keeps its place while the page updates | `tests/test_page_browser.py`, on every pull request, with Playwright (D-033) |
+| Safari itself, a phone, a screen reader | **not checked** |
 
 ## Status: step 2, 2026-12-24
 
@@ -44,8 +44,8 @@ result is no longer what you were shown, nothing is copied.
   downloaded folder could then give itself rights.
 - The form is simple on purpose: one file to make, and texts that must stand in it. For more, write a task file.
 
-Tested in `tests/test_page.py`, and in Chromium on Linux in `tests/test_page_browser.py`: from an empty form to the saved file, with
-the mouse and with the keyboard alone. Not tested: a real AI model, other browsers, a browser on Windows.
+Tested in `tests/test_page.py`, and in four browsers in `tests/test_page_browser.py`: from an empty form to the saved file, with
+the mouse and with the keyboard alone. Not tested: a real AI model.
 
 ## The idea in one minute
 
@@ -115,7 +115,7 @@ Each step is its own pull request, and useful without the next one. The sizes ar
 ## Exit test
 
 1. The owner starts a task, approves a team and saves the result in the page alone, without help.
-2. In CI, in a real browser on Linux: the whole way from start to saved file, with scripted agents.
+2. In CI, in real browsers on Linux and Windows: the whole way from start to saved file, with scripted agents.
 3. In CI: every danger in the table above has a test that tries it.
 4. The page works with the keyboard alone, with a screen reader's names for all buttons, and at 360 pixels width.
 5. A finished task has the same trace, whether it was started in the terminal or on the page.
