@@ -32,6 +32,8 @@ the browser ([plan](docs/milestone-10.md)).
   says whether it holds.
 - The optional extra `sandbox` (`pip install "project-orbis[sandbox]"`), which adds the package `wasmtime`.
 
+- Prices for the newest Claude models: Opus 5.6, Sonnet 5.6 and Fable 5.1.
+
 ### Changed
 
 - Long runs are faster: a text that was already checked for secrets is not searched again at every checkpoint. What gets
@@ -40,6 +42,10 @@ the browser ([plan](docs/milestone-10.md)).
 
 ### Fixed
 
+- Claude Haiku 5.5 costs five times as much when a request is longer than 100,000 tokens. ORBIS now counts that, in the
+  estimate and in the cost limit.
+- If Claude Opus 5.6 or Fable 5.2 declines a request, Anthropic may let one more model answer than ORBIS knew. The cost
+  limit now covers it.
 - Two ORBIS programs that opened a new state folder at the same moment could fail with a database error.
 - ORBIS now needs pydantic 2.12 or newer, and `pip` takes care of it. v0.6.1 and older accepted versions from 2.7, but with
   those the fingerprints of task and policy files came out differently, so a recording from another computer was refused,

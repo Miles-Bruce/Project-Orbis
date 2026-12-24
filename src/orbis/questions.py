@@ -106,7 +106,7 @@ def ask(
     context = mate.context + tokens_of(message.text)
     spec, prices = mate.genome.model, run.policy.price_table()
     caps = reply_caps(
-        attempt_rates(prices, mate.provider, mate.model, mate.fallbacks),
+        attempt_rates(prices, mate.provider, mate.model, mate.fallbacks, context),
         context,
         int((limits.max_tokens - run.input_tokens - run.output_tokens) * SHARE),
         (limits.max_cost_usd - run.cost) * SHARE,

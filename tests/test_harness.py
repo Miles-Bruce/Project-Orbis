@@ -305,6 +305,24 @@ def test_cost_cap_holds_against_worst_case_replies_and_fallbacks(tmp_path: Path,
     assert "could be exceeded by the next model call" in result.reason
 
 
+def test_cost_cap_holds_when_long_prompts_cost_more(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from orbis import pricing
+
+    monkeypatch.setitem(pricing.LONG_PROMPTS, "greedy/main", (1_000, 5.0))
+    monkeypatch.setitem(pricing.LONG_PROMPTS, "greedy/backup", (1_000, 5.0))
+    price = {"input_per_mtok": 4.0, "output_per_mtok": 20.0}
+    policy = HarnessPolicy(
+        allowed_providers=["greedy"], prices={"greedy/main": price, "greedy/backup": price}
+    )
+    task = make_task(limits={"max_cost_usd": 1.0, "max_steps": 50, "max_tool_calls": 50})
+    adapter = _Greedy()
+    result = Harness(state_dir=tmp_path / "state", policy=policy).run(task, make_genome(), adapter=adapter)
+    assert result.status == "budget_exceeded" and result.cost_usd <= 1.0
+    # The higher price was really paid: the same tokens at the normal price would have cost less.
+    normal = (result.input_tokens * 4.0 + result.output_tokens * 20.0) / 1_000_000
+    assert result.cost_usd > normal * 1.5
+
+
 def test_token_cap_holds_against_worst_case_replies(tmp_path: Path) -> None:
     task = make_task(limits={"max_tokens": 60_000, "max_steps": 50, "max_tool_calls": 50})
     result, _, _ = _run(tmp_path, [{"tool_calls": [WRITE_HELLO], "output_tokens": 10**9}] * 50, task=task)
