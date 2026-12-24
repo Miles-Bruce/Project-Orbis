@@ -71,8 +71,10 @@ def tab(browser: Any, server: PageServer) -> Iterator[Any]:
     own, errors, elsewhere = f"http://127.0.0.1:{server.http.port}/", [], []
     page.on("pageerror", lambda error: errors.append(str(error)))
 
-    def on_console(message: Any) -> None:  # a refused request is logged too, and may be part of a test
-        if message.type == "error" and not message.text.startswith("Failed to load resource"):
+    def on_console(message: Any) -> None:
+        # Not errors of the page: a refused request may be part of a test, and Firefox looks for an icon.
+        known = message.text.startswith("Failed to load resource") or "/favicon.ico" in message.text
+        if message.type == "error" and not known:
             errors.append(message.text)
 
     page.on("console", on_console)
