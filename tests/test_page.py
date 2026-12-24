@@ -533,7 +533,7 @@ def test_what_starts_is_what_was_shown_and_only_once(desk: Browser, tmp_path: Pa
     ],
 )
 def test_the_page_can_only_start_what_the_folder_and_the_policy_offer(desk: Browser, wish: Any) -> None:
-    status, answer = desk.post("/api/prepare", {"agent": "agent.yaml", "script": "", **wish})
+    status, answer = desk.post("/api/prepare", {"agent": "agent.yaml", "script": "deep/script.yaml", **wish})
     if status == 200:  # a folder that the policy doesn't name is refused by the run itself
         assert wish.get("form", {}).get("root") == "nowhere"
         run_id = desk.post("/api/start", {"draft": answer["draft"]})[1]["task"]
@@ -604,7 +604,8 @@ def test_a_file_to_download_is_one_of_the_changes(desk: Browser, tmp_path: Path)
 
 def test_not_too_many_at_once(desk: Browser, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(desk.page.service.desk, "running", lambda: ["a", "b", "c"])
-    plan = desk.post("/api/prepare", {"agent": "agent.yaml", "task": "task.yaml"})[1]
+    wish = {"agent": "agent.yaml", "task": "task.yaml", "script": "deep/script.yaml"}
+    plan = desk.post("/api/prepare", wish)[1]
     assert desk.post("/api/start", {"draft": plan["draft"]})[0] == 409
 
 

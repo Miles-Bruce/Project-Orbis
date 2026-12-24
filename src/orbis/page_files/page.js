@@ -90,15 +90,28 @@ async function refresh() {
 document.addEventListener("visibilitychange", () => { if (!document.hidden && key) refresh(); });
 
 function open(id) {
+  moved = Boolean(document.activeElement && document.activeElement !== document.body);
   starting = false; task = id; chosen = null; view = null; tasksShown = ""; said = "";
   history.replaceState(null, "", id ? `/#${id}` : "/");
   refresh();
 }
 $("home").addEventListener("click", () => { if (key) open(null); });
 
+// After a redraw the keyboard stays where it was. After a change of view it goes on at the new heading.
+let moved = false;
+function settle(focus) {
+  if (focus) for (const b of main.querySelectorAll("[data-key]")) if (b.dataset.key === focus) b.focus({ preventScroll: true });
+  const heading = main.querySelector("h1");
+  if (!moved || !heading) return;
+  moved = false;
+  heading.setAttribute("tabindex", "-1");
+  heading.focus({ preventScroll: true });
+}
+
 function drawTasks(tasks) {
+  const focus = document.activeElement && document.activeElement.dataset.key;
   document.title = "ORBIS";
-  const rows = tasks.map((t) => el("li", null, el("button", { type: "button", click: () => open(t.id) },
+  const rows = tasks.map((t) => el("li", null, el("button", { type: "button", "data-key": `task:${t.id}`, click: () => open(t.id) },
     el("b", { class: toneClass(t.tone) }, t.state),
     el("span", { class: "what" }, el("b", null, t.objective || t.name || t.id), el("span", { class: "soft" }, `${t.name || t.id}, first agent ${t.agent || "unknown"}`)),
     el("span", { class: "soft" }, when(t.started)))));
@@ -106,6 +119,7 @@ function drawTasks(tasks) {
     el("p", null, el("button", { type: "button", class: "plain main", "data-key": "new", click: openStart }, "Start a task")),
     rows.length ? el("ul", { class: "tasks" }, ...rows)
       : el("div", { class: "box" }, el("h2", null, "No tasks yet"), el("p", null, "Run this in a terminal to see a small team work, free and offline:"), el("pre", null, "orbis demo")));
+  settle(focus);
 }
 
 function meter(label, used, most, show = number) {
@@ -138,7 +152,7 @@ function drawTask() {
     changes && changes.dataset.task === v.id && changes.dataset.version === v.version ? changes : changesBox(v));
   for (const d of main.querySelectorAll("details")) if (openDetails.includes(d.dataset.key)) d.open = true;
   $("log").scrollTop = logTop;
-  if (focus) for (const b of main.querySelectorAll("[data-key]")) if (b.dataset.key === focus) b.focus({ preventScroll: true });
+  settle(focus);
   drawClock();
 }
 function drawClock() {

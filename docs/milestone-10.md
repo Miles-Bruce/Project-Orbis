@@ -1,7 +1,7 @@
 # Milestone 10: a page to watch and steer your agents
 
 > Status: **chosen by the owner on 2026-12-24** (D-032). Steps 1 to 3, watching, answering and starting, are
-> built and not merged. Step 4 is not built. Open decision 3 waits for the owner.
+> built and not merged. Step 4 is left: a try by the owner.
 
 ## Status: step 1, 2026-12-24
 
@@ -13,7 +13,7 @@ reading, and its database connection refuses to write.
 |---|---|
 | Who gets in: `Host`, `Origin`, the key, a link that works once | `tests/test_page.py`, on every pull request |
 | What it shows: a created team, a question that waits, a failed task, a task whose process died, a changed trace | the same |
-| In a real browser (Chromium on Linux): hostile text stays text, nothing is loaded from elsewhere, no sideways scrolling at 360 pixels, the keyboard keeps its place while the page updates | **by hand, once,** with a throwaway script. It becomes a test in CI after open decision 3 |
+| In a real browser (Chromium on Linux): hostile text stays text, nothing is loaded from elsewhere, no sideways scrolling at 360 pixels, the keyboard keeps its place while the page updates | `tests/test_page_browser.py`, on every pull request, with Playwright (D-033) |
 | Other browsers, a screen reader, a Windows browser | **not checked** |
 
 ## Status: step 2, 2026-12-24
@@ -27,7 +27,7 @@ stops the task that was started with the page.
 - Tasks started with `orbis run` still ask in their terminal. The page says so.
 
 Tested in `tests/test_page.py` with a team of scripted agents: yes, no, silence, an old button, another page's request, and
-stopping while a question is open. The page itself was tried by hand in Chromium on Linux, at 360 and 1200 pixels.
+stopping while a question is open. A real browser does the same in `tests/test_page_browser.py`.
 
 ## Status: step 3, 2026-12-24
 
@@ -44,8 +44,8 @@ result is no longer what you were shown, nothing is copied.
   downloaded folder could then give itself rights.
 - The form is simple on purpose: one file to make, and texts that must stand in it. For more, write a task file.
 
-Tested in `tests/test_page.py`, and by hand in Chromium on Linux: a task file, a new task on a copy of a folder, download and
-saving. Not tested: a real AI model, other browsers, a browser on Windows.
+Tested in `tests/test_page.py`, and in Chromium on Linux in `tests/test_page_browser.py`: from an empty form to the saved file, with
+the mouse and with the keyboard alone. Not tested: a real AI model, other browsers, a browser on Windows.
 
 ## The idea in one minute
 
@@ -128,5 +128,5 @@ A browser for the tests is needed in CI only (Playwright, a development tool). O
 |---|---|---|
 | 1 | Build this next? | **Yes,** the owner chose it on 2026-12-24 |
 | 2 | Approve from the page? | **Yes,** from step 2. Otherwise you would have to go back to the terminal for each question |
-| 3 | Playwright as a development tool in CI? | **Yes.** Without a real browser we can't show that hostile text does nothing |
+| 3 | Playwright as a development tool in CI? | **Yes,** the owner agreed on 2026-12-24 (D-033) |
 | 4 | Phone or other computers? | **No.** That needs HTTPS, sign-in and a plan of its own |

@@ -64,6 +64,27 @@ jobs:
           ORBIS_TEST_NEEDS_BOX: "1"  # a missing box is a failure here, not a skipped test
         run: python -m pytest
 
+  # The page of `orbis open` (M10). Playwright is a tool for this job only: ORBIS doesn't need it (D-033).
+  page:
+    name: The page in a real browser
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: "3.13"
+      - name: Install ORBIS, Playwright and the browser that belongs to it
+        run: |
+          python -m pip install -q -e . "pytest>=8" "playwright==1.66.1"
+          python -m playwright install --with-deps --only-shell chromium
+      - name: Tests in the browser
+        env:
+          ORBIS_TEST_NEEDS_BROWSER: "1"  # a missing browser is a failure here, not a skipped test
+        run: python -m pytest tests/test_page_browser.py
+
   # What a new user does: install the built packages (not the source folder), then one command (M5's exit test).
   install:
     name: Clean install and demo / ${{ matrix.os }}
