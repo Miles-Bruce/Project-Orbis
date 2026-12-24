@@ -291,6 +291,14 @@ def test_a_team_that_points_at_itself_ends(tmp_path: Path) -> None:
         assert show_task(store, run.run_id)["id"] == run.run_id
 
 
+def test_a_task_that_never_began_has_no_files_to_show(browser: Browser, tmp_path: Path) -> None:
+    with Harness(state_dir=tmp_path) as h:
+        run = h.run(make_task(allowed_tools=["nothing_like_it"]), make_genome(), adapter=ScriptedAdapter([]))
+    assert run.status == "rejected"
+    assert browser.get(f"/api/tasks/{run.run_id}/changes")["error"]
+    assert browser.get(f"/api/tasks/{run.run_id}")["tone"] == "bad"
+
+
 # -------------------------------------------------------------------------------- answering and stopping
 
 

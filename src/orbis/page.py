@@ -372,7 +372,7 @@ class PageService:
                     "diff": text(harness.diff(run_id), MAX_DIFF_CHARS),
                 }
             except (OrbisError, OSError) as exc:  # a file can vanish while an agent still works
-                return {"files": "", "diff": "", "error": safe(exc, 300)}
+                return {"files": "", "diff": "", "error": safe(str(exc), 300)}
 
 
 class PageServer:
