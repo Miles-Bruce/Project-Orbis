@@ -61,6 +61,7 @@ MAX_PATH_BYTES = 500  # of a folder below the program's own; systems refuse path
 LOOKS = 20  # so many looks in a row can't all meet a folder that an honest program is just deleting
 START_SECONDS = 60.0  # the very first start prepares the Python; a slow computer needs its time
 MAX_BOX_FILE = 100 << 20
+WINDOWS = sys.platform == "win32"
 _WORKER = Path(__file__).with_name("sandbox_worker.py")
 
 
@@ -315,10 +316,10 @@ def _usage(*folders: Path) -> tuple[float, int]:
         size = count = 0
         missed = False
         for folder in folders:
-            for here, odd, files, entries in _walk(folder):
+            for here, _, files, entries, whole in _walk(folder):
                 if len(os.fsencode(here)) > MAX_PATH_BYTES:
                     return math.inf, count
-                missed |= here in odd  # deleted or moved between two steps of this look
+                missed |= not whole
                 count += entries
                 size += sum(files.values())
         if not missed:
@@ -326,23 +327,26 @@ def _usage(*folders: Path) -> tuple[float, int]:
     return math.inf, count
 
 
-def _walk(folder: Path) -> Iterator[tuple[str, list[str], dict[str, int], int]]:
-    """(path below ``folder``, links and other odd things, ordinary files with their sizes, entries)."""
+def _walk(folder: Path) -> Iterator[tuple[str, list[str], dict[str, int], int, bool]]:
+    """(path below ``folder``, links and other odd things, ordinary files with their sizes, entries, and
+    whether this is all: something may be deleted or moved between two steps)."""
     left = [""]
     while left:
         here = left.pop()
         odd: list[str] = []
         files: dict[str, int] = {}
-        count = 0
+        count, whole = 0, True
         try:
             with os.scandir(_long(folder / here) if here else _long(folder)) as entries:
                 for entry in entries:
                     count += 1
                     rel = f"{here}/{entry.name}" if here else entry.name
                     try:
-                        info = entry.stat(follow_symlinks=False)
+                        # Windows keeps the size in the folder's list as it was when the file was last closed.
+                        info = os.lstat(entry.path) if WINDOWS else entry.stat(follow_symlinks=False)
                     except OSError:
                         odd.append(rel)
+                        whole = False
                         continue
                     if stat.S_ISREG(info.st_mode) and not _is_link(info):
                         files[rel] = info.st_size
@@ -352,7 +356,8 @@ def _walk(folder: Path) -> Iterator[tuple[str, list[str], dict[str, int], int]]:
                         odd.append(rel)
         except OSError:
             odd.append(here)
-        yield here, odd, files, count
+            whole = False
+        yield here, odd, files, count, whole
 
 
 def _is_link(info: os.stat_result) -> bool:
@@ -364,7 +369,7 @@ def _changes(
 ) -> tuple[dict[str, bytes], tuple[str, ...]]:
     changed: dict[str, bytes] = {}
     odd: list[str] = []
-    for _, strange, files, _ in _walk(work):
+    for _, strange, files, _, _ in _walk(work):
         odd += strange
         for rel, size in files.items():
             try:
