@@ -19,6 +19,11 @@ Milestone 8, agents that create agents ([plan](docs/milestone-8.md)). Tested wit
   [Example](examples/genesis/README.md).
 - In a script file, `piece` says which piece of a created team the turns are for.
 
+### Changed
+
+- Long runs are faster: a text that was already checked for secrets is not searched again at every checkpoint. What gets
+  redacted is unchanged.
+
 ## [0.6.0] - 2026-12-23
 
 Release notes: [docs/releases/v0.6.0.md](docs/releases/v0.6.0.md).
