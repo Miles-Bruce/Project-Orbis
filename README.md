@@ -605,7 +605,8 @@ genesis:
 - **You are asked first.** You see every piece, the full instructions of every new agent, and the most the team can use.
 - **One budget.** It is divided before anyone starts, so a team can't spend more than your task allows.
 - **Questions, if you allow them.** With `max_questions: 2`, an agent can ask the one whose work it builds on, who still
-  knows what it read ([more](docs/milestone-11.md)). Off by default, and not tested with a real model yet.
+  knows what it read. With `ask_planner: true` it can also ask the planner ([more](docs/milestone-11.md)). Off by
+  default, and not tested with a real model yet.
 - **Side by side.** Up to `max_parallel` agents (3, unless you change it) work at the same time. One starts when those it
   needs have passed their checks. It gets their files and a short note from each.
 - **More rounds.** If something failed or is missing, the planner can ask for more agents, for just that part.

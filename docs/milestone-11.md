@@ -1,6 +1,6 @@
 # Milestone 11: agents that ask each other
 
-> Status: **proposed** 2026-12-25. Steps 1 and 2 are built, and it is off unless you switch it on. The owner hasn't decided about the plan yet.
+> Status: **proposed** 2026-12-25. Steps 1 to 3 are built, and it is off unless you switch it on. The owner hasn't decided about the plan yet.
 
 ## The idea in one minute
 
@@ -32,9 +32,10 @@ sequenceDiagram
 |---|---|
 | Off unless your policy says so: `genesis: max_questions: 2` | More talk costs more, and we haven't measured yet whether it helps |
 | An agent can ask **only those whose work it builds on** | They have finished. So nobody waits in a circle, and a recorded team can be repeated exactly |
+| With `ask_planner: true` it can also ask **the planner who made the team**, out of the same number of questions | The planner waits while its team works, so the same holds for it. This has its own switch, because the planner's conversation is often the longest, so its answers cost the most |
 | The one who asks pays: one of its turns, and at most half of the budget it has left | A talk can't use up the task's budget, and the agent can still finish |
 | One question, one answer in text. The asked agent can't use a tool or change its files | Its checked work stays as it was checked |
-| Every question starts from the same point. The asked agent doesn't see the others | It makes no difference who asks first |
+| Every question starts from the same point. The asked agent doesn't see the others, and the planner never learns that it was asked | It makes no difference who asks first |
 | The answer is marked as another agent's claim | It can be wrong. Your task's checks still decide |
 
 This is a question, not a chat. Milestone 8 left out an open chat, because every message costs tokens for everyone who reads
@@ -46,7 +47,7 @@ it, chats can go in circles, and a replay couldn't repeat them. Those reasons st
 |---|---|---|
 | 1 | Ask the agents you build on. Budget, trace, live view, record and replay | Built, tested with pre-written answers only |
 | 2 | An example that runs free and offline, and the questions and answers on the page of `orbis open` | Built: [examples/genesis](../examples/genesis/README.md) |
-| 3 | Ask the planner: "What did you mean by …?" It waits while its team works, so it can answer | |
+| 3 | Ask the planner: "What did you mean by …?" It waits while its team works, so it can answer | Built, tested with pre-written answers only |
 | 4 | The real test: the same large tasks, with and without questions, with a real model | Needs a free model on the owner's computer |
 
 ## Exit test
@@ -61,6 +62,8 @@ it, chats can go in circles, and a replay couldn't repeat them. Those reasons st
 - **Agents that work at the same time can't ask each other.** Who has got how far would depend on the computer's speed.
 - **The asked agent can't look something up again.** It answers from what it remembers.
 - **Asking again and again doesn't build a talk.** Each question must say all that is needed.
+- **The planner can't change the plan in an answer.** If an answer shows that the plan is wrong, the agent has to say so in its
+  note, and the planner can start another round.
 - **It isn't free.** An answer reads the asked agent's whole conversation again. For a long one that is thousands of tokens.
 
 ## Threat model additions
@@ -68,7 +71,7 @@ it, chats can go in circles, and a replay couldn't repeat them. Those reasons st
 | ID | Threat | Defence |
 |---|---|---|
 | T75 | **Agents talk without end, or spend the budget on talking** | Off by default; a fixed number of questions for each agent; only backwards, so never in a circle; each answer is counted, and may use at most half of what the asking agent has left |
-| T76 | **A question or an answer carries bad instructions** | Both are marked as data from another agent. The asked agent can only write text, and the asking one keeps its own tools and limits. **Residual:** the asked agent may repeat something from files that the asking agent didn't get. Both work on the same task, for the same person, with low-risk tools |
+| T76 | **A question or an answer carries bad instructions** | Both are marked as data from another agent. The asked agent can only write text, and the asking one keeps its own tools and limits. **Residual:** the asked agent may repeat something that the asking agent didn't get, and a planner may know more than files, such as notes from its memory. Both work on the same task, for the same person, with low-risk tools |
 
 ## Open decisions
 

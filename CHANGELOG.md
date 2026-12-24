@@ -11,6 +11,7 @@ file formats, commands or the library API.
 
 - In a created team, an agent can ask the agent whose work it builds on (`ask_teammate`). That agent answers from its own
   conversation. The trace, the live view and the page show the talk. Off unless the policy sets `genesis.max_questions` ([plan](docs/milestone-11.md)).
+- With `genesis.ask_planner`, the agents of a team can also ask the planner who made it, for example what a request means.
 
 ## [0.7.0] - 2026-12-25
 

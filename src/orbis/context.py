@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING
 
 from .contracts import AgentGenome, TaskContract
 from .redaction import valid_unicode
+from .team import PLANNER
 from .verify import CheckResult
 
 if TYPE_CHECKING:
@@ -155,9 +156,12 @@ def build_task_message(
             ],
         )
     if questions is not None:
+        planner = "planner (who made this team and wrote your request)"
         lines += _section(
-            f"You may ask the agents who did these pieces with ask_teammate, {questions.most} time(s) in all",
-            list(questions.pieces),
+            f"You may ask the agents who did these pieces with ask_teammate, {questions.most} time(s) in all"
+            if PLANNER not in questions.pieces
+            else f"You may ask these with ask_teammate, {questions.most} time(s) in all",
+            [planner if p == PLANNER else p for p in questions.pieces],
         )
     lines += ["", f"Tools available: {', '.join(tools) if tools else 'none'}"]
     return "\n".join(lines)

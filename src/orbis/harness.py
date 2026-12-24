@@ -119,7 +119,7 @@ from .redaction import Redactor, valid_unicode
 from .review import label, run_review
 from .sandbox import SandboxError
 from .store import Checkpoint, Event, RunRecord, Store, new_run_id
-from .team import AgentRegistry, Lineage
+from .team import CREATE_TEAM, AgentRegistry, Lineage
 from .tools import Tool, ToolContext, ToolRegistry, ToolTimeout, call_with_timeout, default_registry
 from .trace import safe
 from .verify import CheckResult, run_verifiers
@@ -157,6 +157,11 @@ def default_state_dir() -> Path:
 
 def _utf8(text: str) -> int:
     return len(text.encode("utf-8"))
+
+
+def tokens_of(text: str) -> int:
+    """Upper estimate for a message with this text."""
+    return _utf8(text) + MESSAGE_OVERHEAD_TOKENS
 
 
 def _message_bytes(message: Message) -> int:
@@ -600,7 +605,8 @@ class _Run:
         self.piece: str | None = None  # the piece of a created team that a child works on
         self.teammates: dict[str, Teammate] = {}  # by piece: the finished agents this one may ask (M11)
         self.questions = 0  # asked so far
-        self.finished_as: Teammate | None = None  # of a piece that passed: what a question to it starts from
+        # What a question to this agent starts from: a piece that passed, or a planner whose team works.
+        self.can_answer_as: Teammate | None = None
         self.tree = Tree(workers={genome.name})  # shared by every run under one root task
         self.children: list[dict[str, Any]] = []  # what each child run used (see charge_child)
         self.must_end_by = float("inf")  # a child's share of its parent's remaining time
@@ -1190,6 +1196,9 @@ class _Run:
             assert isinstance(reply, AssistantMessage)
             if reply.tool_calls:
                 for call in reply.tool_calls[len(pending.results) :]:
+                    if call.name == CREATE_TEAM:
+                        now = self.as_teammate(system, messages, specs, context)
+                        self.can_answer_as = now.while_waiting(pending.results, tokens_of)
                     pending.results.append(self.handle_call(call, plan, ctx))
                     if len(pending.results) < len(reply.tool_calls):  # after the last one: next checkpoint
                         self.save_checkpoint("after_model", messages, context, pending)
@@ -1232,17 +1241,7 @@ class _Run:
             )
             if passed:
                 if self.piece is not None:
-                    fallbacks = self.adapter.fallback_models()
-                    self.finished_as = Teammate(
-                        self.genome,
-                        system,
-                        tuple(messages),
-                        specs,
-                        context,
-                        self.provider,
-                        self.model,
-                        fallbacks,
-                    )
+                    self.can_answer_as = self.as_teammate(system, messages, specs, context)
                 return self.finish("succeeded")
             if self.reviews() or self.programs is not None:
                 self.check_stopped(plan)  # a check that was cancelled or ran out of time isn't a "no"
@@ -1251,6 +1250,15 @@ class _Run:
                 return self.finish("failed", f"verification failed: {failed}")
             self.store.update_run(self.run_id, status="running")
             append(UserMessage(verification_feedback(self.checks, self.attempts, limits.max_attempts)))
+
+    def as_teammate(
+        self, system: str, messages: list[Message], specs: tuple[ToolSpec, ...], context: int
+    ) -> Teammate:
+        assert self.adapter is not None
+        fallbacks = self.adapter.fallback_models()
+        return Teammate(
+            self.genome, system, tuple(messages), specs, context, self.provider, self.model, fallbacks
+        )
 
     def attempt_rates(
         self, prices: dict[str, tuple[float, float]], context: int
@@ -1813,7 +1821,8 @@ class _Run:
         if tool.risk == "sensitive" or repeat:
             if team is not None:
                 genesis = self.policy.genesis
-                details = describe_team(team, genesis.max_questions if genesis is not None else 0)
+                assert genesis is not None  # prepare_team refuses without it
+                details = describe_team(team, genesis.max_questions, genesis.ask_planner)
             else:
                 try:
                     details = tool.approval_details(args, ctx)
@@ -1842,7 +1851,7 @@ class _Run:
             elif team is not None:
                 outcome = run_team(self, call.id, team, plan, ctx)
             elif isinstance(tool, AskTeammateTool):
-                outcome = ask(self, call.id, args, plan, lambda t: _utf8(t) + MESSAGE_OVERHEAD_TOKENS)
+                outcome = ask(self, call.id, args, plan, tokens_of)
             else:
                 outcome = call_with_timeout(lambda: tool.run(args, ctx), wait)
         except Refused as exc:

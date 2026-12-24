@@ -799,6 +799,17 @@ class GenesisSettings(_Strict):
         exclude_if=lambda v: v == 0,
         description="Questions each agent of a team may ask those whose work it builds on (M11). 0: none.",
     )
+    ask_planner: bool = Field(
+        False,
+        exclude_if=lambda v: not v,
+        description="Every agent of a team may ask the planner too, out of the same max_questions.",
+    )
+
+    @model_validator(mode="after")
+    def _some_questions(self) -> GenesisSettings:
+        if self.ask_planner and not self.max_questions:
+            raise ValueError("ask_planner needs max_questions of 1 or more")
+        return self
 
 
 class SandboxSettings(_Strict):

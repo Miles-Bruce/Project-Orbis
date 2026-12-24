@@ -39,7 +39,7 @@ from .procs import pid_alive
 from .project import ApplyPlan, ApplyRefused
 from .redaction import show_hidden
 from .store import ACTIVE_STATUSES, Event, RunRecord, Store
-from .team import AgentRegistry
+from .team import PLANNER, AgentRegistry
 from .team_view import load_tree, tree_problems
 from .trace import safe
 
@@ -308,6 +308,8 @@ def _talk(agent: dict[str, Any], by_id: dict[str, dict[str, Any]], own: list[Eve
     """The questions one agent asked (M11), shown with it and with the one that was asked."""
     answers = {e.payload.get("call_id"): e.payload for e in own if e.type == "question.answered"}
     asked = {by_id[n]["piece"]: by_id[n] for n in agent["needs"] if n in by_id}
+    if agent["parent"] in by_id:
+        asked.setdefault(PLANNER, by_id[agent["parent"]])
     for e in own:
         if e.type != "question.asked":
             continue
