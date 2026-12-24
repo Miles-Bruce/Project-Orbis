@@ -3,6 +3,7 @@ what the traces say. How the page itself looks and behaves needs a real browser;
 
 from __future__ import annotations
 
+import base64
 import http.client
 import json
 import re
@@ -18,11 +19,13 @@ from typing import Any
 
 import pytest
 
+from orbis import kit
 from orbis.cli import main
-from orbis.contracts import load_genome, load_policy, load_task
+from orbis.contracts import HarnessPolicy, load_genome, load_policy, load_task
 from orbis.desk import Job
 from orbis.errors import OrbisError
 from orbis.harness import Harness, RunResult
+from orbis.kit import Kit
 from orbis.models.scripted import ScriptedAdapter
 from orbis.page import FILES, PageServer, show_task
 from orbis.store import Store
@@ -65,6 +68,10 @@ class Browser:
         status, body, _ = self.send("/api/enter", "POST", link.split("#")[1], Origin=self.own)
         self.key = json.loads(body).get("key", self.key)
         return status
+
+    def post(self, path: str, content: Any) -> tuple[int, Any]:
+        status, body, _ = self.send(path, "POST", self.key, json.dumps(content), Origin=self.own)
+        return status, json.loads(body)
 
     def answer(self, question: str, content: Any) -> int:
         body = json.dumps(content)
@@ -219,7 +226,8 @@ def test_a_team_that_made_its_own_agents(browser: Browser, tmp_path: Path) -> No
     assert shown["problems"] == []
     same = browser.get(f"/api/tasks/{run.run_id}?seen={shown['version']}")
     assert same == {"version": shown["version"], "same": True}
-    assert "report.md" in browser.get(f"/api/tasks/{run.run_id}/changes")["files"]
+    files = browser.get(f"/api/tasks/{run.run_id}/changes")["files"]
+    assert {"kind": "added", "path": "report.md"} in files
 
 
 def test_a_team_that_is_still_being_approved_and_then_works(browser: Browser, tmp_path: Path) -> None:
@@ -414,6 +422,190 @@ def test_the_link_leads_to_the_task_that_was_started(tmp_path: Path) -> None:
         body = b.send("/api/enter", "POST", page.link().split("#")[1], Origin=b.own)[1]
         assert json.loads(body)["task"] == run_id
         page.service.desk.stop_all()
+
+
+# ---------------------------------------------------------------------------------- starting and saving
+
+AGENT = """orbis_genome: "1"
+name: writer
+version: 0.1.0
+purpose: Writes files.
+model: {provider: scripted, model: scripted}
+tools: [read_file, write_file]
+"""
+SCRIPT = """orbis_script: "1"
+turns:
+  - text: writing
+    tool_calls: [{name: write_file, arguments: {path: index.txt, content: "hello world"}}]
+  - text: done
+"""
+TASK = """orbis_task: "1"
+objective: Write index.txt.
+allowed_tools: [write_file]
+verification: [{type: file_exists, path: index.txt}]
+"""
+FORM = {"objective": "Greet the world.", "file": "index.txt", "contains": ["hello"], "root": "site"}
+
+
+@pytest.fixture
+def desk(tmp_path: Path) -> Iterator[Browser]:
+    """A page for a folder with an agent, a task, a script, and a project folder that the policy names."""
+    folder, site = tmp_path / "tasks", tmp_path / "site"
+    (folder / "deep").mkdir(parents=True)
+    site.mkdir()
+    (site / "index.txt").write_text("old", encoding="utf-8")
+    (site / "other.txt").write_text("other", encoding="utf-8")
+    for name, content in {"agent.yaml": AGENT, "deep/script.yaml": SCRIPT, "task.yaml": TASK}.items():
+        (folder / name).write_text(content, encoding="utf-8")
+    policy = HarnessPolicy.model_validate({"orbis_policy": "1", "project_roots": {"site": str(site)}})
+    state = tmp_path / "state"
+    with PageServer(state, kit=Kit(folder, policy, AgentRegistry(), state)) as page:
+        b = Browser(page)
+        assert b.enter(page.link()) == 200
+        yield b
+
+
+def start(desk: Browser, **wish: Any) -> str:
+    status, plan = desk.post("/api/prepare", {"agent": "agent.yaml", "script": "deep/script.yaml", **wish})
+    assert status == 200, plan
+    status, started = desk.post("/api/start", {"draft": plan["draft"]})
+    assert status == 200, started
+    return str(started["task"])
+
+
+def test_what_there_is_to_start(desk: Browser, tmp_path: Path) -> None:
+    folder = tmp_path / "tasks"
+    (folder / "broken.yaml").write_text("orbis_task: '1'\nnonsense: 1\n", encoding="utf-8")
+    (folder / "other.yaml").write_text("name: nothing to do with it\n", encoding="utf-8")
+    (folder / ".hidden").mkdir()
+    (folder / ".hidden" / "task.yaml").write_text(TASK, encoding="utf-8")
+    offered = desk.get("/api/kit")
+    assert [t["file"] for t in offered["tasks"]] == ["task.yaml"]
+    assert [a["name"] for a in offered["agents"]] == ["writer"]
+    assert offered["scripts"] == ["deep/script.yaml"] and offered["roots"] == ["site"]
+    assert [b["file"] for b in offered["broken"]] == ["broken.yaml"]
+
+
+def test_a_huge_folder_is_not_searched_to_the_end(
+    desk: Browser, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    assert desk.get("/api/kit")["everything"] is True
+    for n in range(5):
+        (tmp_path / "tasks" / f"zz{n}").mkdir()
+    monkeypatch.setattr(kit, "MAX_FOLDERS", 3)
+    offered = desk.get("/api/kit")
+    assert offered["everything"] is False and offered["tasks"]
+
+
+def test_a_task_file_started_from_the_page(desk: Browser) -> None:
+    done = desk.wait(start(desk, task="task.yaml"), lambda t: t["finished"])
+    assert done["state"] == "Done" and done["objective"] == "Write index.txt."
+
+
+def test_what_starts_is_what_was_shown_and_only_once(desk: Browser, tmp_path: Path) -> None:
+    status, plan = desk.post(
+        "/api/prepare", {"agent": "agent.yaml", "script": "deep/script.yaml", "task": "task.yaml"}
+    )
+    assert status == 200 and "objective: Write index.txt." in plan["contract"]
+    changed = TASK.replace("Write index.txt.", "Something else.")
+    (tmp_path / "tasks" / "task.yaml").write_text(changed, encoding="utf-8")
+    status, started = desk.post("/api/start", {"draft": plan["draft"]})
+    assert status == 200
+    assert desk.wait(started["task"], lambda t: t["finished"])["objective"] == "Write index.txt."
+    for draft in (plan["draft"], "x" * 22, None, 5):
+        assert desk.post("/api/start", {"draft": draft})[0] == 409
+
+
+@pytest.mark.parametrize(
+    "wish",
+    [
+        {"task": "../site/index.txt"},
+        {"task": "/etc/passwd"},
+        {"task": "agent.yaml"},
+        {"agent": "task.yaml", "task": "task.yaml"},
+        {"script": "nothing.yaml", "task": "task.yaml"},
+        {"form": {**FORM, "file": "../outside.txt"}},
+        {"form": {**FORM, "root": "nowhere"}},
+        {"form": {**FORM, "objective": ""}},
+        {"form": {**FORM, "policy": "mine"}},
+        {"form": FORM, "policy": "mine.yaml"},
+        {"task": 5},
+    ],
+)
+def test_the_page_can_only_start_what_the_folder_and_the_policy_offer(desk: Browser, wish: Any) -> None:
+    status, answer = desk.post("/api/prepare", {"agent": "agent.yaml", "script": "", **wish})
+    if status == 200:  # a folder that the policy doesn't name is refused by the run itself
+        assert wish.get("form", {}).get("root") == "nowhere"
+        run_id = desk.post("/api/start", {"draft": answer["draft"]})[1]["task"]
+        assert desk.wait(run_id, lambda t: t["finished"])["tone"] == "bad"
+    else:
+        assert status == 400 and answer["error"]
+
+
+def test_a_model_that_the_policy_forbids_is_refused_before_the_start(desk: Browser, tmp_path: Path) -> None:
+    other = AGENT.replace("provider: scripted", "provider: unknown")
+    (tmp_path / "tasks" / "agent.yaml").write_text(other, encoding="utf-8")
+    status, answer = desk.post("/api/prepare", {"agent": "agent.yaml", "task": "task.yaml"})
+    assert status == 400 and "not allowed" in answer["error"]
+
+
+def test_a_result_is_saved_only_as_it_was_shown(desk: Browser, tmp_path: Path) -> None:
+    run_id, site = start(desk, form=FORM), tmp_path / "site"
+    assert desk.wait(run_id, lambda t: t["finished"])["state"] == "Done"
+    assert (site / "index.txt").read_text(encoding="utf-8") == "old"  # a copy was changed, not the folder
+    shown = desk.get(f"/api/tasks/{run_id}/changes")
+    assert shown["files"] == [{"kind": "modified", "path": "index.txt"}]
+    assert Path(shown["save"]["folder"]) == site.resolve()
+    path, good = f"/api/tasks/{run_id}/save", {"plan": shown["save"]["plan"]}
+    for wrong in ({}, None, {"plan": "0" * 64}, {"plan": None}):
+        assert desk.post(path, wrong)[0] == 409
+    assert desk.send(path, "POST", desk.key, json.dumps(good))[0] == 403  # not from the page
+    assert (site / "index.txt").read_text(encoding="utf-8") == "old"
+    assert desk.post(path, good)[0] == 200
+    assert (site / "index.txt").read_text(encoding="utf-8") == "hello world"
+    assert desk.get(f"/api/tasks/{run_id}")["saved"] == str(site.resolve())
+    assert desk.get(f"/api/tasks/{run_id}")["problems"] == []
+    assert desk.post(path, good)[0] == 409  # once
+
+
+def test_a_folder_that_changed_meanwhile_is_left_alone(desk: Browser, tmp_path: Path) -> None:
+    run_id, mine = start(desk, form=FORM), tmp_path / "site" / "index.txt"
+    desk.wait(run_id, lambda t: t["finished"])
+    plan = desk.get(f"/api/tasks/{run_id}/changes")["save"]["plan"]
+    mine.write_text("my own new work", encoding="utf-8")
+    assert desk.post(f"/api/tasks/{run_id}/save", {"plan": plan})[0] == 409
+    assert mine.read_text(encoding="utf-8") == "my own new work"
+
+
+def test_a_result_that_failed_its_checks_cannot_be_saved(desk: Browser, tmp_path: Path) -> None:
+    run_id = start(desk, form={**FORM, "contains": ["goodbye"]})
+    assert desk.wait(run_id, lambda t: t["finished"])["tone"] == "bad"
+    shown = desk.get(f"/api/tasks/{run_id}/changes")
+    assert "save" not in shown and shown["cannot_save"]
+    assert desk.post(f"/api/tasks/{run_id}/save", {"plan": "0" * 64})[0] == 409
+    assert (tmp_path / "site" / "index.txt").read_text(encoding="utf-8") == "old"
+
+
+def test_a_file_to_download_is_one_of_the_changes(desk: Browser, tmp_path: Path) -> None:
+    run_id = start(desk, form={**FORM, "root": "", "inputs": [{"path": "in.txt", "content": "x"}]})
+    desk.wait(run_id, lambda t: t["finished"])
+    file = desk.get(f"/api/tasks/{run_id}/files/0")
+    assert (file["name"], base64.b64decode(file["base64"])) == ("index.txt", b"hello world")
+    for path in (f"/api/tasks/{run_id}/files/1", f"/api/tasks/{run_id}/files/../../orbis.db"):
+        assert desk.send(path, token=desk.key)[0] == 404
+    written = tmp_path / "state" / "runs" / run_id / "workspace" / "index.txt"
+    written.unlink()
+    try:
+        written.symlink_to(tmp_path / "site" / "other.txt")
+    except OSError:
+        pytest.skip("this computer allows no links")
+    assert b"base64" not in desk.send(f"/api/tasks/{run_id}/files/0", token=desk.key)[1]
+
+
+def test_not_too_many_at_once(desk: Browser, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(desk.page.service.desk, "running", lambda: ["a", "b", "c"])
+    plan = desk.post("/api/prepare", {"agent": "agent.yaml", "task": "task.yaml"})[1]
+    assert desk.post("/api/start", {"draft": plan["draft"]})[0] == 409
 
 
 # ------------------------------------------------------------------------------------------- the command
