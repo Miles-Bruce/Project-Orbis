@@ -24,7 +24,7 @@ classifiers = [
     "Programming Language :: Python :: 3.14",
 ]
 dependencies = [
-    "pydantic>=2.7,<3",
+    "pydantic>=2.12,<3",  # older ones ignore exclude_if, which changes the fingerprints of task and policy files
     "PyYAML>=6.0,<7",
     # Full JSON Schema checks of MCP tool arguments (approved by the owner, D-012). 4.18+ never fetches
     # remote $refs. Exact versions are pinned in pylock.toml.

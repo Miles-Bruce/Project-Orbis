@@ -31,10 +31,14 @@ the browser ([plan](docs/milestone-10.md)).
 
 - Long runs are faster: a text that was already checked for secrets is not searched again at every checkpoint. What gets
   redacted is unchanged.
+- Commands start a little faster: the parts for JSON Schema are loaded only when something needs them.
 
 ### Fixed
 
 - Two ORBIS programs that opened a new state folder at the same moment could fail with a database error.
+- ORBIS now needs pydantic 2.12 or newer, and `pip` takes care of it. v0.6.1 and older accepted versions from 2.7, but with
+  those the fingerprints of task and policy files came out differently, so a recording from another computer was refused,
+  and `orbis schema` failed.
 
 ## [0.6.1] - 2026-12-24
 
