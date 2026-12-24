@@ -252,10 +252,12 @@ def test_another_website_can_neither_read_nor_frame_the_page(browser: Any, serve
     evil = HTTPServer(("127.0.0.1", 0), Evil)
     threading.Thread(target=evil.serve_forever, daemon=True).start()
     try:
-        page = browser.new_context().new_page()
+        page, asked = browser.new_context().new_page(), []
+        page.on("request", lambda r: asked.append(r.url))
         page.goto(f"http://127.0.0.1:{evil.server_port}/")
-        page.wait_for_timeout(300)
-        assert all("ORBIS" not in frame.content() for frame in page.frames)
+        page.wait_for_timeout(500)
+        orbis = [url for url in asked if url.startswith(f"http://127.0.0.1:{server.http.port}/")]
+        assert orbis == [f"http://127.0.0.1:{server.http.port}/"]  # shown, it would ask for its script too
         # Even with the real key, which it can't know.
         got = page.evaluate(
             """async ([address, key]) => {
