@@ -52,6 +52,9 @@ ARCHIVE = f"orbis-python-{PYTHON_VERSION}-wasi.zip"
 SOURCE = f"https://github.com/Miles-Bruce/Project-Orbis/releases/download/{RELEASE}/{ARCHIVE}"
 WASMTIME = 51  # the version this was tested with; newer ones may have another interface
 
+# All that the box's process gets from the environment, and the program not even that. Windows needs the
+# first; from the others wasmtime learns the kind of processor.
+PASSED_ON = ("SYSTEMROOT", "PROCESSOR_ARCHITECTURE", "PROCESSOR_ARCHITEW6432")
 POLL_SECONDS = 0.02
 START_SECONDS = 60.0  # the very first start prepares the Python; a slow computer needs its time
 MAX_BOX_FILE = 100 << 20
@@ -228,7 +231,7 @@ class Box:
                 stdout=answer,
                 stderr=subprocess.DEVNULL,
                 cwd=base,
-                env={k: v for k, v in os.environ.items() if k.upper() == "SYSTEMROOT"},  # Windows needs it
+                env={k: v for k, v in os.environ.items() if k.upper() in PASSED_ON},
                 creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0) if sys.platform == "win32" else 0,
             )
         try:

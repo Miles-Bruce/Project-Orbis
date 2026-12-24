@@ -20,12 +20,12 @@ import pytest
 
 from orbis import Harness, HarnessPolicy, ReplayAdapter, ScriptedAdapter, sandbox, sandbox_check
 from orbis.cli import main
-from orbis.contracts import load_policy
+from orbis.contracts import load_genome, load_policy, load_task
 from orbis.errors import ContractError
 from orbis.sandbox import Box, BoxLimits, BoxResult, SandboxError
 from orbis.serve import load_serve_config
 
-from .conftest import make_genome, make_task
+from .conftest import EXAMPLES, make_genome, make_task
 from .fake_keys import FAKE_KEYS
 
 LOW = {"sandbox": {"run_risk": "low"}}
@@ -495,3 +495,31 @@ def test_a_box_that_fails_is_recorded_too(tmp_path: Path, stand_in: Any) -> None
     recording = tmp_path / "1" / "state" / "runs" / first.run_id / "recording.jsonl"
     again, _ = go(tmp_path / "2", [], adapter=ReplayAdapter.from_file(recording))
     assert again.status == first.status == "succeeded"
+
+
+# --------------------------------------------------------------------------------------- the example
+
+
+def test_the_example(box: Box, tmp_path: Path) -> None:
+    folder = EXAMPLES / "sandbox"
+    asked: list[Any] = []
+
+    def run(name: str, adapter: Any, **options: Any) -> Any:
+        with Harness(state_dir=tmp_path / name, policy=load_policy(folder / "policy.yaml")) as h:
+            task, agent = load_task(folder / "task.yaml"), load_genome(folder / "agent.yaml")
+            result = h.run(task, agent, adapter=adapter, **options)
+            result.trace = h.store.events(result.run_id)
+            return result
+
+    def approver(request: Any) -> bool:
+        asked.append(request)
+        return True
+
+    script = ScriptedAdapter.from_file(folder / "script.yaml")
+    result = run("live", script, approver=approver, record=True)
+    assert result.status == "succeeded", result.reason
+    assert "--what?--a--test!" in shown(script)[1] and "\nwhat-a-test\n" in shown(script)[3]
+    assert len(asked) == 2 and "  1 | title = input()" in "\n".join(asked[0].details)
+    assert result.checks[0].detail == "it prints what it should in all 3 case(s)"
+    recording = tmp_path / "live" / "runs" / result.run_id / "recording.jsonl"
+    assert run("replay", ReplayAdapter.from_file(recording)).status == "succeeded"

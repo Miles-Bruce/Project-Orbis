@@ -184,6 +184,7 @@ ORBIS does before you pay for, or download, a real model. Run them from the repo
 | [compare](examples/compare/) | Is a new version of an agent better, or was it lucky? | see [its README](examples/compare/README.md) |
 | [skills](examples/skills/) | Instructions that several agents share, in the open Agent Skills format | see [its README](examples/skills/README.md) |
 | [genesis](examples/genesis/) | A planner creates five specialists to compare three offers, in two rounds | see [its README](examples/genesis/README.md) |
+| [sandbox](examples/sandbox/) | An agent runs its program in a closed box and corrects it; ORBIS checks what it prints | see [its README](examples/sandbox/README.md) |
 | [team](examples/team/) | A coordinator, a builder and a reviewer make one report on one budget | see [its README](examples/team/README.md) |
 
 To run the same task on a real model, leave out `--script` (see the next two sections).
@@ -619,6 +620,22 @@ orbis run examples/genesis/task.yaml --agent examples/genesis/agents/planner.yam
 
 Plan and status: [docs/milestone-8.md](docs/milestone-8.md).
 
+## Agents that run their own programs
+
+An agent can try the Python program it wrote in a closed box: a copy of the task's files, no network, no other programs,
+none of your files or keys. ORBIS can also run the finished program itself and compare what it prints, so a program that
+only looks right doesn't pass. This is off until you add a `sandbox` section to your policy, and then you still see and
+approve each program.
+
+```bash
+pip install "project-orbis[sandbox]"
+orbis sandbox install   # the box's Python, 6 MB, compiled from Python's own source and checked
+orbis sandbox test      # 24 hostile programs try to get out
+```
+
+It is a strong wall, not a promise, and it has been used with a scripted agent only. How to use it and what it can't do:
+[docs/sandbox.md](docs/sandbox.md). Example: [examples/sandbox/](examples/sandbox/README.md).
+
 ## Use it as a library
 
 ```python
@@ -658,6 +675,7 @@ validate them too. Key ideas:
   | `file_matches` | A Python regular expression (`pattern`, at most 500 characters) matches somewhere in the file |
   | `json_schema` | The file is JSON that matches `schema` (failures name the place and the rule, never the expected value) |
   | `files_unchanged` | Every file in `paths` (or, without `paths`, every file outside `write_paths`) is byte-identical to how it was when the run started |
+  | `program_output` | A Python program prints the right `output` for each `input` in `cases`; it runs in the [sandbox](docs/sandbox.md) |
 
   `file_matches` and `json_schema` run in a separate process that is stopped after 10 seconds, because
   some patterns can take practically forever on the wrong text. A schema's references to other schemas
@@ -692,8 +710,8 @@ Full analysis: [docs/threat-model.md](docs/threat-model.md).
   teams.
 - An evidence bundle holds one run. For a team it holds the root run, with the children's final hashes (and,
   if the run was recorded, their recordings), but not the children's own traces.
-- Tools run in the ORBIS process. That is fine for the two file tools, and it is why no tool can run
-  shell commands or code yet.
+- Tools run in the ORBIS process, except an agent's Python programs, which run in the [sandbox](docs/sandbox.md). No tool
+  can run shell commands or other languages.
 - The trace is tamper-*evident*, not tamper-*proof*: someone with write access to `.orbis/orbis.db` can
   rebuild the whole chain. Keep the final hash printed at the end of a run if it matters.
 - Costs are estimates from a price table (as of 2026-11-03) and can go out of date. Unknown models are

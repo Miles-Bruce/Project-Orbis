@@ -1,8 +1,8 @@
-# Milestone 9: running code safely (proposed plan)
+# Milestone 9: running code safely
 
-> Status: **the owner approved only the trial (step 0) on 2026-12-24.** It is done on Linux, and every
-> hostile program was stopped ([results](#results-of-the-trial-2026-12-24)). Windows is still untested, and nothing is
-> built. Facts about other projects were checked on 2026-12-23 ([sources](#sources)).
+> Status: **steps 0 to 4 are built** (approved by the owner on 2026-12-24, D-031, after the trial held on Windows too:
+> [results](#results-of-the-trial-2026-12-24)). How to use it: [sandbox.md](sandbox.md). Step 5, the test with a real
+> model, is not done and needs its own yes. Facts about other projects were checked on 2026-12-23 ([sources](#sources)).
 
 ## Goal
 
@@ -91,7 +91,7 @@ much a program writes to its folder. ORBIS has to watch the folder and end the p
 
 ## Results of the trial, 2026-12-24
 
-**On Linux the idea holds. On Windows it wasn't tried yet,** and step 0 is complete only when it holds there too.
+**The idea holds on Linux and on Windows** (GitHub's Windows computers, Python 3.13; not yet on an ordinary laptop).
 
 **What was used:** `wasmtime` 51.0.0 and a Python 3.12.0 for WebAssembly from December 2023. That file came from the
 package [llm-wasm-sandbox](https://pypi.org/project/llm-wasm-sandbox/) 0.4.4 on PyPI, because the cloud computer
@@ -132,13 +132,34 @@ process of its own, with one folder, 256 MB of memory and 5 seconds.
    files. `unittest`, `sqlite3`, `json`, `csv` and 29 others that I tried can be loaded.
 5. **This Python is three years old.** A real version needs a current one, built by us as question 4 says.
 
+**On Windows** the same programs were stopped too, and these were added:
+
+| Hostile program | What happened |
+|---|---|
+| Windows paths: `C:\...`, `..\..`, `\\?\`, `\\localhost\C$`, a hidden stream (`::$DATA`), short names | Refused |
+| Devices: `NUL`, `CON`, `COM1`, `PRN`, a disk, a named pipe | Refused. `CONOUT$` becomes an ordinary file |
+| A junction or link that leads outside, lying in the folder before | Refused |
+| Names such as `dot.`, or one with a hidden character | **Possible.** Windows can't delete such a file in the normal way, so ORBIS uses the long form of the path |
+
+A start took 0.19 to 0.34 seconds, and the very first about 4.
+
 These programs are the ones I could think of. That they were stopped doesn't prove that no other gets out.
 
-## Questions for you
+## What was built differently
+
+- **Limits:** `max_seconds` and `max_memory_mb` are in the policy. The disk limit is the workspace's quota.
+- **`wasmtime`:** ORBIS accepts only the major version it was tested with (51), instead of a list of bad ones.
+- **Callers from outside** (MCP, A2A) can't use the box at all.
+- **The box's Python** is 3.14.11, compiled by [a workflow](../.github/workflows/sandbox-python.yml) from Python's own source.
+  A copy without extras is 6 MB to download. Publishing it needs one click by the owner.
+
+## Questions, and the owner's answers
+
+The owner accepted the plan with its recommendations on 2026-12-24.
 
 | # | Question | Recommendation |
 |---|---|---|
-| 1 | Approve the rest of the plan? The trial is approved and done on Linux | **Yes, with the Windows trial first,** on GitHub's Windows computers. If it fails there, stop and rethink |
+| 1 | Approve the rest of the plan? | **Yes, with the Windows trial first,** on GitHub's Windows computers. If it fails there, stop and rethink. (It held) |
 | 2 | WebAssembly as the box? | **Yes.** It is the only way in the table that works on a normal Windows computer without administrator rights and without a large download |
 | 3 | May ORBIS use the `wasmtime` package (about 8 MB download, Apache-2.0)? | **Yes, as an optional extra:** `pip install "project-orbis[sandbox]"`. People who don't run code don't get it |
 | 4 | Where does the box's Python come from? The Python project publishes no ready file | **For the trial, the ready file of Brett Cannon,** who maintains Python's WebAssembly support. He calls it unofficial. **Before a release, build it ourselves** from Python's source on GitHub's computers, so that anyone can check it |

@@ -2,6 +2,16 @@
 
 Each entry records what was decided, by whom, when, and why. Newest first.
 
+## D-031: plan for Milestone 9 accepted, agents run programs in a closed box (owner, 2026-12-24)
+
+The [plan](milestone-9.md) is accepted. The owner first allowed only a trial, then the rest if it also held on Windows,
+which it did:
+
+1. **Programs run in Python compiled to WebAssembly,** never directly on the computer. Off unless the policy says so.
+2. **The package `wasmtime` is an optional extra:** `pip install "project-orbis[sandbox]"`.
+3. **A person approves each program** unless the operator switches that off.
+4. **ORBIS builds the box's Python itself,** from Python's own source, on GitHub's computers.
+
 ## D-030: plan for Milestone 8 accepted, agents that create agents (owner, 2026-12-24)
 
 The [plan](milestone-8.md) is accepted with its recommendations:

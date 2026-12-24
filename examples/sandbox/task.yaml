@@ -1,0 +1,27 @@
+# The agent writes a program. ORBIS then runs it itself, with inputs that the agent isn't told, and compares
+# what it prints. What the agent says about its program doesn't count.
+orbis_task: "1"
+task_id: web-address
+objective: >-
+  Write slugify.py. It reads one title from its input (stdin) and prints it as part of a web address: small
+  letters and digits, with a single hyphen between words.
+deliverables:
+  - slugify.py
+requirements:
+  - "Example: 'Hello World' becomes 'hello-world'."
+  - Anything that is not a letter a to z or a digit separates words.
+  - No hyphen at the start or at the end.
+allowed_tools: [read_file, write_file, run_python]
+autonomy: supervised
+limits:
+  max_steps: 10
+  max_tool_calls: 8
+  max_cost_usd: 0.15
+  timeout_seconds: 180
+verification:
+  - type: program_output
+    path: slugify.py
+    cases:
+      - {input: "Hello World", output: hello-world}
+      - {input: "  ORBIS -- one world!  ", output: orbis-one-world}
+      - {input: "3 ideas, 2 days", output: 3-ideas-2-days}
