@@ -27,6 +27,9 @@ from orbis.serve import load_serve_config
 
 from .conftest import EXAMPLES, make_genome, make_task
 from .fake_keys import FAKE_KEYS
+from .test_delegation import turn
+from .test_genesis import TEMPLATE, TOOLS, Genesis, new, piece, team, works
+from .test_resume import Setup
 
 LOW = {"sandbox": {"run_risk": "low"}}
 ASK = {"sandbox": {}}
@@ -495,6 +498,42 @@ def test_a_box_that_fails_is_recorded_too(tmp_path: Path, stand_in: Any) -> None
     recording = tmp_path / "1" / "state" / "runs" / first.run_id / "recording.jsonl"
     again, _ = go(tmp_path / "2", [], adapter=ReplayAdapter.from_file(recording))
     assert again.status == first.status == "succeeded"
+
+
+@pytest.mark.parametrize("event", ["approval.granted", "tool.completed"])
+def test_a_crash_while_a_program_runs(box: Box, tmp_path: Path, event: str) -> None:
+    """It only had a copy, so it can run again, and with run_risk 'sensitive' a person is asked again."""
+    tools = ["write_file", "run_python"]
+    setup = Setup(
+        tmp_path,
+        task={"allowed_tools": tools, "verification": [{"type": "file_exists", "path": "main.py"}]},
+        genome={"tools": tools},
+        policy=ASK,
+    )
+    setup.crash([write("main.py", "print(6 * 7)"), run_it()], event, name="run_python")
+    asked: list[Any] = []
+    result, adapter, h = setup.resume([{"text": "done"}], approver=lambda r: asked.append(r) or True)
+    with h:
+        assert result.status == "succeeded", result.reason
+        assert "It printed:\n42" in adapter.requests[0].messages[-1].results[0].content
+        assert len(asked) == 1
+
+
+def test_a_created_agent_runs_programs_only_if_nobody_must_be_asked(tmp_path: Path, stand_in: Any) -> None:
+    it = stand_in()
+    tools = ["read_file", "write_file", "run_python"]
+    plan = [turn(team(piece("a", new_agent=new(tools=tools)))), write("out.txt", "x"), {"text": "ok"}]
+    child = [works("a", write("p.py", "print()"), run_it("p.py"), write("a.txt", "x"))]
+    for risk, status in (("sensitive", "rejected"), ("low", "succeeded")):
+        g = Genesis(
+            tmp_path / risk,
+            template={**TEMPLATE, "tools": tools},
+            policy={"sandbox": {"run_risk": risk}},
+        )
+        result = g.run(plan, child, allowed_tools=[*TOOLS, "run_python"])
+        assert result.status == status, result.reason
+        assert len(it.runs) == (risk == "low")
+        g.harness.close()
 
 
 # --------------------------------------------------------------------------------------- the example
