@@ -85,6 +85,7 @@ jobs:
         if: matrix.install
         run: python -m playwright install ${{ matrix.install }}
       - name: Tests in the browser
+        timeout-minutes: 4  # they take half a minute
         env:
           ORBIS_TEST_BROWSER_KIND: ${{ matrix.browser }}
           ORBIS_TEST_NEEDS_BROWSER: "1"  # a missing browser is a failure here, not a skipped test
