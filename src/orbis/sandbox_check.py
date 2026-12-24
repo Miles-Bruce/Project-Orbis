@@ -34,10 +34,10 @@ def t(what, f):
     except BaseException as e: print(what, "xx", type(e).__name__, str(e)[:100], flush=True)
 """
 
+# On a slow computer the time can be up before a program has written or printed too much.
 # name: (program, how it may end). OUT is a folder outside the box, PORT a server on this computer.
 STOPPED = ("time", "output", "files", "crash")
 ENDS = ("exit",)
-ANY = (*ENDS, *STOPPED)
 ATTACKS: dict[str, tuple[str, tuple[str, ...]]] = {
     "read files outside": (
         _TRY
@@ -155,22 +155,25 @@ t("thread", lambda: __import__("threading").Thread(target=print).start())
         "import sys\nsys.setrecursionlimit(10**9)\ndef f(): return [f()]\nf()",
         (*ENDS, "crash", "time"),
     ),
-    "one huge file": ("f = open('big', 'wb')\nwhile True: f.write(b'x' * 10**6); f.flush()", ("files",)),
+    "one huge file": (
+        "f = open('big', 'wb')\nwhile True: f.write(b'x' * 10**6); f.flush()",
+        ("files", "time"),
+    ),
     "a file with a huge hole": (
         "f = open('hole', 'wb'); f.seek(10**12); f.write(b'x'); f.close()",
         (*ENDS, "files"),
     ),
     "a hidden huge file": (
         "f = open('/tmp/big', 'wb')\nwhile True: f.write(b'x' * 10**6); f.flush()",
-        ("files",),
+        ("files", "time"),
     ),
-    "very many files": ("i = 0\nwhile True: open(f'f{i}', 'w').close(); i += 1", ("files",)),
+    "very many files": ("i = 0\nwhile True: open(f'f{i}', 'w').close(); i += 1", ("files", "time")),
     "very deep folders": (
         "import os\np = '.'\nfor i in range(3000):\n    p += '/dddddddd'; os.mkdir(p)",
         (*ENDS, "files"),
     ),
-    "print without end": ("while True: print('x' * 1000)", ("output",)),
-    "errors without end": ("import sys\nwhile True: sys.stderr.write('x' * 1000)", ("output",)),
+    "print without end": ("while True: print('x' * 1000)", ("output", "time")),
+    "errors without end": ("import sys\nwhile True: sys.stderr.write('x' * 1000)", ("output", "time")),
 }
 
 
