@@ -80,7 +80,7 @@ orbis --state-dir <state> compare <state>/tasks/hard/broken.yaml --old evaluatio
 
 - **The tasks were too easy.** The hasty agent passed all 12 runs of the pilot, at every size, so the pilot had no size
   near half to pick. The rules didn't allow harder tasks after that. A next test should make the tasks hard enough
-  first.
+  first. *(Done on 2026-12-24: [harder tasks](../hard/README.md).)*
 - **Step 2 ran twice.** The laptop was restarted after 8 of its 18 runs, and the step began again. ORBIS counted the
   interrupted one as a try. The verdict doesn't depend on it.
 - **The first proposal attempt gave nothing:** the hasty agent passed all four practice runs, so there was nothing to

@@ -1,7 +1,8 @@
 # Can a small model improve another agent, when there is room to improve?
 
-> **Prepared on 2026-12-24, not run.** It needs a model download of about 3.3 GB on the owner's laptop, and that needs
-> a new yes. Everything below is written before the model is downloaded, so that the result can't change the rules.
+> **Run on 2026-12-24: "no difference shown".** The original agent passed 28 of 36 runs, the version with the coach's
+> instructions 26. [Results](#results). Everything from here to "How to run it" was written before the model was
+> downloaded, so that the result couldn't change the rules.
 
 In the [first test](../compare/README.md) the agent `hasty` already passed 23 of 24 runs, so better instructions had
 almost nothing to improve. ORBIS said "no difference shown", which was right but not informative. A calculation shows why.
@@ -63,3 +64,52 @@ ollama rm orbis-eval-4b qwen3.5:4b
 ```
 
 If the test is interrupted, start it again: finished steps are skipped.
+
+## Results
+
+*2026-12-24, on the same Windows laptop as the first test. 78 counted runs in the pilot and the comparison, 202 minutes
+with the coach's work, $0.* All numbers: [results/](results/).
+
+| Step | Result |
+|---|---|
+| Pilot | 4 of 6 passed at level 3, so level 3 was used |
+| Proposal | usable at the first attempt ([the file](results/proposed.yaml)) |
+| Comparison | **no difference shown** |
+
+| Task | Original passed | New version passed | Original, tokens and time | New version, tokens and time |
+|---|---|---|---|---|
+| region-total | 12 of 12 | 11 of 12 | 4,225, 86 s | 4,362, 81 s |
+| product-total | 11 of 12 | 11 of 12 | 4,092, 78 s | 4,387, 85 s |
+| best-region | 5 of 12 | 4 of 12 | 11,443, 324 s | 6,292, 185 s |
+| **Together** | **28 of 36** | **26 of 36** | | |
+
+*Tokens and time are the middle value of the 12 runs.* 18 of the 72 runs failed: 13 with a wrong answer, 5 at the limit of
+7 minutes. All count, and none was repeated.
+
+**What this shows**
+
+- **Nothing about the new instructions, either way.** If they were equal, the new version would still do this badly or worse in 37% of
+  tests.
+- **The new instructions weren't good advice.** They describe the two practice tasks and not the job, and tell the agent
+  to do everything in a single response, although it has to read the files before it can calculate. A person who reads
+  the proposal can see this without any run. That is why `orbis propose` only writes a file and changes nothing.
+- **The smaller middle values on best-region are no finding.** If the versions were equal, luck alone would give a gap
+  that large in about 27% of cases, for the tokens, and 36% for the time (worked out afterwards by shuffling the runs).
+
+**What went differently than planned**
+
+- **Two of the three tasks were still too easy.** The pilot chose the level with the practice tasks, and those were harder
+  for the model (4 of 6) than region-total and product-total (46 of 48 together). Only best-region had room.
+- **So this test could find less than the 81% in the table above,** which assumes three tasks at 50%. With two tasks at
+  95% and one at 42%, a rise of the hard one to 80% is called "better" in only about 28% of tests, and a rise to 100% in
+  about 48%. *(Simulated 4,000 times each, after the test, with the same rule.)*
+- **An attempt that morning was stopped after one run.** The test began again from the start, and that run isn't
+  counted.
+
+**Expected?** The pilot's level: yes. "No difference shown": yes. The advice: no, I expected something about calculating
+order by order and checking.
+
+**For a next test:** the pilot should measure each task that counts, with runs that are used for nothing else, and drop the
+ones that nearly always pass or fail. The coach needs more kinds of practice task, or its advice fits only the two it saw.
+
+**What it doesn't show:** anything about larger models or longer work. It is one coach, one proposal and one small model.
