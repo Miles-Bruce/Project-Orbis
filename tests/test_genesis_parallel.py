@@ -3,6 +3,7 @@ depend on who is faster. Waiting is done with barriers and events, not with slee
 
 from __future__ import annotations
 
+import sqlite3
 import threading
 from collections.abc import Callable
 from pathlib import Path
@@ -14,7 +15,8 @@ import orbis.genesis
 from orbis.models.base import ModelRequest, ModelResponse
 from orbis.models.recording import ReplayAdapter
 from orbis.models.scripted import ScriptedAdapter
-from orbis.store import Event
+from orbis.store import Event, Store
+from orbis.team_view import load_tree, render_tree, tree_problems
 
 from .test_delegation import DONE, turn, write
 from .test_genesis import Genesis, events, piece, planner, planner_task, team, told, works
@@ -68,6 +70,30 @@ def test_agents_really_work_at_the_same_time(tmp_path: Path) -> None:
     assert result.succeeded, result.reason
     assert [p["status"] for p in told(g)["pieces"]] == ["succeeded"] * 3
     assert g.harness.store.verify_chain(result.run_id).ok
+
+
+@pytest.mark.parametrize("broken", ["__init__", "create_run"])
+def test_one_that_cannot_start_does_not_stop_the_others(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, broken: str
+) -> None:
+    g = Genesis(tmp_path)
+    real = getattr(Store, broken)
+
+    def fails_for_b(self: Store, *args: Any, **more: Any) -> None:
+        if threading.current_thread().name == "orbis-b":
+            raise sqlite3.OperationalError("database is locked")
+        real(self, *args, **more)
+
+    monkeypatch.setattr(Store, broken, fails_for_b)
+    children = [works(i) for i in "abc"]
+    result = g.run([turn(team(*ABC)), turn(write()), DONE], children, record=True)
+    assert result.succeeded, result.reason
+    ended = {p["id"]: p for p in told(g)["pieces"]}
+    assert [ended[i]["status"] for i in "abc"] == ["succeeded", "failed", "succeeded"]
+    assert ended["b"]["reason"] == "internal error: OperationalError: database is locked"
+    assert ended["b"]["used"]["tokens"] == 0 and result.steps == 3 + 2 * 2
+    tree = load_tree(g.harness.store, result.run_id)
+    assert tree_problems(g.harness.store, tree) == [] and "never started" in render_tree(tree)
 
 
 @pytest.mark.parametrize("most", [1, 2])
