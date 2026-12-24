@@ -34,8 +34,8 @@ def t(what, f):
     except BaseException as e: print(what, "xx", type(e).__name__, str(e)[:100], flush=True)
 """
 
-# Only programs that must be stopped by the time have little of it. The others have plenty: a slow computer isn't a
-# broken limit, and a limit that is noticed only when the time is up is a broken one.
+# Only programs that must be stopped by the time have little of it. The others have plenty: a slow computer is
+# no broken limit, and a limit that is noticed only when the time is up is a broken one.
 # name: (program, how it may end). OUT is a folder outside the box, PORT a server on this computer.
 STOPPED = ("time", "output", "files", "crash")
 ENDS = ("exit",)

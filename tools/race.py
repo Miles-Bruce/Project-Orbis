@@ -1,17 +1,25 @@
-"""Where does the time go? Temporary."""
-import sys, time
-import orbis.sandbox as s
-from orbis.sandbox_check import ATTACKS
-box = s.Box.open(); box.prepare()
-walk, usage, rm, job = s._walk, s._usage, s.shutil.rmtree, s.Box._job
-def timed(name, f, log):
-    def g(*a, **k):
-        t = time.monotonic(); r = f(*a, **k); log.append((name, round(t - T0, 2), round(time.monotonic() - t, 2), r if name == "usage" else "")); return r
-    return g
-for name in ["a folder that keeps moving", "very deep folders", "a file too deep to see", "a deleted file that grows", "a deleted file with a huge hole"]:
-    log = []; T0 = time.monotonic()
-    s._usage = timed("usage", usage, log); s.shutil.rmtree = timed("rmtree", rm, log); s.Box._job = timed("job", job, log)
-    p = ATTACKS[name][0].replace("f = open('a/big'", "import time; print('dirs made', time.process_time(), time.monotonic(), flush=True)\nf = open('a/big'")
-    r = box.run("m.py", {"m.py": ("import time; print(time.monotonic(), flush=True)\n" + p).encode()}, limits=s.BoxLimits(seconds=30, files_bytes=5_000_000, max_files=300))
-    print("==", name, r.ended, r.code, r.seconds, r.stdout[:300], r.stderr[-300:], round(time.monotonic() - T0, 1))
-    print("  ", len(log), *(log if len(log) < 14 else log[:5] + ["..."] + log[-8:]), sep="\n   ", flush=True)
+"""Do honest programs ever fail because ORBIS looks at their files? Temporary."""
+import collections, sys, time
+from orbis.sandbox import Box, BoxLimits
+box = Box.open(); box.prepare()
+P = """
+import os, shutil, tempfile
+bad = 0
+with tempfile.NamedTemporaryFile() as f:
+    f.write(b'x' * 10**6); f.flush()
+    for i in range(400):
+        try:
+            with tempfile.TemporaryDirectory(dir='.') as d:
+                os.makedirs(d + '/a/b/c')
+                for k in range(5):
+                    with open(d + f'/a/b/{k}', 'w') as g: g.write('hello')
+                os.replace(d + '/a/b/1', d + '/a/b/2'); os.rename(d + '/a/b/c', d + '/a/b/d')
+        except OSError as e: bad += 1; print(repr(e)[:150])
+    f.seek(0); assert len(f.read()) == 10**6
+print('bad', bad)
+"""
+seen = collections.Counter(); T0 = time.monotonic()
+while time.monotonic() - T0 < 60:
+    r = box.run("p.py", {"p.py": P.encode()}, limits=BoxLimits(seconds=60))
+    seen[(r.ended, r.stdout[-300:], r.stderr[-200:])] += 1
+print(sum(seen.values()), "runs"); [print(v, k) for k, v in seen.items()]

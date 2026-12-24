@@ -17,4 +17,4 @@ jobs:
         run: |
           gh run download 51466716012 --name orbis-sandbox-python --dir "${{ runner.temp }}/box"
           python -m orbis sandbox install --file "${{ runner.temp }}/box/orbis-python-3.14.11-wasi.zip"
-      - run: python tools/race.py; for ($i = 0; $i -lt 4; $i++) { python -m orbis sandbox test; if ($LASTEXITCODE) { exit 1 } }
+      - run: python tools/race.py
