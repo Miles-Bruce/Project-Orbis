@@ -627,6 +627,8 @@ none of your files or keys. ORBIS can also run the finished program itself and c
 only looks right doesn't pass. This is off until you add a `sandbox` section to your policy, and then you still see and
 approve each program.
 
+**Newer than v0.6.1:** until the next version, install it from a copy of this repository, with `pip install -e ".[sandbox]"`.
+
 ```bash
 pip install "project-orbis[sandbox]"
 orbis sandbox install   # the box's Python, 6 MB, compiled from Python's own source and checked
@@ -637,6 +639,8 @@ It is a strong wall, not a promise, and it has been used with a scripted agent o
 [docs/sandbox.md](docs/sandbox.md). Example: [examples/sandbox/](examples/sandbox/README.md).
 
 ## Watch your agents in the browser
+
+**Newer than v0.6.1,** like the sandbox above: until the next version, install ORBIS from a copy of this repository.
 
 ```bash
 orbis open
