@@ -9,14 +9,19 @@ import re
 import sqlite3
 import subprocess
 import sys
-from collections.abc import Iterator
+import time
+from collections.abc import Callable, Iterator
+from dataclasses import replace
 from importlib import resources
 from pathlib import Path
 from typing import Any
 
 import pytest
 
+from orbis.cli import main
 from orbis.contracts import load_genome, load_policy, load_task
+from orbis.desk import Job
+from orbis.errors import OrbisError
 from orbis.harness import Harness, RunResult
 from orbis.models.scripted import ScriptedAdapter
 from orbis.page import FILES, PageServer, show_task
@@ -38,14 +43,19 @@ class Browser:
         self.key = ""
 
     def send(
-        self, path: str, method: str = "GET", token: str | None = None, **headers: str
+        self,
+        path: str,
+        method: str = "GET",
+        token: str | None = None,
+        body: str | None = None,
+        **headers: str,
     ) -> tuple[int, bytes, Any]:
         conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=30)
         sent = {name.replace("_", "-"): value for name, value in headers.items()}
         if token is not None:
             sent["Authorization"] = f"Bearer {token}"
         try:
-            conn.request(method, path, headers=sent)
+            conn.request(method, path, body, headers=sent)
             answer = conn.getresponse()
             return answer.status, answer.read(), answer.headers
         finally:
@@ -55,6 +65,21 @@ class Browser:
         status, body, _ = self.send("/api/enter", "POST", link.split("#")[1], Origin=self.own)
         self.key = json.loads(body).get("key", self.key)
         return status
+
+    def answer(self, question: str, content: Any) -> int:
+        body = json.dumps(content)
+        path = f"/api/questions/{question}"
+        return self.send(path, "POST", self.key, body, Origin=self.own)[0]
+
+    def wait(self, run_id: str, until: Callable[[Any], Any]) -> Any:
+        """The task as the page shows it, as soon as ``until`` holds for it."""
+        end = time.monotonic() + 60
+        while time.monotonic() < end:
+            shown = self.get(f"/api/tasks/{run_id}")
+            if "state" in shown and until(shown):
+                return shown
+            time.sleep(0.05)
+        raise AssertionError(shown)
 
     def get(self, path: str) -> Any:
         status, body, _ = self.send(path, token=self.key, Sec_Fetch_Site="same-origin")
@@ -151,10 +176,10 @@ def test_a_link_works_once_and_a_fresh_one_replaces_it(tmp_path: Path) -> None:
         assert b.key == key  # pages that are open already go on working
 
 
-def test_the_page_can_only_look(browser: Browser, tmp_path: Path) -> None:
+def test_looking_changes_nothing(browser: Browser, tmp_path: Path) -> None:
     run = run_one(tmp_path, [{"tool_calls": [WRITE]}, {"text": "done"}])
     for path in ("/api/tasks", f"/api/tasks/{run.run_id}", f"/api/tasks/{run.run_id}/changes"):
-        assert browser.send(path, "POST", browser.key)[0] == 405
+        assert browser.send(path, "POST", browser.key, Origin=browser.own)[0] == 405
     with Store(tmp_path, read_only=True) as store, pytest.raises(sqlite3.OperationalError, match="readonly"):
         store.request_cancel(run.run_id)
 
@@ -274,7 +299,129 @@ def test_a_task_that_never_began_has_no_files_to_show(browser: Browser, tmp_path
     assert browser.get(f"/api/tasks/{run.run_id}")["tone"] == "bad"
 
 
+# -------------------------------------------------------------------------------- answering and stopping
+
+
+def team_job(**policy: Any) -> Job:
+    p = load_policy(GENESIS / "policy.yaml").model_copy(update=policy)
+    return Job(
+        load_task(GENESIS / "task.yaml"),
+        load_genome(GENESIS / "agents" / "planner.yaml"),
+        p,
+        AgentRegistry.load(p, GENESIS),
+        lambda: ScriptedAdapter.from_file(GENESIS / "script.yaml"),
+    )
+
+
+def reasons(state: Path, run_id: str) -> list[str]:
+    with Store(state) as store:
+        return [
+            str(e.payload["reason"])
+            for e in store.events(run_id)
+            if e.type.startswith("approval.")
+            if "reason" in e.payload
+        ]
+
+
+def test_a_task_from_start_to_end_with_its_questions_answered_on_the_page(
+    browser: Browser, tmp_path: Path
+) -> None:
+    run_id = browser.page.start(team_job())
+    asking = browser.wait(run_id, lambda t: t["questions"])
+    (first,) = asking["questions"]
+    assert (asking["tone"], first["tool"], first["run"]) == ("ask", "create_team", run_id)
+    assert any("Copy numbers exactly" in line for line in first["details"])  # all of it, unshortened
+    assert browser.get("/api/tasks")["tasks"][0]["tone"] == "ask"
+    assert browser.answer(first["id"], {"yes": True}) == 200
+    assert browser.answer(first["id"], {"yes": True}) == 409  # each question once
+    (second,) = browser.wait(run_id, lambda t: t["questions"])["questions"]
+    assert second["id"] != first["id"]
+    assert browser.answer(first["id"], {"yes": True}) == 409  # an old button never answers a new question
+    assert browser.answer(second["id"], {"yes": True}) == 200
+    assert browser.wait(run_id, lambda t: t["finished"])["state"] == "Done"
+    assert reasons(tmp_path, run_id) == ["approved on the page"] * 2
+
+
+def test_no_means_no(browser: Browser, tmp_path: Path) -> None:
+    run_id = browser.page.start(team_job())
+    (question,) = browser.wait(run_id, lambda t: t["questions"])["questions"]
+    assert browser.answer(question["id"], {"yes": False}) == 200
+    done = browser.wait(run_id, lambda t: t["finished"] or t["questions"])
+    assert len(done["agents"]) == 1  # no team
+    assert reasons(tmp_path, run_id)[0] == "denied on the page"
+    browser.page.service.desk.stop_all()
+
+
+def test_silence_means_no(browser: Browser, tmp_path: Path) -> None:
+    run_id = browser.page.start(team_job(approval_timeout_seconds=0.5))
+    done = browser.wait(run_id, lambda t: t["finished"])
+    assert len(done["agents"]) == 1 and not done["questions"]
+    assert all("no answer" in r for r in reasons(tmp_path, run_id))
+
+
+@pytest.mark.parametrize("content", [None, {}, [], {"yes": "true"}, {"yes": 1}, {"yes": None}, "yes"])
+def test_only_a_plain_yes_or_no_counts(browser: Browser, content: Any) -> None:
+    run_id = browser.page.start(team_job())
+    (question,) = browser.wait(run_id, lambda t: t["questions"])["questions"]
+    assert browser.answer(question["id"], content) == 400
+    assert browser.answer("x" * 22, {"yes": True}) == 409
+    path, body = f"/api/questions/{question['id']}", '{"yes": true}'
+    assert browser.send(path, "POST", browser.key, body)[0] == 403  # a browser always says where from
+    assert browser.send(path, "POST", browser.key, body, Origin="http://evil.example")[0] == 403
+    assert browser.send(path, "POST", "x" * 43, body, Origin=browser.own)[0] == 401
+    assert browser.get(f"/api/tasks/{run_id}")["questions"] == [question]  # it is still waiting
+    browser.page.service.desk.stop_all()
+
+
+def test_a_stopped_task_takes_its_question_with_it(browser: Browser, tmp_path: Path) -> None:
+    run_id = browser.page.start(team_job())
+    shown = browser.wait(run_id, lambda t: t["questions"])
+    assert shown["can_stop"]
+    path = f"/api/tasks/{run_id}/stop"
+    assert browser.send(path, "POST", browser.key)[0] == 403
+    assert browser.send(path, "POST", browser.key, Origin=browser.own)[0] == 200
+    ended = browser.wait(run_id, lambda t: t["finished"])
+    assert ended["state"] == "Cancelled" and not ended["questions"] and not ended["can_stop"]
+    assert browser.answer(shown["questions"][0]["id"], {"yes": True}) == 409
+    assert reasons(tmp_path, run_id) == []
+
+
+def test_a_question_belongs_to_its_own_task(browser: Browser, tmp_path: Path) -> None:
+    first, second = browser.page.start(team_job()), browser.page.start(team_job())
+    asks = [browser.wait(r, lambda t: t["questions"])["questions"] for r in (first, second)]
+    assert [len(a) for a in asks] == [1, 1] and [a[0]["run"] for a in asks] == [first, second]
+    assert browser.answer(asks[0][0]["id"], {"yes": False}) == 200
+    assert browser.get(f"/api/tasks/{second}")["questions"] == asks[1]
+    browser.page.service.desk.stop_all()
+
+
+def test_a_task_that_cannot_run_says_why(browser: Browser) -> None:
+    def broken() -> Any:
+        raise OrbisError("the key SOME_KEY is missing")
+
+    run_id = browser.page.start(replace(team_job(), adapter=broken))
+    end = time.monotonic() + 30
+    while browser.page.service.desk.running() and time.monotonic() < end:
+        time.sleep(0.02)
+    status, body, _ = browser.send(f"/api/tasks/{run_id}", token=browser.key)
+    assert status == 404 and b"SOME_KEY is missing" in body
+
+
+def test_the_link_leads_to_the_task_that_was_started(tmp_path: Path) -> None:
+    with PageServer(tmp_path) as page:
+        b = Browser(page)
+        run_id = page.start(team_job())
+        body = b.send("/api/enter", "POST", page.link().split("#")[1], Origin=b.own)[1]
+        assert json.loads(body)["task"] == run_id
+        page.service.desk.stop_all()
+
+
 # ------------------------------------------------------------------------------------------- the command
+
+
+def test_a_task_needs_its_agent(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    assert main(["--state-dir", str(tmp_path), "open", str(GENESIS / "task.yaml")]) != 0
+    assert "--agent" in capsys.readouterr().err
 
 
 def test_the_command_prints_a_link_that_works(tmp_path: Path) -> None:

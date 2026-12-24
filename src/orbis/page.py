@@ -1,8 +1,11 @@
 """``orbis open`` (M10): a page in the browser, on this computer only, that shows tasks and their agents.
 
-It can only look: the database is opened so that it refuses any change. What it shows comes from the traces,
-by the same rules as the live view in the terminal, so an agent's text can't pass for a state or a result. All
-text goes to the page as JSON, and the page inserts it as text, never as markup.
+It looks, with a database connection that refuses any change, and it can do two things: answer a question of a
+task that ``orbis open`` started (see ``desk.py``), and ask a task to stop, like ``orbis cancel``.
+
+What it shows comes from the traces, by the same rules as the live view in the terminal, so an agent's text
+can't pass for a state or a result. All text goes to the page as JSON, and the page inserts it as text, never
+as markup.
 
 The browser gets a start code in the part of the address after ``#``, which is never sent anywhere. The page
 trades it for the real key. The code works once: a command line, where it can be seen, is no place for a key.
@@ -10,16 +13,19 @@ trades it for the real key. The code works once: a command line, where it can be
 
 from __future__ import annotations
 
+import json
 import re
 import secrets
 import socket
 import threading
 import time
 from collections import deque
+from collections.abc import Iterable
 from importlib import resources
 from pathlib import Path
 from typing import Any
 
+from .desk import Desk, Job
 from .errors import OrbisError, RunNotFound
 from .harness import Harness
 from .live import ENDS, LiveView, Row
@@ -38,7 +44,9 @@ FILES = {
     "/page.css": ("page.css", "text/css; charset=utf-8"),
     "/page.js": ("page.js", "text/javascript; charset=utf-8"),
 }
-_TASK = re.compile(r"/api/tasks/([0-9A-Za-z-]{1,60})(/changes)?(?:\?seen=([0-9A-Za-z.-]{1,60}))?")
+_TASK = re.compile(r"/api/tasks/([0-9A-Za-z-]{1,60})(/changes)?(?:\?seen=([0-9A-Za-z_.-]{1,300}))?")
+_ANSWER = re.compile(r"/api/questions/([0-9A-Za-z_-]{1,60})")
+_STOP = re.compile(r"/api/tasks/([0-9A-Za-z-]{1,60})/stop")
 _CONTROL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f-\x9f]")
 # The live view writes for a narrow terminal, where capitals must do what colour does here.
 _WORDS = {
@@ -87,12 +95,13 @@ def _stopped(run: RunRecord) -> bool:
     return run.status in ACTIVE_STATUSES and here and not pid_alive(run.pid or 0)
 
 
-def _state(run: RunRecord) -> tuple[str, str]:
-    """A whole task in a word, and its tone."""
+def _state(run: RunRecord, team: Iterable[RunRecord] = ()) -> tuple[str, str]:
+    """A whole task in a word, and its tone. It asks if any of its agents does."""
     if _stopped(run):
         return "Interrupted", "bad"
     if run.status in ACTIVE_STATUSES:
-        return ("Asks you", "ask") if run.status == "awaiting_approval" else ("Working", "work")
+        asks = any(r.status == "awaiting_approval" for r in (run, *team))
+        return ("Asks you", "ask") if asks else ("Working", "work")
     word = ENDS.get(run.status, run.status)
     return _WORDS.get(word, word), "good" if word in _GOOD else "quiet" if word in _QUIET else "bad"
 
@@ -108,7 +117,8 @@ def _documents(events: list[Event]) -> tuple[dict[str, Any], dict[str, Any]]:
 def list_tasks(store: Store) -> list[dict[str, Any]]:
     tasks = []
     for run in store.list_tasks(MAX_TASKS):
-        state, tone = _state(run)
+        team = _team(store, run.run_id)[0].values() if run.status in ACTIVE_STATUSES else ()
+        state, tone = _state(run, team)
         task, _ = _documents(store.events(run.run_id)[:1])
         tasks.append(
             {
@@ -144,11 +154,16 @@ def _team(store: Store, run_id: str) -> tuple[dict[str, RunRecord], dict[str, li
     return runs, events
 
 
-def show_task(store: Store, run_id: str, seen: str | None = None) -> dict[str, Any]:
+def show_task(store: Store, run_id: str, seen: str | None = None, desk: Desk | None = None) -> dict[str, Any]:
     runs, events = _team(store, run_id)
     root = runs[run_id]
-    state, tone = _state(root)
-    version = f"{len(runs)}.{sum(len(e) for e in events.values())}.{state.replace(' ', '-')}"
+    if not events[run_id]:  # its record begins in this very moment
+        return {"starting": True}
+    state, tone = _state(root, runs.values())
+    questions = desk.questions(store, list(runs)) if desk is not None else []
+    stopping = root.cancel_requested and root.status in ACTIVE_STATUSES
+    parts = (len(runs), sum(len(e) for e in events.values()), state.replace(" ", "-"), int(stopping))
+    version = ".".join(map(str, parts)) + "".join(f".{q['id'][:8]}" for q in questions)
     if version == seen:
         return {"version": version, "same": True}
     view = _View()
@@ -179,6 +194,9 @@ def show_task(store: Store, run_id: str, seen: str | None = None) -> dict[str, A
             "cost": view.limits.get("max_cost_usd"),
         },
         "agents": agents,
+        "questions": questions,
+        "stopping": stopping,
+        "can_stop": tone in ("work", "ask") and not stopping,
         "log": list(view.log),
         # Only for a task that has ended: until then a trace has no final hash to compare with.
         "problems": [safe(p, 300) for p in tree_problems(store, load_tree(store, run_id))] if ended else [],
@@ -273,6 +291,8 @@ class PageService:
 
     def __init__(self, state_dir: Path) -> None:
         self.state_dir = state_dir
+        self.desk = Desk(state_dir)
+        self.first_task: str | None = None  # the page opens this one at once
         self.key = secrets.token_urlsafe(32)
         self._lock = threading.Lock()
         self._code: str | None = None
@@ -290,9 +310,9 @@ class PageService:
     def __call__(self, request: Request) -> Response:
         if request.caller == "start":
             return self._enter(request)
-        if request.method != "GET":
-            return Response(405, {"error": "this page can only look"})
         try:
+            if request.method != "GET":
+                return self._act(request)
             with Store(self.state_dir, read_only=True) as store:
                 if request.path == "/api/tasks":
                     return Response(200, {"tasks": list_tasks(store)})
@@ -301,9 +321,17 @@ class PageService:
                 run_id, changes, seen = found.groups()
                 if changes:
                     return Response(200, self._changes(store.get_run(run_id).run_id))
-                return Response(200, show_task(store, run_id, seen))
+                return Response(200, show_task(store, run_id, seen, self.desk))
         except RunNotFound:
-            return Response(404, {"error": "there is no such task"})
+            return self._no_record(request.path.split("/")[-1].split("?")[0])
+
+    def _no_record(self, run_id: str) -> Response:
+        """A task that was started here may have no record yet, or never get one."""
+        if (failure := self.desk.failure(run_id)) is not None:
+            return Response(404, {"error": text(f"This task could not run: {failure}", 1000)})
+        if self.desk.is_starting(run_id):
+            return Response(200, {"starting": True})
+        return Response(404, {"error": "there is no such task"})
 
     def _enter(self, request: Request) -> Response:
         if (request.method, request.path) != ("POST", "/api/enter"):
@@ -312,7 +340,29 @@ class PageService:
             fresh, self._code = self._code is not None, None
         if not fresh:
             return Response(403, {"error": "this link was used already"})
-        return Response(200, {"key": self.key})
+        return Response(200, {"key": self.key, "task": self.first_task})
+
+    def _act(self, request: Request) -> Response:
+        """What changes something. A browser always names the page that a POST comes from."""
+        if not request.header("Origin"):
+            return Response(403, {"error": "only the page itself can do this"})
+        if (stop := _STOP.fullmatch(request.path)) is not None:
+            with Store(self.state_dir) as store:
+                run = store.get_run(stop[1])
+                return Response(200, {"stopping": store.request_cancel(run.run_id)})
+        if (found := _ANSWER.fullmatch(request.path)) is None:
+            return Response(405, {"error": "the page can't do this"})
+        try:
+            body = json.loads(request.body)
+        except ValueError:
+            body = None
+        yes = body.get("yes") if isinstance(body, dict) else None
+        if not isinstance(yes, bool):
+            return Response(400, {"error": "the answer must be yes or no"})
+        with Store(self.state_dir, read_only=True) as store:
+            if not self.desk.answer(store, found[1], yes):
+                return Response(409, {"error": "This question is gone, so nothing was approved."})
+        return Response(200, {"answered": True})
 
     def _changes(self, run_id: str) -> dict[str, Any]:
         with Harness(state_dir=self.state_dir) as harness:
@@ -342,6 +392,12 @@ class PageServer:
     def __exit__(self, *exc: object) -> None:
         self.http.shutdown()
         self.http.server_close()
+
+    def start(self, job: Job) -> str:
+        """Run a task beside the page, which then asks its questions there."""
+        run_id = self.service.desk.start(job)
+        self.service.first_task = run_id
+        return run_id
 
     def link(self, *, fresh: bool = False) -> str:
         """The address for the browser. It works once; ``fresh`` makes another."""

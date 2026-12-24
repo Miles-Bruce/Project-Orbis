@@ -36,6 +36,10 @@ li:first-child { border: 0; }
 .cols { display: grid; grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr); gap: 18px; align-items: start; }
 .side { display: grid; gap: 14px; }
 .ask { background: #ffd58a; color: #2b1c02; }
+.question { margin-bottom: 18px; }
+.question pre { max-height: none; margin: 0 0 14px; background: #fff6e0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.row { display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: center; }
+button:disabled { opacity: .45; cursor: default; }
 #log { max-height: 320px; overflow-y: auto; font-size: 14px; }
 details { margin-top: 8px; } summary { cursor: pointer; min-height: 32px; font-weight: 600; }
 pre { margin: 10px 0 0; padding: 12px; max-height: 480px; overflow: auto; background: var(--card); border-radius: 10px; font: 13px/1.45 ui-monospace, Consolas, monospace; }

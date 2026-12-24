@@ -33,6 +33,7 @@ from .contracts import (
     load_policy,
     load_task,
 )
+from .desk import Desk, Job
 from .errors import ContractError, OrbisError, ResumeRefused, RunNotFound
 from .harness import Harness, RunResult, default_state_dir
 from .live import LiveDisplay, LiveView, Screen, can_redraw
@@ -787,10 +788,26 @@ def cmd_a2a_serve(args: argparse.Namespace) -> int:
 def cmd_open(args: argparse.Namespace) -> int:
     """The page (M10). Without a terminal to press Enter in, it runs until it is stopped."""
     state_dir = Path(args.state_dir or default_state_dir()).resolve()
+    if (args.task is None) != (args.agent is None):
+        raise ContractError("to start a task, give both: orbis open <task file> --agent <agent file>")
+    job = None
+    if args.task is not None:  # mistakes in the files are told here, before the page opens
+        policy, script = _load_policy(args), args.script
+        if script is not None:
+            ScriptedAdapter.from_file(script)
+        job = Job(
+            load_task(args.task),
+            load_genome(args.agent),
+            policy,
+            AgentRegistry.load(policy, _policy_path(args).parent),
+            (lambda: ScriptedAdapter.from_file(script)) if script is not None else None,
+        )
     with Store(state_dir) as store:
         store.mark_interrupted_runs()
     with PageServer(state_dir, args.port) as page:
         _print("Your tasks and agents, in the browser. Only this computer can open the page.")
+        if job is not None:
+            _print(f"Started task {page.start(job)}. It asks its questions on the page.")
         link, seen = page.link(), args.no_browser or not webbrowser.open(page.link())
         try:
             while True:
@@ -802,8 +819,21 @@ def cmd_open(args: argparse.Namespace) -> int:
                 link = page.link(fresh=True)
                 seen = args.no_browser or not webbrowser.open(link)
         except KeyboardInterrupt:
+            _stop_tasks(page.service.desk)
             _print("stopped")
     return 0
+
+
+def _stop_tasks(desk: Desk) -> None:
+    """The tasks run inside this command, so they end with it. A task notices before its next step."""
+    if not desk.running():
+        return
+    _print("Stopping the task. Ctrl+C again leaves at once.")
+    sys.stdout.flush()
+    desk.stop_all()
+    with contextlib.suppress(KeyboardInterrupt):
+        while desk.running():
+            time.sleep(0.1)
 
 
 def _wait_for_enter() -> None:
@@ -1262,6 +1292,18 @@ def build_parser() -> argparse.ArgumentParser:
     p.set_defaults(func=cmd_status)
 
     p = sub.add_parser("open", help="watch your tasks and agents in the browser, on this computer only")
+    p.add_argument("task", type=Path, nargs="?", help="also start this task, and answer its questions there")
+    p.add_argument("--agent", type=Path, help="the task's agent (YAML)")
+    p.add_argument(
+        "--script", type=Path, help="the task's scripted model, instead of a real one (free, offline)"
+    )
+    p.add_argument("--policy", type=Path, help="harness policy (default: <state-dir>/policy.yaml if present)")
+    p.add_argument(
+        "--project-root",
+        action="append",
+        metavar="NAME=FOLDER",
+        help="add a project_roots entry to the policy for this command (repeatable)",
+    )
     p.add_argument("--port", type=int, default=0, help="a fixed port instead of any free one")
     p.add_argument("--no-browser", action="store_true", help="only print the address")
     p.set_defaults(func=cmd_open)
