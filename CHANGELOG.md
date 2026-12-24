@@ -27,6 +27,11 @@ the browser ([plan](docs/milestone-10.md)).
   says whether it holds.
 - The optional extra `sandbox` (`pip install "project-orbis[sandbox]"`), which adds the package `wasmtime`.
 
+### Changed
+
+- Long runs are faster: a text that was already checked for secrets is not searched again at every checkpoint. What gets
+  redacted is unchanged.
+
 ### Fixed
 
 - Two ORBIS programs that opened a new state folder at the same moment could fail with a database error.
