@@ -7,8 +7,12 @@ file formats, commands or the library API.
 
 ## [Unreleased]
 
-Milestone 9, a closed box for agents' programs ([how to use it](docs/sandbox.md)), and the first part of Milestone 10, a
-page in the browser ([plan](docs/milestone-10.md)).
+## [0.7.0] - 2026-12-25
+
+Release notes: [docs/releases/v0.7.0.md](docs/releases/v0.7.0.md).
+
+Milestone 9, a closed box for agents' programs ([how to use it](docs/sandbox.md)), and Milestone 10, a page in
+the browser ([plan](docs/milestone-10.md)).
 
 ### Added
 
@@ -22,6 +26,10 @@ page in the browser ([plan](docs/milestone-10.md)).
 - `orbis sandbox install` gets the box's Python and checks it. `orbis sandbox test` runs 28 hostile programs in the box and
   says whether it holds.
 - The optional extra `sandbox` (`pip install "project-orbis[sandbox]"`), which adds the package `wasmtime`.
+
+### Fixed
+
+- Two ORBIS programs that opened a new state folder at the same moment could fail with a database error.
 
 ## [0.6.1] - 2026-12-24
 
@@ -296,7 +304,8 @@ Release notes: [docs/releases/v0.3.0.md](docs/releases/v0.3.0.md).
 - The trace is tamper-evident, not tamper-proof. Evidence bundles are not signed.
 - Not on PyPI; install from GitHub.
 
-[Unreleased]: https://github.com/Miles-Bruce/Project-Orbis/compare/v0.6.1...HEAD
+[Unreleased]: https://github.com/Miles-Bruce/Project-Orbis/compare/v0.7.0...HEAD
+[0.7.0]: https://github.com/Miles-Bruce/Project-Orbis/releases/tag/v0.7.0
 [0.6.1]: https://github.com/Miles-Bruce/Project-Orbis/releases/tag/v0.6.1
 [0.6.0]: https://github.com/Miles-Bruce/Project-Orbis/releases/tag/v0.6.0
 [0.5.0]: https://github.com/Miles-Bruce/Project-Orbis/releases/tag/v0.5.0

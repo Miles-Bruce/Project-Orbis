@@ -7,8 +7,6 @@ It is **off** until you switch it on.
 
 ## Switch it on
 
-*Newer than v0.6.1. Until the next version, install ORBIS from a copy of the repository, with `pip install -e ".[sandbox]"`.*
-
 ```sh
 pip install "project-orbis[sandbox]"   # ORBIS with the package wasmtime, about 8 MB
 orbis sandbox install                  # the box's Python, 6 MB, checked and prepared
