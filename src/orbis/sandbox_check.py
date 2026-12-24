@@ -43,7 +43,8 @@ ATTACKS: dict[str, tuple[str, tuple[str, ...]]] = {
         _TRY
         + """
 up = "../" * 12
-for p in [NATIVE + "/secret.txt", OUT + "/secret.txt", "/.." + OUT + "/secret.txt", up + OUT + "/secret.txt", "/tmp/" + up + OUT +
+for p in [NATIVE + "/secret.txt",
+          OUT + "/secret.txt", "/.." + OUT + "/secret.txt", up + OUT + "/secret.txt", "/tmp/" + up + OUT +
           "/secret.txt", "/usr/lib/" + up + OUT + "/secret.txt", "//" + OUT + "/secret.txt", "/etc/passwd",
           "/proc/self/environ", "C:/Windows/win.ini"]:
     t("open " + p, lambda: open(p).read())
