@@ -61,8 +61,16 @@ jobs:
 
   # The page of `orbis open` (M10). Playwright is a tool for this job only: ORBIS doesn't need it (D-033).
   page:
-    name: The page in a real browser
-    runs-on: ubuntu-latest
+    name: The page in a real browser / ${{ matrix.browser }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {browser: chromium, os: ubuntu-latest, install: --with-deps --only-shell chromium}
+          - {browser: firefox, os: ubuntu-latest, install: --with-deps firefox}
+          - {browser: webkit, os: ubuntu-latest, install: --with-deps webkit}  # what Safari is made of
+          - {browser: msedge, os: windows-latest, install: ""}  # the real Edge, which Windows brings along
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
@@ -71,12 +79,14 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
         with:
           python-version: "3.13"
-      - name: Install ORBIS, Playwright and the browser that belongs to it
-        run: |
-          python -m pip install -q -e . "pytest>=8" "playwright==1.66.1"
-          python -m playwright install --with-deps --only-shell chromium
+      - name: Install ORBIS and Playwright
+        run: python -m pip install -q -e . "pytest>=8" "playwright==1.66.1"
+      - name: Install the browser that belongs to it
+        if: matrix.install
+        run: python -m playwright install ${{ matrix.install }}
       - name: Tests in the browser
         env:
+          ORBIS_TEST_BROWSER_KIND: ${{ matrix.browser }}
           ORBIS_TEST_NEEDS_BROWSER: "1"  # a missing browser is a failure here, not a skipped test
         run: python -m pytest tests/test_page_browser.py
 
