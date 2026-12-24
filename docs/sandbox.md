@@ -76,6 +76,8 @@ uses too much time, prints too much or writes too much.
   somebody may know one that nobody else does. An agent can't choose the WebAssembly code, only the Python text that the
   known Python reads, which makes such holes much harder to use. `orbis sandbox test` shows that known attacks fail, not
   that no attack can work.
+- **Not quite the same on Windows.** There, a program can't delete a file while it is open, so Python's
+  `tempfile.TemporaryFile` fails in the box. `NamedTemporaryFile` works.
 - **Not exact about disk space.** ORBIS looks at the folder many times a second. A fast program can write some more than
   its limit before it is stopped (up to 46 MB with a limit of 5 MB in our trial). Hiding doesn't help it: files that are
   deleted but still open count too, and a folder that ORBIS can't look into (a path of more than 500 characters, or a
