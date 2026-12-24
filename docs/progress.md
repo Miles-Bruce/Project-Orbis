@@ -16,7 +16,7 @@ Where the build stands and how to continue. Updated with every working step.
 | Installing with `pip`, from PyPI: [how](releasing.md) | released in [v0.6.1](releases/v0.6.1.md); [on PyPI](https://pypi.org/project/project-orbis/) | `main` |
 | `orbis new`, a first agent of your own | released in v0.6.1 | `main` |
 | M8, agents that create agents: [plan](milestone-8.md) | released in v0.6.1; scripted agents only, no real model yet | `main` |
-| M9, a closed box for agents' programs: [plan and status](milestone-9.md) | built, in no published version yet; no real model yet; its Python must be published once | `main` |
+| M9, a closed box for agents' programs: [plan and status](milestone-9.md) | built, in no published version yet; no real model yet; its Python [is published](https://github.com/Miles-Bruce/Project-Orbis/releases/tag/sandbox-python-3.14.11) | `main` |
 | M10, a page in the browser: [plan and status](milestone-10.md) | steps 1 to 3 built, in no published version yet; the owner's own try is left | `main` |
 
 What needs the owner's yes: [pending-approvals.md](pending-approvals.md).

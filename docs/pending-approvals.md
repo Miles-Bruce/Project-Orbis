@@ -5,4 +5,4 @@ that. Already approved: [D-024 to D-033](decisions.md).
 
 | # | Question | Recommendation |
 |---|---|---|
-| 1 | Publish the box's Python (Milestone 9): on GitHub, Actions, "Python for the sandbox", "Run workflow"? | **Yes.** Until then, `orbis sandbox install` finds nothing to download. The workflow builds the file, checks its fingerprint and runs the hostile programs before it publishes |
+| 1 | Publish the sandbox and the browser page as the next version, after the owner has tried the page once ([guide](page.md))? | **Yes.** Until then, both need a copy of the repository |

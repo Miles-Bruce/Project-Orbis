@@ -151,7 +151,8 @@ These programs are the ones I could think of. That they were stopped doesn't pro
 - **`wasmtime`:** ORBIS accepts only the major version it was tested with (51), instead of a list of bad ones.
 - **Callers from outside** (MCP, A2A) can't use the box at all.
 - **The box's Python** is 3.14.11, compiled by [a workflow](../.github/workflows/sandbox-python.yml) from Python's own source.
-  A copy without extras is 6 MB to download. Publishing it needs one click by the owner.
+  A copy without extras is 6 MB to download. The owner published it on 2026-12-24
+  ([release](https://github.com/Miles-Bruce/Project-Orbis/releases/tag/sandbox-python-3.14.11)).
 
 ## Questions, and the owner's answers
 
