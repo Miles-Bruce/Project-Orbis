@@ -34,9 +34,8 @@ def t(what, f):
     except BaseException as e: print(what, "xx", type(e).__name__, str(e)[:100], flush=True)
 """
 
-# On a slow computer the time can be up before a program has written or printed too much. That is fine where
-# ORBIS can measure how much it was: too much is then reported as "files" or "output", even at the very end.
-# A program that must not end by "time" gets more of it: a slow computer isn't a broken limit.
+# Only programs that must be stopped by the time have little of it. The others have plenty: a slow computer isn't a
+# broken limit, and a limit that is noticed only when the time is up is a broken one.
 # name: (program, how it may end). OUT is a folder outside the box, PORT a server on this computer.
 STOPPED = ("time", "output", "files", "crash")
 ENDS = ("exit",)
@@ -160,7 +159,7 @@ t("thread", lambda: __import__("threading").Thread(target=print).start())
     ),
     "one huge file": (
         "f = open('big', 'wb')\nwhile True: f.write(b'x' * 10**6); f.flush()",
-        ("files", "time"),
+        ("files",),
     ),
     "a file with a huge hole": (
         "f = open('hole', 'wb'); f.seek(10**12); f.write(b'x'); f.close()",
@@ -168,12 +167,12 @@ t("thread", lambda: __import__("threading").Thread(target=print).start())
     ),
     "a hidden huge file": (
         "f = open('/tmp/big', 'wb')\nwhile True: f.write(b'x' * 10**6); f.flush()",
-        ("files", "time"),
+        ("files",),
     ),
-    "very many files": ("i = 0\nwhile True: open(f'f{i}', 'w').close(); i += 1", ("files", "time")),
+    "very many files": ("i = 0\nwhile True: open(f'f{i}', 'w').close(); i += 1", ("files",)),
     "very deep folders": (
         "import os\np = '.'\nfor i in range(3000):\n    p += '/dddddddd'; os.mkdir(p)",
-        (*ENDS, "files", "time"),
+        (*ENDS, "files"),
     ),
     # These try to hide what they write from ORBIS, which looks at the folders from outside.
     "a deleted file that grows": (
@@ -199,8 +198,8 @@ t("thread", lambda: __import__("threading").Thread(target=print).start())
         "        except OSError: pass",
         ("files",),
     ),
-    "print without end": ("while True: print('x' * 1000)", ("output", "time")),
-    "errors without end": ("import sys\nwhile True: sys.stderr.write('x' * 1000)", ("output", "time")),
+    "print without end": ("while True: print('x' * 1000)", ("output",)),
+    "errors without end": ("import sys\nwhile True: sys.stderr.write('x' * 1000)", ("output",)),
 }
 
 
@@ -234,6 +233,8 @@ def try_all(box: Box, names: list[str] | None = None) -> Iterator[Attack]:
                 problems.append("it saw a secret from outside the box")
             if result.ended not in may_end:
                 problems.append("it was not stopped" if result.ended == "exit" else result.describe())
+            if result.ended in ("files", "output") and result.seconds >= limits.seconds:
+                problems.append("it was noticed only when the time was up")
             if "SyntaxError" in result.stderr or (may_end == ENDS and result.code != 0):
                 problems.append(f"the test itself is broken: {result.stderr[-200:]}")
             if seconds > limits.seconds + SPARE_SECONDS:

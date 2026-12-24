@@ -11,7 +11,6 @@ and random numbers. No environment, no network, no other program.
 
 from __future__ import annotations
 
-import ctypes
 import json
 import os
 import stat
@@ -89,7 +88,7 @@ def deleted_bytes() -> int:
     """The size of the files that are deleted but still open. They fill the disk, and ORBIS, which looks at
     the folders from outside, can't see them."""
     if sys.platform == "win32":
-        return _deleted_bytes_on_windows()
+        return 0  # Wasmtime opens files so that Windows refuses to delete them meanwhile
     total = 0
     for number in os.listdir("/dev/fd"):
         try:
@@ -99,48 +98,6 @@ def deleted_bytes() -> int:
         if stat.S_ISREG(info.st_mode) and info.st_nlink == 0:
             total += info.st_size
     return total
-
-
-if sys.platform == "win32":
-    import msvcrt
-
-    class _FileInfo(ctypes.Structure):  # FILE_STANDARD_INFO
-        _fields_ = (
-            ("allocated", ctypes.c_longlong),
-            ("size", ctypes.c_longlong),
-            ("links", ctypes.c_ulong),
-            ("delete_pending", ctypes.c_ubyte),
-            ("directory", ctypes.c_ubyte),
-        )
-
-    _kernel = ctypes.WinDLL("kernel32")
-    _kernel.GetCurrentProcess.restype = ctypes.c_void_p
-    _kernel.GetProcessHandleCount.argtypes = (ctypes.c_void_p, ctypes.c_void_p)
-    _kernel.GetFileType.argtypes = (ctypes.c_void_p,)
-    _kernel.GetFileInformationByHandleEx.argtypes = (
-        ctypes.c_void_p,
-        ctypes.c_int,
-        ctypes.c_void_p,
-        ctypes.c_ulong,
-    )
-    _most_handles = 0
-
-    def _deleted_bytes_on_windows() -> int:
-        """Windows has no list of a process's open files, but their numbers are small multiples of 4."""
-        global _most_handles
-        count = ctypes.c_ulong()
-        _kernel.GetProcessHandleCount(_kernel.GetCurrentProcess(), ctypes.byref(count))
-        _most_handles = max(_most_handles, count.value)
-        waiting = msvcrt.get_osfhandle(0)  # asking about a pipe that another thread reads from would wait too
-        total, info = 0, _FileInfo()
-        for handle in range(4, 4 * (_most_handles + 1000), 4):
-            if handle == waiting or _kernel.GetFileType(handle) != 1:  # 1: a file or folder
-                continue
-            if not _kernel.GetFileInformationByHandleEx(handle, 1, ctypes.byref(info), ctypes.sizeof(info)):
-                continue
-            if not info.directory and (info.delete_pending or info.links == 0):
-                total += max(info.size, info.allocated)
-        return total
 
 
 def work(job: dict[str, Any]) -> None:
