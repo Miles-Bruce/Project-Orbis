@@ -1,7 +1,20 @@
 # Milestone 10: a page to watch and steer your agents
 
-> Status: **PROPOSED, 2026-12-24.** Nothing here is built. It needs the owner's yes. There is a clickable mock-up with
-> invented data; the owner has the link.
+> Status: **chosen by the owner on 2026-12-24** (D-032). Step 1, watching, is built and not merged. Steps 2 to 4 are not
+> built. Open decision 3 waits for the owner.
+
+## Status: step 1, 2026-12-24
+
+`orbis open` starts a server on 127.0.0.1, opens the page and shows a list of tasks, the team as a map and as a list, the
+checks, what happened, and what the agents wrote. It can't change anything: the server refuses every request that isn't for
+reading, and its database connection refuses to write.
+
+| Checked | How |
+|---|---|
+| Who gets in: `Host`, `Origin`, the key, a link that works once | `tests/test_page.py`, on every pull request |
+| What it shows: a created team, a question that waits, a failed task, a task whose process died, a changed trace | the same |
+| In a real browser (Chromium on Linux): hostile text stays text, nothing is loaded from elsewhere, no sideways scrolling at 360 pixels, the keyboard keeps its place while the page updates | **by hand, once,** with a throwaway script. It becomes a test in CI after open decision 3 |
+| Other browsers, a screen reader, a Windows browser | **not checked** |
 
 ## The idea in one minute
 
@@ -82,7 +95,7 @@ A browser for the tests is needed in CI only (Playwright, a development tool). O
 
 | # | Question | Recommendation |
 |---|---|---|
-| 1 | Build this next? | The owner chooses |
+| 1 | Build this next? | **Yes,** the owner chose it on 2026-12-24 |
 | 2 | Approve from the page? | **Yes,** from step 2. Otherwise you would have to go back to the terminal for each question |
 | 3 | Playwright as a development tool in CI? | **Yes.** Without a real browser we can't show that hostile text does nothing |
 | 4 | Phone or other computers? | **No.** That needs HTTPS, sign-in and a plan of its own |

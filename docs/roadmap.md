@@ -164,9 +164,9 @@ the specialist each piece needs, and lets them work at the same time within one 
 **Plan (approved 2026-12-24):** [milestone-9.md](milestone-9.md). An agent runs its Python program in a closed box, and
 ORBIS checks what the program really prints. How to use it: [sandbox.md](sandbox.md).
 
-## M10: a page to watch and steer your agents (proposed)
+## M10: a page to watch and steer your agents
 
-**Plan (proposed 2026-12-24, not approved):** [milestone-10.md](milestone-10.md). `orbis open` shows your agents at work in
+**Plan (chosen 2026-12-24):** [milestone-10.md](milestone-10.md). `orbis open` shows your agents at work in
 the browser, on your computer only, and lets you answer their questions.
 
 ## Standing rules for every milestone

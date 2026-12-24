@@ -636,6 +636,16 @@ orbis sandbox test      # 28 hostile programs try to get out
 It is a strong wall, not a promise, and it has been used with a scripted agent only. How to use it and what it can't do:
 [docs/sandbox.md](docs/sandbox.md). Example: [examples/sandbox/](examples/sandbox/README.md).
 
+## Watch your agents in the browser
+
+```bash
+orbis open
+```
+
+A page opens with your tasks: which agents work on what, who waits for whose files, the checks and the results. Tasks that
+you start in a terminal appear there by themselves. Only your own computer can open it, nothing is sent anywhere, and it can
+only look: you still answer questions in the terminal. [What comes next](docs/milestone-10.md).
+
 ## Use it as a library
 
 ```python

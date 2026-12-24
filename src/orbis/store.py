@@ -207,7 +207,9 @@ class ChainReport:
 
 
 class Store:
-    def __init__(self, state_dir: str | Path, redactor: Redactor | None = None) -> None:
+    def __init__(
+        self, state_dir: str | Path, redactor: Redactor | None = None, *, read_only: bool = False
+    ) -> None:
         self.state_dir = Path(state_dir)
         self.state_dir.mkdir(parents=True, exist_ok=True)
         self.db_path = self.state_dir / "orbis.db"
@@ -225,6 +227,8 @@ class Store:
             raise StoreError(
                 f"{self.db_path} uses schema version {row['value']}; this ORBIS expects {SCHEMA_VERSION}"
             )
+        if read_only:  # for those who only show things: the database itself refuses any change
+            self._conn.execute("PRAGMA query_only=ON")
 
     def close(self) -> None:
         self._conn.close()
@@ -317,6 +321,15 @@ class Store:
 
     def list_runs(self, limit: int = 20) -> list[RunRecord]:
         rows = self._conn.execute("SELECT * FROM runs ORDER BY created_at DESC LIMIT ?", (limit,)).fetchall()
+        return [_record(r) for r in rows]
+
+    def list_tasks(self, limit: int = 20) -> list[RunRecord]:
+        """The newest runs that no other agent started, so a team counts once."""
+        rows = self._conn.execute(
+            "SELECT runs.* FROM runs LEFT JOIN events e ON e.run_id=runs.run_id AND e.seq=1 "
+            "WHERE json_extract(e.payload, '$.parent') IS NULL ORDER BY runs.created_at DESC LIMIT ?",
+            (limit,),
+        ).fetchall()
         return [_record(r) for r in rows]
 
     def request_cancel(self, run_id: str) -> bool:

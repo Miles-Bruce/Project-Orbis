@@ -72,6 +72,11 @@ def check(package: Path, version: str, folder: Path) -> None:
     assert orbis("version").strip() == f"orbis {version}"
     assert "| Total revenue: 12200" in orbis("demo")
     assert [p.name for p in empty.iterdir()] == [".orbis"]
+    page = "from orbis.page import PageServer; print(PageServer(__import__('pathlib').Path('.orbis')).link())"
+    found = subprocess.run(
+        [str(scripts / "python"), "-c", page], cwd=empty, env=env, capture_output=True, text=True
+    )
+    assert "http://127.0.0.1:" in found.stdout, found.stderr  # the page's files are in the package
     orbis("new", "mine")
     started = ("--agent", "mine/agent.yaml", "--policy", "mine/policy.yaml", "--script", "mine/script.yaml")
     assert "status: succeeded" in orbis("run", "mine/task.yaml", *started)

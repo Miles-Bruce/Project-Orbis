@@ -1,0 +1,350 @@
+"""``orbis open`` (M10): a page in the browser, on this computer only, that shows tasks and their agents.
+
+It can only look: the database is opened so that it refuses any change. What it shows comes from the traces,
+by the same rules as the live view in the terminal, so an agent's text can't pass for a state or a result. All
+text goes to the page as JSON, and the page inserts it as text, never as markup.
+
+The browser gets a start code in the part of the address after ``#``, which is never sent anywhere. The page
+trades it for the real key. The code works once: a command line, where it can be seen, is no place for a key.
+"""
+
+from __future__ import annotations
+
+import re
+import secrets
+import socket
+import threading
+import time
+from collections import deque
+from importlib import resources
+from pathlib import Path
+from typing import Any
+
+from .errors import OrbisError, RunNotFound
+from .harness import Harness
+from .live import ENDS, LiveView, Row
+from .local_http import ADDRESS, LocalServer, Page, Request, Response, Tokens
+from .procs import pid_alive
+from .redaction import show_hidden
+from .store import ACTIVE_STATUSES, Event, RunRecord, Store
+from .team_view import load_tree, tree_problems
+from .trace import safe
+
+MAX_TASKS = 100
+MAX_LOG = 200
+MAX_DIFF_CHARS = 200_000
+FILES = {
+    "/": ("index.html", "text/html; charset=utf-8"),
+    "/page.css": ("page.css", "text/css; charset=utf-8"),
+    "/page.js": ("page.js", "text/javascript; charset=utf-8"),
+}
+_TASK = re.compile(r"/api/tasks/([0-9A-Za-z-]{1,60})(/changes)?(?:\?seen=([0-9A-Za-z.-]{1,60}))?")
+_CONTROL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f-\x9f]")
+# The live view writes for a narrow terminal, where capitals must do what colour does here.
+_WORDS = {
+    **{word: word[0] + word[1:].lower() for word in ENDS.values()},
+    "done": "Done",
+    "cancelled": "Cancelled",
+    "NEEDS YOUR YES": "Asks you",
+    "NOT STARTED": "Not started",
+    "checks FAILED": "Checks failed",
+    "review: passed": "Review: passed",
+    "review: NOT passed": "Review: not passed",
+}
+_GOOD = {"done", "review: passed"}
+_QUIET = {"cancelled", "NOT STARTED"}
+
+
+def text(value: Any, limit: int = 4000) -> str:
+    """Several lines are fine here; control characters and invisible ones are not."""
+    s = show_hidden(_CONTROL.sub("?", value if isinstance(value, str) else str(value or "")))
+    return s if len(s) <= limit else s[: limit - 3] + "..."
+
+
+class _View(LiveView):
+    """The live view's own rules, with a longer log that knows when things happened."""
+
+    def __init__(self) -> None:
+        super().__init__("")
+        self.log: deque[dict[str, Any]] = deque(maxlen=MAX_LOG)
+        self.at = 0.0
+
+    def update(self, event: Event) -> None:
+        self.at = event.ts
+        super().update(event)
+        if event.type in ("approval.granted", "approval.denied"):
+            self.rows[event.run_id].state = "working"
+
+    def say(self, row: Row, text: str) -> None:
+        self.log.append({"who": row.name, "text": text, "at": self.at})
+
+
+def _stopped(run: RunRecord) -> bool:
+    """It says it is running, but its process is gone. (Marking it is for commands that may write.)"""
+    if run.status == "interrupted":
+        return True
+    here = run.host == socket.gethostname()
+    return run.status in ACTIVE_STATUSES and here and not pid_alive(run.pid or 0)
+
+
+def _state(run: RunRecord) -> tuple[str, str]:
+    """A whole task in a word, and its tone."""
+    if _stopped(run):
+        return "Interrupted", "bad"
+    if run.status in ACTIVE_STATUSES:
+        return ("Asks you", "ask") if run.status == "awaiting_approval" else ("Working", "work")
+    word = ENDS.get(run.status, run.status)
+    return _WORDS.get(word, word), "good" if word in _GOOD else "quiet" if word in _QUIET else "bad"
+
+
+def _documents(events: list[Event]) -> tuple[dict[str, Any], dict[str, Any]]:
+    documents = events[0].payload.get("documents") if events else None
+    documents = documents if isinstance(documents, dict) else {}
+    found = [documents.get(name) for name in ("task", "agent")]
+    task, agent = (d if isinstance(d, dict) else {} for d in found)
+    return task, agent
+
+
+def list_tasks(store: Store) -> list[dict[str, Any]]:
+    tasks = []
+    for run in store.list_tasks(MAX_TASKS):
+        state, tone = _state(run)
+        task, _ = _documents(store.events(run.run_id)[:1])
+        tasks.append(
+            {
+                "id": run.run_id,
+                "name": safe(run.task_id or "", 60),
+                "objective": text(task.get("objective"), 200),
+                "agent": safe((run.agent_ref or "").split("@")[0], 40),
+                "state": state,
+                "tone": tone,
+                "started": run.created_at,
+            }
+        )
+    return tasks
+
+
+def _team(store: Store, run_id: str) -> tuple[dict[str, RunRecord], dict[str, list[Event]]]:
+    """Every run of the team that exists by now, the first agent's own first."""
+    runs: dict[str, RunRecord] = {}
+    events: dict[str, list[Event]] = {}
+    left = [run_id]
+    while left:
+        here = left.pop(0)
+        if here in runs:  # only possible in a database that was tampered with
+            continue
+        try:
+            runs[here] = store.get_run(here)
+        except RunNotFound:
+            if here == run_id:
+                raise
+            continue
+        events[here] = store.events(here)
+        left += [str(e.payload.get("child_run")) for e in events[here] if e.type == "delegation.started"]
+    return runs, events
+
+
+def show_task(store: Store, run_id: str, seen: str | None = None) -> dict[str, Any]:
+    runs, events = _team(store, run_id)
+    root = runs[run_id]
+    state, tone = _state(root)
+    version = f"{len(runs)}.{sum(len(e) for e in events.values())}.{state.replace(' ', '-')}"
+    if version == seen:
+        return {"version": version, "same": True}
+    view = _View()
+    for event in sorted((e for each in events.values() for e in each), key=lambda e: e.ts):
+        view.update(event)
+    agents = [_agent(key, row, run_id, runs, events) for key, row in view.rows.items()]
+    _link(agents, events)
+    turns, tokens, cost = view.used()
+    task, _ = _documents(events[run_id])
+    ended = root.status not in ACTIVE_STATUSES
+    return {
+        "version": version,
+        "id": run_id,
+        "name": safe(root.task_id or "", 60),
+        "objective": text(task.get("objective")),
+        "requirements": [text(r, 1000) for r in task.get("requirements") or []][:50],
+        "state": state,
+        "tone": tone,
+        "why": text(root.error, 600) if root.error else "",
+        "started": root.created_at,
+        "finished": root.finished_at,
+        "now": time.time(),
+        "model": safe(f"{root.provider}/{root.model}", 80),
+        "used": {"turns": turns, "tokens": tokens, "cost": cost},
+        "limits": {
+            "turns": view.limits.get("max_steps"),
+            "tokens": view.limits.get("max_tokens"),
+            "cost": view.limits.get("max_cost_usd"),
+        },
+        "agents": agents,
+        "log": list(view.log),
+        # Only for a task that has ended: until then a trace has no final hash to compare with.
+        "problems": [safe(p, 300) for p in tree_problems(store, load_tree(store, run_id))] if ended else [],
+    }
+
+
+def _agent(
+    key: str, row: Row, root: str, runs: dict[str, RunRecord], events: dict[str, list[Event]]
+) -> dict[str, Any]:
+    word = row.state
+    if key in runs and _stopped(runs[key]):
+        state, tone = "Interrupted", "bad"
+    elif row.ended:
+        tone = "good" if word in _GOOD else "quiet" if word in _QUIET else "bad"
+        state = _WORDS.get(word, word)
+    else:
+        tone = "ask" if word == "NEEDS YOUR YES" else "wait" if row.planned else "work"
+        state = _WORDS.get(word, word[:1].upper() + word[1:])
+    own = events.get(key, [])
+    task, genome = _documents(own)
+    checks = next((e.payload.get("checks") for e in reversed(own) if e.type == "verification.result"), None)
+    return {
+        "id": key,
+        "name": row.name,
+        "piece": row.piece,
+        "root": key == root,
+        "state": state,
+        "tone": tone,
+        "turns": row.turns,
+        "tokens": row.tokens,
+        "job": text(task.get("objective")),
+        "purpose": text(genome.get("purpose"), 1000),
+        "instructions": text(genome.get("instructions")),
+        "tools": [safe(t, 60) for t in genome.get("tools") or []],
+        "checks": [
+            {
+                "passed": c.get("passed") is True,
+                "what": safe(c.get("check"), 120),
+                "detail": text(c.get("detail"), 600),
+            }
+            for c in checks or []
+            if isinstance(c, dict)
+        ],
+        "parent": None,
+        "needs": [],
+        "why": "",
+        "created": False,
+    }
+
+
+def _link(agents: list[dict[str, Any]], events: dict[str, list[Event]]) -> None:
+    """Who started whom and why, and who waits for whose files."""
+    by_id = {a["id"]: a for a in agents}
+    for run_id, own in events.items():
+        made = {str(e.payload.get("agent")): e.payload for e in own if e.type == "agent.created"}
+        place: dict[Any, str] = {}  # a piece of the current round -> the agent that does it
+        for e in own:
+            p = e.payload
+            if e.type == "team.planned":
+                pieces = [x for x in p.get("pieces") or [] if isinstance(x, dict)]
+                place = {x.get("id"): f"{run_id}/{x.get('id')}" for x in pieces}
+                started = {
+                    s.payload.get("piece"): str(s.payload.get("child_run"))
+                    for s in own
+                    if s.type == "delegation.started" and s.payload.get("round") == p.get("round")
+                }
+                place |= {piece: child for piece, child in started.items() if piece in place}
+                for x in pieces:
+                    agent = by_id.get(place[x.get("id")])
+                    if agent is None:
+                        continue
+                    agent["parent"] = run_id
+                    agent["needs"] = [place[n] for n in x.get("needs") or [] if n in place]
+                    genesis = made.get(str(x.get("agent")))
+                    if genesis is not None:
+                        document = genesis.get("genome")
+                        genome = document if isinstance(document, dict) else {}
+                        agent["created"] = True
+                        agent["why"] = text(genesis.get("reason"), 1000)
+                        agent["purpose"] = agent["purpose"] or text(genome.get("purpose"), 1000)
+                        agent["instructions"] = agent["instructions"] or text(genome.get("instructions"))
+                        agent["tools"] = agent["tools"] or [safe(t, 60) for t in genome.get("tools") or []]
+            elif e.type == "delegation.started":
+                agent = by_id.get(str(p.get("child_run")))
+                if agent is not None:
+                    agent["parent"] = run_id
+                    agent["why"] = agent["why"] or text(p.get("reason"), 1000)
+
+
+class PageService:
+    """Answers the page. ``caller`` is "start" for the start code and "page" for the real key."""
+
+    def __init__(self, state_dir: Path) -> None:
+        self.state_dir = state_dir
+        self.key = secrets.token_urlsafe(32)
+        self._lock = threading.Lock()
+        self._code: str | None = None
+
+    def new_code(self) -> Tokens:
+        """A fresh start code; an older one that nobody used stops working."""
+        with self._lock:
+            self._code = secrets.token_urlsafe(32)
+            return Tokens({"start": self._code, "page": self.key})
+
+    @property
+    def code(self) -> str | None:
+        return self._code
+
+    def __call__(self, request: Request) -> Response:
+        if request.caller == "start":
+            return self._enter(request)
+        if request.method != "GET":
+            return Response(405, {"error": "this page can only look"})
+        try:
+            with Store(self.state_dir, read_only=True) as store:
+                if request.path == "/api/tasks":
+                    return Response(200, {"tasks": list_tasks(store)})
+                if (found := _TASK.fullmatch(request.path)) is None:
+                    return Response(404, {"error": "there is nothing here"})
+                run_id, changes, seen = found.groups()
+                if changes:
+                    return Response(200, self._changes(store.get_run(run_id).run_id))
+                return Response(200, show_task(store, run_id, seen))
+        except RunNotFound:
+            return Response(404, {"error": "there is no such task"})
+
+    def _enter(self, request: Request) -> Response:
+        if (request.method, request.path) != ("POST", "/api/enter"):
+            return Response(403, {"error": "the start code is only for entering"})
+        with self._lock:
+            fresh, self._code = self._code is not None, None
+        if not fresh:
+            return Response(403, {"error": "this link was used already"})
+        return Response(200, {"key": self.key})
+
+    def _changes(self, run_id: str) -> dict[str, Any]:
+        with Harness(state_dir=self.state_dir) as harness:
+            try:
+                return {
+                    "files": text(harness.diff(run_id, stat_only=True), 20_000),
+                    "diff": text(harness.diff(run_id), MAX_DIFF_CHARS),
+                }
+            except (OrbisError, OSError) as exc:  # a file can vanish while an agent still works
+                return {"files": "", "diff": "", "error": safe(exc, 300)}
+
+
+class PageServer:
+    """The page's server, running beside the terminal that started it."""
+
+    def __init__(self, state_dir: Path, port: int = 0) -> None:
+        folder = resources.files(__package__) / "page_files"
+        pages = {path: Page(kind, (folder / name).read_bytes()) for path, (name, kind) in FILES.items()}
+        self.service = PageService(state_dir)
+        self.http = LocalServer(port, self.service.new_code(), self.service, pages)
+        self._thread = threading.Thread(target=self.http.serve_forever, daemon=True, name="orbis-page")
+
+    def __enter__(self) -> PageServer:
+        self._thread.start()
+        return self
+
+    def __exit__(self, *exc: object) -> None:
+        self.http.shutdown()
+        self.http.server_close()
+
+    def link(self, *, fresh: bool = False) -> str:
+        """The address for the browser. It works once; ``fresh`` makes another."""
+        if fresh:
+            self.http.tokens = self.service.new_code()
+        return f"http://{ADDRESS}:{self.http.port}/#{self.service.code}"

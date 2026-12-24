@@ -6,6 +6,9 @@ before anything it says is used:
 2. The token must belong to one of the operator's callers (T52).
 3. Size, time and the number of open connections are limited (T54).
 
+A server may have pages of its own (M10, ``pages``). These files are given out without a token, because they
+hold nothing private, and requests from the server's own pages are allowed too. Other pages' never are.
+
 The address is fixed: 127.0.0.1. Python's own ``http.server`` is not made for production, which is one more
 reason never to open this to a network. One request per connection; standard library only.
 """
@@ -51,6 +54,24 @@ class Request:
 class Response:
     status: int
     body: Any  # JSON
+
+
+@dataclass(frozen=True)
+class Page:
+    kind: str  # its media type
+    content: bytes
+
+
+# A page can load and call this server only, and no other page can show it in a frame. Even if an agent's text
+# got into the page as code, the browser would not run it.
+PAGE_HEADERS = {
+    "Content-Security-Policy": "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; "
+    "base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+    "X-Frame-Options": "DENY",
+    "Referrer-Policy": "no-referrer",
+    "Cross-Origin-Opener-Policy": "same-origin",
+    "Cross-Origin-Resource-Policy": "same-origin",
+}
 
 
 Handler = Callable[[Request], Response]
@@ -99,8 +120,11 @@ class LocalServer(socketserver.ThreadingMixIn, socketserver.TCPServer):
     allow_reuse_address = os.name != "nt"
     allow_reuse_port = False
 
-    def __init__(self, port: int, tokens: Tokens, handler: Handler) -> None:
+    def __init__(
+        self, port: int, tokens: Tokens, handler: Handler, pages: Mapping[str, Page] | None = None
+    ) -> None:
         self.tokens = tokens
+        self.pages = pages
         self.handler = handler
         self._free = threading.BoundedSemaphore(MAX_CONNECTIONS)
         try:
@@ -171,6 +195,10 @@ class _Gate(BaseHTTPRequestHandler):
 
     def _serve(self) -> None:
         try:
+            self._check_sender()
+            if self.command == "GET" and (page := (self.server.pages or {}).get(self.path)) is not None:
+                self._send_data(200, page.kind, page.content)
+                return
             request = self._check()
             self._timer.cancel()
             response = self.server.handler(request)
@@ -198,9 +226,18 @@ class _Gate(BaseHTTPRequestHandler):
             raise _Refuse(400, f"more than one {name} header")
         return values[0] if values else None
 
-    def _check(self) -> Request:
-        if (self._one("Host") or "").lower() not in self.server.hosts or self.headers.get_all("Origin"):
+    def _check_sender(self) -> None:
+        host = (self._one("Host") or "").lower()
+        origin, site = self._one("Origin"), self._one("Sec-Fetch-Site")
+        ok = host in self.server.hosts
+        if self.server.pages is None:
+            ok = ok and origin is None
+        else:  # browsers say where a request comes from, and a page can't change that
+            ok = ok and origin in (None, f"http://{host}") and site in (None, "same-origin", "none")
+        if not ok:
             raise _Refuse(403, "this server only answers programs on this computer, not web pages")
+
+    def _check(self) -> Request:
         caller = self.server.tokens.caller(self._one("Authorization"))
         if caller is None:
             raise _Refuse(401, "a valid token is needed: Authorization: Bearer <token>")
@@ -217,14 +254,18 @@ class _Gate(BaseHTTPRequestHandler):
         return Request(caller, self.command, self.path, dict(self.headers.items()), body)
 
     def _send(self, response: Response) -> None:
-        data = json.dumps(response.body).encode("ascii")
+        self._send_data(response.status, "application/json", json.dumps(response.body).encode("ascii"))
+
+    def _send_data(self, status: int, kind: str, data: bytes) -> None:
         with contextlib.suppress(OSError):  # the caller may have hung up
-            self.send_response(response.status)
-            self.send_header("Content-Type", "application/json")
+            self.send_response(status)
+            self.send_header("Content-Type", kind)
             self.send_header("Content-Length", str(len(data)))
             self.send_header("Cache-Control", "no-store")
             self.send_header("X-Content-Type-Options", "nosniff")
-            if response.status == 401:
+            for name, value in PAGE_HEADERS.items() if self.server.pages is not None else ():
+                self.send_header(name, value)
+            if status == 401:
                 self.send_header("WWW-Authenticate", "Bearer")
             self.end_headers()
             self.wfile.write(data)

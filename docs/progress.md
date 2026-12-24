@@ -17,6 +17,7 @@ Where the build stands and how to continue. Updated with every working step.
 | `orbis new`, a first agent of your own | in v0.6.1 | v0.6.1 |
 | M8, agents that create agents: [plan](milestone-8.md) | in v0.6.1; scripted agents only, no real model yet | v0.6.1 |
 | M9, a closed box for agents' programs: [plan and status](milestone-9.md) | built, not merged; no real model yet; its Python must be published once | branch `m9-sandbox` |
+| M10, a page in the browser: [plan and status](milestone-10.md) | step 1, watching, built, not merged | branch `m10-page` |
 
 What needs the owner's yes: [pending-approvals.md](pending-approvals.md).
 

@@ -362,6 +362,8 @@ Project-Orbis/
 │   ├── mcp_server.py        # ORBIS as an MCP server: the protocol side of `orbis mcp serve` (M2.5)
 │   ├── serve.py             # runs a caller's task under the operator's rules (M2.5; also used by A2A)
 │   ├── a2a_server.py        # ORBIS as an A2A 1.0 agent: the protocol side of `orbis a2a serve` (M6)
+│   ├── page.py              # orbis open: what the browser page asks for, reading only (M10)
+│   ├── page_files/          # the page itself: one HTML file, one style sheet, one script (M10)
 │   ├── local_http.py        # the HTTP server under it: this computer only, tokens, limits (M6)
 │   ├── approvals.py         # a person approves each sensitive tool call (M2)
 │   ├── checkpoint.py        # checkpoint contents and workspace hashes for resume (M2)

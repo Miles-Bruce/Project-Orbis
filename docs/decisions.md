@@ -2,6 +2,11 @@
 
 Each entry records what was decided, by whom, when, and why. Newest first.
 
+## D-032: next comes a page to watch and steer your agents (owner, 2026-12-24)
+
+The owner chose [Milestone 10](milestone-10.md) from three suggestions: `orbis open`, a page in the browser, on this computer
+only. It needs no new package. Whether a real browser (Playwright) may test it on GitHub's computers is still open.
+
 ## D-031: plan for Milestone 9 accepted, agents run programs in a closed box (owner, 2026-12-24)
 
 The [plan](milestone-9.md) is accepted. The owner first allowed only a trial, then the rest if it also held on Windows,
