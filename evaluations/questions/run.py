@@ -107,7 +107,7 @@ def one_run(harness: Harness, kind: str, seed: str, limits: dict[str, Any], chil
 
 def table(runs: list[dict[str, Any]]) -> str:
     lines = [
-        "| Task | Agents | Passed | Years right | left open | wrong | Runs with a question | Tokens | Seconds |",
+        "| Task | Agents | Passed | Years right | left open | wrong | Runs that asked | Tokens | Seconds |",
         "|---|---|---|---|---|---|---|---|---|",
     ]
     for kind in KINDS:
