@@ -63,7 +63,7 @@ Around that is a second wall: a process of its own, without your environment var
 uses too much time, prints too much or writes too much.
 
 - **Where its Python comes from:** [a workflow](../.github/workflows/sandbox-python.yml) in this repository compiles it from
-  Python's own source. ORBIS knows the fingerprints of the result and refuses any other file, each time it is used.
+  Python's own source. Two builds gave exactly the same files. ORBIS knows the fingerprints of the result and refuses any other file, each time it is used.
 - **No way around it:** if the box is missing or changed, the run is rejected before it starts.
 - **Everything is in the trace:** which program ran (SHA-256), how it ended, and which files came back. A replay uses the
   recorded result and runs nothing.
