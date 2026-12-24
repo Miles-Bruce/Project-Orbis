@@ -11,6 +11,7 @@ import sqlite3
 import sys
 import textwrap
 import time
+import webbrowser
 from collections.abc import Callable, Iterator, Sequence
 from pathlib import Path
 from typing import Any
@@ -41,6 +42,7 @@ from .mcp_server import McpServerSession
 from .memory.store import MemoryStore
 from .memory.usage import RunUse, runs_that_used
 from .models import ModelAdapter, ReplayAdapter, ScriptedAdapter
+from .page import PageServer
 from .project import ApplyRefused
 from .redaction import Redactor
 from .serve import TaskService, load_serve_config
@@ -782,6 +784,38 @@ def cmd_a2a_serve(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_open(args: argparse.Namespace) -> int:
+    """The page (M10). Without a terminal to press Enter in, it runs until it is stopped."""
+    state_dir = Path(args.state_dir or default_state_dir()).resolve()
+    with Store(state_dir) as store:
+        store.mark_interrupted_runs()
+    with PageServer(state_dir, args.port) as page:
+        _print("Your tasks and agents, in the browser. Only this computer can open the page.")
+        link, seen = page.link(), args.no_browser or not webbrowser.open(page.link())
+        try:
+            while True:
+                if seen:
+                    _print(f"Open this address. It works once:\n  {link}")
+                _print("Enter opens it again, Ctrl+C stops it.")
+                sys.stdout.flush()
+                _wait_for_enter()
+                link = page.link(fresh=True)
+                seen = args.no_browser or not webbrowser.open(link)
+        except KeyboardInterrupt:
+            _print("stopped")
+    return 0
+
+
+def _wait_for_enter() -> None:
+    """Without a keyboard, waits for Ctrl+C. Windows calls an empty input a terminal, hence EOFError."""
+    with contextlib.suppress(EOFError):
+        if sys.stdin.isatty():
+            input()
+            return
+    while True:
+        time.sleep(1)
+
+
 def _protocol_output() -> Any:
     """Keep stdout for protocol messages only (T37): take a private copy of it, then point file
     descriptor 1 and ``sys.stdout`` at stderr, so a stray print (ours, a library's or a child
@@ -1226,6 +1260,11 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--limit", type=int, default=20)
     p.add_argument("--json", action="store_true")
     p.set_defaults(func=cmd_status)
+
+    p = sub.add_parser("open", help="watch your tasks and agents in the browser, on this computer only")
+    p.add_argument("--port", type=int, default=0, help="a fixed port instead of any free one")
+    p.add_argument("--no-browser", action="store_true", help="only print the address")
+    p.set_defaults(func=cmd_open)
 
     p = sub.add_parser("trace", help="show what happened during a run")
     p.add_argument("run", help="run id (or a unique part of it)")
