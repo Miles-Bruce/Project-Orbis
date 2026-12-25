@@ -93,6 +93,7 @@ def test_the_tree_says_who_was_created_by_whom_and_after_whom(done: tuple[Path, 
     assert "piece: read-alder, round 1; agent created by planner@0.1.0" in text
     assert "piece: totals, round 1, after read-alder, read-birch, read-cedar" in text
     assert "piece: final-report, round 2, after convert" in text
+    assert text.count("  asked read-cedar: ") == 1
 
 
 def test_without_a_person_no_agent_is_created(tmp_path: Path) -> None:

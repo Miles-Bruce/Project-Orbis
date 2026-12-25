@@ -160,7 +160,7 @@ def test_an_old_policy_keeps_its_fingerprint() -> None:
 def test_only_agents_it_builds_on_can_be_asked(tmp_path: Path) -> None:
     form = turn(team(piece("a"), piece("b", new_agent=new("counter")), piece("out", needs=["a"])))
     wrong = turn(call("ask_teammate", piece="b", question="Hello?"))
-    assert "only the agents of ['a']" in refusal_of(asking(tmp_path), form, wrong, OUT)
+    assert "only ['a']" in refusal_of(asking(tmp_path), form, wrong, OUT)
 
 
 @pytest.mark.parametrize("name", ["new:reader", "reader", "a.txt", "orbis-notes/a.txt"])
@@ -250,6 +250,88 @@ def test_the_person_is_told_that_agents_may_ask(tmp_path: Path) -> None:
 
     assert g.run([FORM, DONE], [works("a"), works("out", ASKED, OUT), answer()], approver=yes).succeeded
     assert "up to 2 question(s), from its own part" in seen[0]
+
+
+# ---------------------------------------------------------------------------------- asking the planner
+
+ASK_PLANNER = turn(call("ask_teammate", piece="planner", question="Which year do you mean?"))
+
+
+def test_every_agent_can_ask_the_planner(tmp_path: Path) -> None:
+    g = asking(tmp_path / "live", ask_planner=True)
+    plan = turn(
+        call("read_file", path="missing.txt"),
+        *turn(team(piece("a"), piece("out", needs=["a"])))["tool_calls"],
+        call("read_file", path="later.txt"),
+        text="I split it in two.",
+    )
+    children = [
+        works("a", ASK_PLANNER, turn(write("a.txt", "a"))),
+        works("out", ASK_PLANNER, ASKED, OUT),
+        {**answer("2019.", to="a"), "agent": "planner"},
+        {**answer("The last one."), "agent": "planner"},
+        answer(n=2),
+    ]
+    result = g.run([plan, DONE], children, record=True)
+    assert result.succeeded, result.reason
+
+    planning = [r for r in g.requests if "create_team" in [t.name for t in r.tools]]
+    first, *asked, end = planning
+    assert len(asked) == 2 and {r.system for r in asked} == {first.system}
+    for request in asked:
+        # The plan is in it, every tool call has a result, and the question comes last.
+        assert request.messages[: len(first.messages)] == first.messages
+        reply, results, question = request.messages[len(first.messages) :]
+        assert isinstance(reply, AssistantMessage) and reply.text == "I split it in two."
+        assert isinstance(results, ToolResultsMessage)
+        assert [r.call_id for r in results.results] == [c.id for c in reply.tool_calls]
+        assert [r.content for r in results.results][1:] == ["Not finished yet."] * 2
+        assert isinstance(question, UserMessage) and "Which year do you mean?" in question.text
+        assert "not change the plan" in question.text and "passed its checks" not in question.text
+    # The planner goes on as if nobody had asked.
+    assert "Which year" not in str(end.messages) and "The last one." not in str(end.messages)
+
+    start, after, *_ = of(g, "Do a.")
+    assert isinstance(start.messages[0], UserMessage)
+    assert "planner (who made this team" in start.messages[0].text and "2019." in last_result(after)
+
+    again = asking(tmp_path / "again", ask_planner=True)
+    assert result.recording is not None
+    replay = again.harness.run(planner_task(), planner(), adapter=ReplayAdapter.from_file(result.recording))
+    assert replay.succeeded, replay.reason
+    assert unordered(everything(g.harness, result)) == unordered(everything(again.harness, replay))
+
+
+def test_the_planner_can_be_asked_only_if_the_policy_says_so(tmp_path: Path) -> None:
+    assert "only ['a']" in refusal_of(asking(tmp_path), FORM, ASK_PLANNER, OUT)
+
+
+def test_no_piece_can_take_the_planners_name(tmp_path: Path) -> None:
+    form = turn(team(piece("planner"), piece("out", needs=["planner"])))
+    g = asking(tmp_path / "1", ask_planner=True)
+    result = g.run([form, FORM, DONE], [works("a"), works("out", OUT)])
+    assert result.succeeded
+    denied = [p["reason"] for p in events(result, "tool.denied")]
+    assert len(denied) == 1 and "no piece can be called 'planner'" in denied[0]
+    assert asking(tmp_path / "2").run([form, DONE], [works("planner"), works("out", OUT)]).succeeded
+
+
+def test_asking_the_planner_needs_a_number_of_questions(tmp_path: Path) -> None:
+    with pytest.raises(ValueError, match="ask_planner needs max_questions"):
+        asking(tmp_path, max_questions=0, ask_planner=True)
+
+
+def test_the_person_is_told_that_agents_may_ask_the_planner(tmp_path: Path) -> None:
+    g = asking(tmp_path, ask_first=True, ask_planner=True)
+    seen: list[str] = []
+
+    def no(request: Any) -> bool:
+        seen.append("\n".join(request.details))
+        return False
+
+    g.run([FORM, turn(team(piece("out"))), DONE], approver=no)
+    assert "Each may ask those it comes after and the planner up to 2 question(s)" in seen[0]
+    assert "Each may ask the planner up to 2 question(s)" in seen[1]
 
 
 # ---------------------------------------------------------------------------- answers that go wrong
@@ -348,13 +430,18 @@ def test_an_existing_agent_can_be_asked_too(tmp_path: Path) -> None:
 # ------------------------------------------------------------------------------------------ at random
 
 
+@pytest.mark.parametrize("ask_planner", [False, True])
 @pytest.mark.parametrize("seed", range(16))
-def test_random_talk_stays_inside_the_roots_limits(tmp_path: Path, seed: int) -> None:
+def test_random_talk_stays_inside_the_roots_limits(tmp_path: Path, seed: int, ask_planner: bool) -> None:
     """random_team checks every limit, and that what each agent paid adds up to what the task used."""
-    first = random_team(tmp_path / "1", seed, questions=3)
-    assert unordered(first) == unordered(random_team(tmp_path / "2", seed, questions=3))  # whoever is faster
+    first = random_team(tmp_path / "1", seed, 3, ask_planner)
+    assert unordered(first) == unordered(
+        random_team(tmp_path / "2", seed, 3, ask_planner)
+    )  # whoever is faster
 
 
 def test_the_random_teams_really_talk(tmp_path: Path) -> None:
     said = "".join(str(random_team(tmp_path / str(seed), seed, questions=3)) for seed in range(16))
     assert said.count("'answered': True") >= 5 and "the most the policy allows" in said
+    said = "".join(str(random_team(tmp_path / f"p{seed}", seed, 3, True)) for seed in range(8))
+    assert said.count("'piece': 'planner'") >= 5

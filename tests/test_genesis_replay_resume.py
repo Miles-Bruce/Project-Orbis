@@ -236,7 +236,14 @@ class Unpredictable(ScriptedAdapter):
         options = [write(f"{mine}.txt", str(r.random())), call("read_file", path="a.txt"), self.form()]
         weights = [6, 1, 1] if self.child else [2, 1, 5]
         if self.asks and self.child:
-            options.append(call("ask_teammate", piece=r.choice("aaaabbbc"), question=f"Why {r.random()}?"))
+            planner = "- planner (" in str(request.messages[0])
+            options.append(
+                call(
+                    "ask_teammate",
+                    piece=r.choice([*"aaaabbbc", *(["planner"] * 3 if planner else [])]),
+                    question=f"Why {r.random()}?",
+                )
+            )
             # Most do their work first, or there would be nobody left to ask.
             weights = [1, 0, 0, 3] if self.requests else [1, 0, 0, 0]
         some = r.choice([0, 1, 1, 2])
@@ -254,7 +261,7 @@ class Unpredictable(ScriptedAdapter):
 PAID = ("model.response", "question.answered")
 
 
-def random_team(state: Path, seed: int, questions: int = 0) -> list[Any]:
+def random_team(state: Path, seed: int, questions: int = 0, ask_planner: bool = False) -> list[Any]:
     """Run one, check every limit, and return the events of all its runs."""
     rng = random.Random(seed)
     most = 30 if questions else rng.choice([4, 12, 30])
@@ -268,6 +275,7 @@ def random_team(state: Path, seed: int, questions: int = 0) -> list[Any]:
                 "max_parallel": rng.choice([1, 3, 8]),
                 "max_share": rng.choice([0.3, 0.7, 0.99]),
                 "max_questions": questions,
+                "ask_planner": ask_planner,
             },
             "team": {"agents": {"writer": "w", "judge": "j"}, "delegates": {"planner": ["writer"]}},
             "prices": {k: {**v, "output_per_mtok": 25} for k, v in PRICES.items()},

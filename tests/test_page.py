@@ -28,8 +28,8 @@ from orbis.harness import Harness, RunResult
 from orbis.kit import Kit
 from orbis.models.openai_compat import OpenAICompatAdapter
 from orbis.models.scripted import ScriptedAdapter
-from orbis.page import FILES, PageServer, show_task
-from orbis.store import Store
+from orbis.page import FILES, PageServer, _talk, show_task
+from orbis.store import Event, Store
 from orbis.team import AgentRegistry
 
 from .conftest import EXAMPLES, make_genome, make_task
@@ -216,6 +216,23 @@ def test_paths_reach_only_tasks(browser: Browser, tmp_path: Path) -> None:
 
 def test_no_tasks_yet(browser: Browser) -> None:
     assert browser.get("/api/tasks") == {"tasks": []}
+
+
+def test_a_question_to_the_planner_is_shown_with_both() -> None:
+    def shown(id_: str, name: str, **more: Any) -> dict[str, Any]:
+        return {"id": id_, "piece": name, "parent": None, "needs": [], "talk": [], **more}
+
+    planner, asker = shown("r1", ""), shown("r2", "totals", parent="r1")
+    asked = {"call_id": "c1", "piece": "planner", "question": "Which year?"}
+    said = {"call_id": "c1", "piece": "planner", "text": "The last one."}
+    events = [
+        Event("r2", n, 0.0, kind, "agent", payload, "", "")
+        for n, (kind, payload) in enumerate([("question.asked", asked), ("question.answered", said)])
+    ]
+    _talk(asker, {"r1": planner, "r2": asker}, events)
+    words = {"question": "Which year?", "answer": "The last one."}
+    assert asker["talk"] == [{"with": "r1", "asks": True, **words}]
+    assert planner["talk"] == [{"with": "r2", "asks": False, **words}]
 
 
 def test_a_team_that_made_its_own_agents(browser: Browser, tmp_path: Path) -> None:
