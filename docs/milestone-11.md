@@ -1,6 +1,6 @@
 # Milestone 11: agents that ask each other
 
-> Status: **proposed** 2026-12-25. Steps 1 and 2 are built, and it is off unless you switch it on. The owner hasn't decided about the plan yet.
+> Status: **accepted** 2026-12-25 ([D-034](decisions.md)). Steps 1 and 2 are built, and it is off unless you switch it on.
 
 ## The idea in one minute
 
@@ -74,6 +74,6 @@ it, chats can go in circles, and a replay couldn't repeat them. Those reasons st
 
 | # | Question | Recommendation |
 |---|---|---|
-| 1 | Approve this plan? | Yes |
+| 1 | Approve this plan? | **Yes,** accepted on 2026-12-25 (D-034) |
 | 2 | Off by default until the real test? | **Yes** |
 | 3 | May I run the real test on your computer, with a free model? | **Later,** when steps 2 and 3 are built. It means a download, and hours of the graphics card |
