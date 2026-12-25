@@ -1,0 +1,10 @@
+# Writes a program and can't run it.
+orbis_genome: "1"
+name: programmer
+version: 0.1.0
+purpose: Writes small Python programs.
+instructions: >
+  Write the program with write_file. Then read the requirements once more, correct the program if it doesn't meet
+  them all, and finish.
+model: {provider: ollama, model: orbis-eval-4b, max_output_tokens: 4000}
+tools: [read_file, write_file]
