@@ -26,6 +26,7 @@ from orbis.desk import Job
 from orbis.errors import OrbisError
 from orbis.harness import Harness, RunResult
 from orbis.kit import Kit
+from orbis.models.openai_compat import OpenAICompatAdapter
 from orbis.models.scripted import ScriptedAdapter
 from orbis.page import FILES, PageServer, show_task
 from orbis.store import Store
@@ -138,8 +139,19 @@ def test_the_page_loads_nothing_from_the_internet_and_never_inserts_markup() -> 
     folder = resources.files("orbis") / "page_files"
     script = (folder / "page.js").read_text(encoding="utf-8")
     everything = "".join((folder / name).read_text(encoding="utf-8") for name, _ in FILES.values())
+    # Links that a person may follow are the only addresses. Nothing is fetched from there: the browser tests
+    # watch every request, and the page's rules forbid it.
+    links = set(
+        re.findall(r'<a class="[a-z]+" href="([^"]+)" target="_blank" rel="noopener noreferrer">', everything)
+    )
+    assert links == {
+        "https://github.com/Miles-Bruce/Project-Orbis",
+        "https://buymeacoffee.com/navakishorS",
+        "https://x.com/NavakishorSarma",
+    }
+    assert everything.count("<a ") == len(links)
     addresses = set(re.findall(r"https?://[^\s\"'`)]+", everything))
-    assert addresses == {"http://www.w3.org/2000/svg"}  # a name, not an address that is fetched
+    assert addresses - links == {"http://www.w3.org/2000/svg"}  # a name, not an address that is fetched
     for risky in ("innerHTML", "outerHTML", "insertAdjacentHTML", "document.write", "eval(", "DOMParser"):
         assert risky not in script
     assert "@import" not in everything and "url(" not in everything
@@ -484,6 +496,27 @@ def test_what_there_is_to_start(desk: Browser, tmp_path: Path) -> None:
     assert [a["name"] for a in offered["agents"]] == ["writer"]
     assert offered["scripts"] == ["deep/script.yaml"] and offered["roots"] == ["site"]
     assert [b["file"] for b in offered["broken"]] == ["broken.yaml"]
+
+
+def test_a_model_that_can_not_answer_is_told_before_the_start(
+    desk: Browser, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    agent = AGENT.replace("{provider: scripted, model: scripted}", "{provider: ollama, model: 'big:9b'}")
+    (tmp_path / "tasks" / "agent.yaml").write_text(agent, encoding="utf-8")
+    monkeypatch.setattr(OpenAICompatAdapter, "trouble", lambda self: f"{self.model} isn't installed")
+    assert desk.page.service.kit is not None
+    desk.page.service.kit.policy = HarnessPolicy.model_validate(
+        {
+            "orbis_policy": "1",
+            "allowed_providers": ["scripted", "ollama"],
+            "endpoints": {"ollama": {"kind": "openai_compatible", "base_url": "http://localhost:11434/v1"}},
+            "prices": {"ollama/*": {"input_per_mtok": 0, "output_per_mtok": 0}},
+        }
+    )
+    wish = {"agent": "agent.yaml", "task": "task.yaml"}
+    status, answer = desk.post("/api/prepare", wish)
+    assert status == 400 and answer["error"] == "big:9b isn't installed"
+    assert desk.post("/api/prepare", {**wish, "script": "deep/script.yaml"})[0] == 200  # needs no model
 
 
 def test_a_huge_folder_is_not_searched_to_the_end(

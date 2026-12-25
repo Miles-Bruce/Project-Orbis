@@ -73,6 +73,9 @@ def server() -> Iterator[_Server]:
             self.end_headers()
             self.wfile.write(data)
 
+        def do_GET(self) -> None:  # the list of installed models
+            self.do_POST()
+
         def log_message(self, *args: Any) -> None:
             pass
 
@@ -340,6 +343,32 @@ def test_http_errors_are_clear(server: _Server) -> None:
         "ollama", "qwen-test", Endpoint(kind="openai_compatible", base_url="http://localhost:11434/v1")
     )
     assert "ollama pull qwen-test" in str(ollama._http_error(404, ""))
+
+
+def test_a_missing_model_is_noticed_before_the_start(server: _Server) -> None:
+    def trouble(model: str, listed: Any, status: int = 200) -> str:
+        server.reply(listed, status=status)
+        return OpenAICompatAdapter("local", model, _endpoint(server.url)).trouble()
+
+    two = {"data": [{"id": "small:1b"}, {"id": "other:latest"}]}
+    assert trouble("small:1b", two) == "" == trouble("other", two)
+    told = trouble("big:9b", two)
+    assert "big:9b isn't installed" in told and "Installed here: other:latest, small:1b." in told
+    assert "Installed here" not in trouble("big:9b", {"data": []})
+    assert server.requests[0]["path"].endswith("/models")
+    # Not every server has such a list, so what can't be read is no reason to refuse.
+    for odd in ({}, {"data": None}, {"data": [1]}, [], b"no json"):
+        assert trouble("big:9b", odd) == ""
+    assert trouble("big:9b", {"error": "no such page"}, status=404) == ""
+
+
+def test_a_server_that_is_not_running_is_noticed_and_a_distant_one_is_not_asked() -> None:
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+    gone = OpenAICompatAdapter("local", "m", _endpoint(f"http://127.0.0.1:{port}"))
+    assert "isn't running on this computer" in gone.trouble()
+    assert OpenAICompatAdapter("far", "m", _endpoint("https://models.example.invalid")).trouble() == ""
 
 
 def test_retries_on_overload_then_succeeds(server: _Server) -> None:
