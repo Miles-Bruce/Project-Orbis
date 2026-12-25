@@ -19,7 +19,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from .checkpoint import file_sha256
 from .contracts import AgentGenome, TaskContract, hash_document
-from .errors import ResumeRefused, WorkspaceError
+from .errors import ResumeRefused, RunNotFound, WorkspaceError
 from .memory.agent_tools import MEMORY_TOOLS
 from .paths import within_write_paths
 from .team import CREATE_TEAM, DELEGATE, Lineage
@@ -349,6 +349,13 @@ def start_child(run: _Run, child: _Run, files: dict[str, str], **extra: Any) -> 
     )
 
 
+def _last_hash(store: Store, run_id: str) -> str | None:
+    try:
+        return store.get_run(run_id).last_hash
+    except RunNotFound:  # it couldn't even start, for example because the disk is full
+        return None
+
+
 def end_child(
     run: _Run, child: _Run, files: dict[str, str], result: dict[str, Any], charge: bool = True, **extra: Any
 ) -> None:
@@ -369,7 +376,7 @@ def end_child(
             "files": files,
             "result": result,
             "child_run": child.run_id,
-            "child_hash": run.store.get_run(child.run_id).last_hash,
+            "child_hash": _last_hash(run.store, child.run_id),
             **extra,
         },
     )
