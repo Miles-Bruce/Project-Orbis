@@ -24,10 +24,11 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from .contracts import AgentGenome, HarnessPolicy, InputFile, TaskContract, load_document, parse_document
 from .desk import Job
-from .errors import ContractError, OrbisError
+from .errors import ContractError, ModelError, OrbisError
 from .governance import resolve_plan
 from .harness import Harness
-from .models import ScriptedAdapter
+from .models import ScriptedAdapter, create_adapter
+from .models.openai_compat import OpenAICompatAdapter
 from .team import AgentRegistry
 
 MAX_FILES = 300
@@ -157,6 +158,8 @@ class Kit:
             plan = resolve_plan(
                 task, agent, self.policy, harness.registry, provider=provider, model=model, agents=self.agents
             )
+        if script is None:  # after the policy's own answer, so that no model is asked that it forbids
+            _can_answer(agent, self.policy)
         job = Job(task, agent, self.policy, self.agents, (lambda: script) if script is not None else None)
         draft = secrets.token_urlsafe(16)
         with self._lock:
@@ -186,6 +189,18 @@ class Kit:
     def take(self, draft: str) -> Job | None:
         with self._lock:
             return self._drafts.pop(draft, None)
+
+
+def _can_answer(agent: AgentGenome, policy: HarnessPolicy) -> None:
+    """Better now than a failed task a second later."""
+    try:
+        adapter = create_adapter(agent.model, policy)
+    except (ContractError, ModelError) as exc:
+        why = str(exc)
+    else:
+        why = adapter.trouble() if isinstance(adapter, OpenAICompatAdapter) else ""
+    if why:
+        raise ContractError(why)
 
 
 def _kind(path: Path) -> str | None:

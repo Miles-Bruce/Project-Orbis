@@ -20,12 +20,14 @@ import os
 import socket
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from typing import Any
 
 from ..contracts import Endpoint
 from ..errors import ModelError
 from ..pricing import ModelUsage
+from ..redaction import show_hidden
 from .base import (
     AssistantMessage,
     ModelAdapter,
@@ -39,6 +41,7 @@ from .base import (
 )
 
 MAX_RESPONSE_BYTES = 8_000_000
+LOOK_SECONDS = 3.0  # for a list of the installed models
 RETRY_STATUSES = frozenset({429, 500, 502, 503, 504})
 
 _FINISH_REASONS: dict[str, StopReason] = {
@@ -175,10 +178,47 @@ class OpenAICompatAdapter(ModelAdapter):
         if status in (401, 403):
             return ModelError(f"the model server rejected the credentials (HTTP {status})")
         if status == 404:
+            if self._ollama and "not found" in snippet:
+                return ModelError(
+                    f"the model {self.model!r} is not installed in Ollama (HTTP 404). "
+                    f"Run `ollama pull {self.model}` first"
+                )
             hint = f" For Ollama, run `ollama pull {self.model}` first." if self._ollama else ""
             message = f"model {self.model!r} or the endpoint was not found (HTTP 404).{hint} {snippet}"
             return ModelError(message.strip())
         return ModelError(f"the model server returned HTTP {status}: {snippet}")
+
+    def trouble(self) -> str:
+        """Why a model on this computer can't answer, asked before a task starts. "" if it can, and also if
+        nobody can tell: another computer's server is never asked, and not every server lists its models."""
+        if urllib.parse.urlsplit(self.url).hostname not in ("localhost", "127.0.0.1", "::1"):
+            return ""
+        request = urllib.request.Request(  # noqa: S310 (http or https only, by the policy's schema)
+            self.endpoint.base_url.rstrip("/") + "/models",
+            headers={"Authorization": f"Bearer {self._key}"} if self._key else {},
+        )
+        try:
+            with self._opener.open(request, timeout=LOOK_SECONDS) as resp:
+                listed = json.loads(resp.read(MAX_RESPONSE_BYTES))["data"]
+            names = {str(m["id"]) for m in listed}
+        except urllib.error.HTTPError:
+            return ""
+        except OSError as exc:
+            if not isinstance(getattr(exc, "reason", exc), ConnectionRefusedError):
+                return ""
+            what = "Ollama" if self._ollama else f"The program for {self.model}"
+            return f"{what} isn't running on this computer. Start it, then try again."
+        except (ModelError, ValueError, KeyError, TypeError):
+            return ""
+        if not names & {self.model, f"{self.model}:latest"}:
+            why = f"The AI model {self.model} isn't installed on this computer."
+            if self._ollama:
+                why += f" To install it, run: ollama pull {self.model}"
+            if names:
+                there = ", ".join(sorted(show_hidden(n)[:60] for n in names)[:5])
+                why += f"\nInstalled here: {there}. To use one, name it as the model in the agent's file."
+            return why
+        return ""
 
     # ------------------------------------------------------------------------------ response
 

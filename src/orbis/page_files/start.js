@@ -8,6 +8,7 @@ function choice(options, first) {
   for (const [value, text] of options) box.append(el("option", { value }, text));
   return box;
 }
+const folder = (file) => file.slice(0, file.lastIndexOf("/") + 1);
 const short = (text, n = 90) => (text.length > n ? `${text.slice(0, n - 3)}...` : text);
 
 async function openStart() {
@@ -27,6 +28,11 @@ async function openStart() {
   if (kit.tasks.length) which.value = kit.tasks[0].file;
   const agent = choice(kit.agents.map((a) => [a.file, `${a.name}: ${short(a.purpose, 70)}`]));
   const script = choice(kit.scripts.map((s) => [s, `Answers written in advance: ${s} (free)`]), "");
+  const answers = el("small", { id: "answers" });
+  // An example brings its answers along, in the same folder. They fit its own task only.
+  const beside = (file) => kit.scripts.find((s) => folder(s) === folder(file)) || "";
+  let picked = false;
+  script.addEventListener("change", () => { picked = true; update(); });
   const goal = el("textarea", { maxlength: 4000 });
   const file = el("input", { type: "text", placeholder: "report.md", maxlength: 300 });
   const contains = el("textarea", null);
@@ -40,17 +46,24 @@ async function openStart() {
     kit.roots.length ? field("Or a copy of a whole folder", "Only folders that your policy names.", root) : "");
   const model = el("option", { value: "" });
   script.prepend(model);
-  script.value = "";
   const update = () => {
     own.hidden = which.value !== NEW;
-    model.textContent = `The agent's own model: ${kit.agents.find((a) => a.file === agent.value).model}`;
+    const name = kit.agents.find((a) => a.file === agent.value).model;
+    model.textContent = `The agent's own model: ${name}`;
+    if (!picked) script.value = which.value === NEW ? "" : beside(which.value);
+    answers.textContent = script.value ? "Free, and no AI model is needed. Good for a first try. They fit only the task they were written for."
+      : name.startsWith("scripted/") ? "This agent has no AI model of its own." : `A real AI model does the work. ${name} must be set up on this computer. ORBIS looks before it starts.`;
   };
   which.addEventListener("change", update);
   agent.addEventListener("change", update);
-  const look = el("div", { "aria-live": "polite" });
-  const check = el("button", { type: "submit", class: "plain" }, "Check it");
-  const form = el("form", null, field("Task", `From ${kit.folder}`, which), own, field("Agent", "", agent), field("Who answers for the agent?", "", script), el("div", { class: "row" }, check, back), look);
-  form.addEventListener("input", () => look.replaceChildren()); // what was checked is no longer what is written
+  const steps = () => el("section", { class: "box" }, el("h2", null, "How it goes"), el("ol", null,
+    el("li", null, "Check it: you see the whole job, what the agent may use, and the most it can cost."),
+    el("li", null, "Start it: you watch the agent work, and it asks you when it needs a yes."),
+    el("li", null, "ORBIS checks the result itself. Then you can read and download the files.")));
+  const look = el("div", { class: "look", "aria-live": "polite" }, steps());
+  const check = el("button", { type: "submit", class: "plain main" }, "Check it");
+  const form = el("form", null, field("Task", `From ${kit.folder}`, which), own, field("Agent", "", agent), el("div", { class: "field" }, field("Who answers for the agent?", "", script), answers), el("div", { class: "row" }, check, back));
+  form.addEventListener("input", () => look.replaceChildren(steps())); // what was checked is no longer what is written
   form.addEventListener("submit", async (event) => {
     event.preventDefault();
     look.replaceChildren();
@@ -64,10 +77,10 @@ async function openStart() {
     if (check.getAttribute("aria-busy")) return; // not "disabled": the keyboard would lose its place
     check.setAttribute("aria-busy", "true");
     try { look.replaceChildren(plan(await ask("/api/prepare", "POST", key, wish))); }
-    catch (error) { look.replaceChildren(el("p", { class: "bad text" }, error.status === 413 ? "These files are too large together. The limit is about 1 MB." : error.message)); }
+    catch (error) { look.replaceChildren(el("p", { class: "box bad text" }, error.status === 413 ? "These files are too large together. The limit is about 1 MB." : error.message)); }
     check.removeAttribute("aria-busy");
   });
-  main.replaceChildren(el("h1", null, "Start a task"), tooBig, form,
+  main.replaceChildren(el("h1", null, "Start a task"), el("p", { class: "soft" }, "Nothing starts before you have seen all of it."), tooBig, el("div", { class: "start" }, form, look),
     kit.broken.length ? el("details", null, el("summary", null, `Files that can't be used: ${kit.broken.length}`), el("ul", null, ...kit.broken.map((b) => el("li", { class: "text" }, `${b.file}: ${b.why}`)))) : "");
   update();
   settle();

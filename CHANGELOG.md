@@ -12,6 +12,11 @@ file formats, commands or the library API.
 - In a created team, an agent can ask the agent whose work it builds on (`ask_teammate`). That agent answers from its own
   conversation. The trace, the live view and the page show the talk. Off unless the policy sets `genesis.max_questions` ([plan](docs/milestone-11.md)).
 
+### Changed
+
+- If a plan for a team doesn't say who does a piece, ORBIS now explains how to say it. A mistake that is in many places of
+  an agent's tool call is explained once, with all the places.
+
 ## [0.7.0] - 2026-12-25
 
 Release notes: [docs/releases/v0.7.0.md](docs/releases/v0.7.0.md).
@@ -24,7 +29,11 @@ the browser ([plan](docs/milestone-10.md)).
 - `orbis open` shows your tasks and their agents in the browser: who works on what, who waits for whose files, the checks
   and the results. Only this computer can open the page.
 - `orbis open task.yaml --agent agent.yaml` also starts that task. You answer its questions on the page and can stop it there.
-- The page can also start tasks, from the files of a folder or from a form, and save a checked result into your folder.
+- The page can also start tasks, from the files of a folder or from a form, and save a checked result into your folder. Where
+  answers written in advance lie beside the task, they are chosen already.
+- Before the page starts a task, it looks whether the agent's AI model is there. If Ollama isn't running or the model isn't
+  installed, it says so at once, with the command that helps and the models that you have. Models on other computers are
+  not asked.
 - The tool `run_python` and the policy section `sandbox`: an agent can run its Python program in a closed box, on a copy
   of the task's files, without network. Off by default, and you approve each program unless you decide otherwise.
 - The check `program_output`: ORBIS runs the agent's program on inputs of the task and compares what it prints.

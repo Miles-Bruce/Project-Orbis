@@ -82,9 +82,10 @@ class Tool(ABC):
         try:
             return self.Input.model_validate(arguments)
         except ValidationError as exc:
-            problems = "; ".join(
-                f"{'.'.join(str(p) for p in e['loc']) or 'arguments'}: {e['msg']}" for e in exc.errors()
-            )
+            places: dict[str, list[str]] = {}  # a mistake made ten times is explained once
+            for e in exc.errors():
+                places.setdefault(e["msg"], []).append(".".join(str(p) for p in e["loc"]) or "arguments")
+            problems = "; ".join(f"{', '.join(where)}: {what}" for what, where in places.items())
             raise ToolInputError(f"{self.name}: invalid arguments: {problems}") from None
 
 
