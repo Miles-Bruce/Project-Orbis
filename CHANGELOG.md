@@ -7,8 +7,12 @@ file formats, commands or the library API.
 
 ## [Unreleased]
 
-Milestone 9, a closed box for agents' programs ([how to use it](docs/sandbox.md)), and the first part of Milestone 10, a
-page in the browser ([plan](docs/milestone-10.md)).
+## [0.7.0] - 2026-12-25
+
+Release notes: [docs/releases/v0.7.0.md](docs/releases/v0.7.0.md).
+
+Milestone 9, a closed box for agents' programs ([how to use it](docs/sandbox.md)), and Milestone 10, a page in
+the browser ([plan](docs/milestone-10.md)).
 
 ### Added
 
@@ -22,11 +26,36 @@ page in the browser ([plan](docs/milestone-10.md)).
 - `orbis sandbox install` gets the box's Python and checks it. `orbis sandbox test` runs 28 hostile programs in the box and
   says whether it holds.
 - The optional extra `sandbox` (`pip install "project-orbis[sandbox]"`), which adds the package `wasmtime`.
+- Prices for the newest Claude models: Opus 5.6, Sonnet 5.6 and Fable 5.1.
 
 ### Changed
 
 - Long runs are faster: a text that was already checked for secrets is not searched again at every checkpoint. What gets
   redacted is unchanged.
+- An agent now hears when only three turns or tool calls are left, and that its last turn must be the final reply. Before, it
+  couldn't know. In a test with a small real model, agents used up their turns in 22 of 36 runs, 17 of them with
+  a right program that was then never checked. Recordings from older versions replay as before.
+- When a planner's team has several mistakes, ORBIS now names all of them at once, not only the first. With a slow model, each
+  extra round could cost minutes.
+- The form for creating a team, which a planner's model reads with every turn, is a fifth shorter. It also no longer says that
+  a limit left out means "half": it means an equal part.
+- Commands start a little faster: the parts for JSON Schema are loaded only when something needs them.
+
+### Fixed
+
+- If one agent of a team couldn't start, for example because the computer's disk was busy, the results of the whole team
+  were lost, with a misleading message. Now only that piece fails, with the real reason. Starting also no longer waits
+  for others that are writing, and other waits may take 30 seconds instead of 10.
+- Claude Haiku 5.5 costs five times as much when a request is longer than 100,000 tokens. ORBIS now counts that, in the
+  estimate and in the cost limit.
+- If Claude Opus 5.6 or Fable 5.2 declines a request, Anthropic may let one more model answer than ORBIS knew. The cost
+  limit now covers it.
+- `orbis resume` refused a run that an older ORBIS had started, and said that the policy file was another one. The real
+  reason is that the built-in prices of models have changed. It still refuses, but now says so, and which version can finish it.
+- Two ORBIS programs that opened a new state folder at the same moment could fail with a database error.
+- ORBIS now needs pydantic 2.12 or newer, and `pip` takes care of it. v0.6.1 and older accepted versions from 2.7, but with
+  those the fingerprints of task and policy files came out differently, so a recording from another computer was refused,
+  and `orbis schema` failed.
 
 ## [0.6.1] - 2026-12-24
 
@@ -301,7 +330,8 @@ Release notes: [docs/releases/v0.3.0.md](docs/releases/v0.3.0.md).
 - The trace is tamper-evident, not tamper-proof. Evidence bundles are not signed.
 - Not on PyPI; install from GitHub.
 
-[Unreleased]: https://github.com/Miles-Bruce/Project-Orbis/compare/v0.6.1...HEAD
+[Unreleased]: https://github.com/Miles-Bruce/Project-Orbis/compare/v0.7.0...HEAD
+[0.7.0]: https://github.com/Miles-Bruce/Project-Orbis/releases/tag/v0.7.0
 [0.6.1]: https://github.com/Miles-Bruce/Project-Orbis/releases/tag/v0.6.1
 [0.6.0]: https://github.com/Miles-Bruce/Project-Orbis/releases/tag/v0.6.0
 [0.5.0]: https://github.com/Miles-Bruce/Project-Orbis/releases/tag/v0.5.0

@@ -1,8 +1,8 @@
 # One agent, a fixed team, or a team that a planner creates?
 
 The last open exit test of [Milestone 8](../../docs/milestone-8.md#exit-test): does it help, with a real model, when an
-agent designs its own team? **The test is ready but has not been run.** The owner must first choose the model, because
-that means a download or money.
+agent designs its own team? **Run once, with a small free model on a laptop: no benefit was shown.** The large tasks were
+too much for that model with and without a team, so the test can't say which way is better. [Results](#results)
 
 ## Method, written before any model was chosen or run
 
@@ -48,6 +48,53 @@ that means a download or money.
 **The rule from the plan:** good means that the created team passes more of `many` than one agent, and the planner
 creates nobody for `small`. Otherwise the docs say so, and the feature stays off unless someone turns it on.
 
+## Results
+
+Run on 2026-12-24 and 25 with `qwen3.5:4b` (room for 16,384 tokens) through Ollama, on a Windows laptop with a small
+graphics card: 9 pilot runs and 45 counted runs, 9.5 hours, $0. It was interrupted once, because the graphics card was
+needed for other work. The run in progress was made again, and nothing else was repeated or changed.
+[Every run](results/2026-12-24-qwen3.5-4b.json), [console output](results/2026-12-24-qwen3.5-4b.console.txt).
+
+| Task | Who | Passed | Right lines | Turns | Tokens | Seconds |
+|---|---|---|---|---|---|---|
+| `small` | one agent | 5 of 5 | 5 of 5 | 3 | 3,680 | 89 |
+| | fixed team | 4 of 5 | 4 of 5 | 3 | 6,702 | 87 |
+| | created team | 5 of 5 | 5 of 5 | 4 | 11,393 | 119 |
+| `many` | one agent | 0 of 5 | 0 of 50 | 3 | 28,564 | 902 |
+| | fixed team | 0 of 5 | 0 of 50 | 6 | 47,349 | 902 |
+| | created team | 0 of 5 | 0 of 50 | 8 | 70,041 | 902 |
+| `chain` | one agent | 0 of 5 | 2 of 50 | 4 | 18,112 | 902 |
+| | fixed team | 0 of 5 | 0 of 50 | 5 | 26,656 | 902 |
+| | created team | 0 of 5 | 2 of 50 | 3 | 20,451 | 902 |
+
+Turns, tokens and seconds are medians.
+
+**What this shows**
+
+- **The rule is not met.** The created team didn't pass more of `many` than one agent. So created teams stay off unless
+  someone turns them on.
+- **The planner knew when not to create anyone.** It did all 5 small tasks alone, as hoped. Being able to create a team
+  still cost about 3 times the tokens of one agent, probably because the long form for teams is sent with every turn.
+- **For the large tasks, it rarely got a team going.** It created agents in 3 of 10 runs. In 7 of 10, at least one of its
+  plans was refused by ORBIS's rules or didn't fit the form. The test didn't save the reasons.
+- **Time ran out.** 26 of the 31 failed runs ended at the limit of 15 minutes.
+
+**What it doesn't show**
+
+- **Whether created teams help.** When everyone gets 0, nothing can be compared. This says as little against teams as
+  for them.
+- **The choice of difficulty was my mistake.** In the pilot, one agent passed none of its 9 runs, at any length. All
+  three lengths were then equally far from half, and the rule took the longest, which is the hardest. In the pilot it
+  still got 12 of 30 lines right with short diaries, 4 of 30 with medium ones and 1 of 30 with long ones.
+- Anything about larger models.
+
+**Against what I expected:** the small tasks came out as expected. For the large ones I expected 2 to 4 of 5 passes, and
+was wrong about all three sides.
+
+**Changed afterwards, for the next test:** the runner stops after a pilot in which nothing passed, instead of going on
+with a test that can't show anything. It also saves the reason of every refused or failed tool call. A next test needs
+shorter diaries or fewer of them, or a stronger model.
+
 ## How to run it
 
 From the repository's top folder. Without `--yes` it only shows how many runs it would make and what they can cost:
@@ -59,3 +106,11 @@ python evaluations/genesis/run.py results.json --model anthropic/<name>    # pai
 
 A local model needs room for about 16,000 tokens at once (`num_ctx` in Ollama). It writes after every run. After an
 interruption, start it again with the same command: finished runs are kept.
+
+`--keep <folder>` keeps the full record of every run; otherwise only the results stay, with the reason of every refused or
+failed tool call. To see *why* plans are refused, there is a separate look that counts nothing: it makes a few practice runs
+and writes every plan, in full, with ORBIS's answer into `<folder>/plans.md`.
+
+```bash
+python evaluations/genesis/plans.py <folder> --model ollama/<name>
+```

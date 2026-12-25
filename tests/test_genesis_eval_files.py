@@ -6,6 +6,7 @@ from __future__ import annotations
 import importlib.util
 import re
 import sys
+from collections.abc import Iterator
 from pathlib import Path
 from types import ModuleType
 from typing import Any
@@ -30,6 +31,20 @@ def _module(name: str) -> ModuleType:
 
 
 tasks, runner = _module("tasks"), _module("run")
+
+
+@pytest.fixture
+def plans() -> Iterator[ModuleType]:
+    """plans.py imports its two neighbours by their short names, which other evaluations use too."""
+    before = {name: sys.modules.get(name) for name in ("tasks", "run")}
+    sys.modules |= {"tasks": tasks, "run": runner}
+    try:
+        yield _module("plans")
+    finally:
+        for name, module in before.items():
+            del sys.modules[name]
+            if module is not None:
+                sys.modules[name] = module
 
 
 def follow(text: str) -> tuple[int, str]:
@@ -106,6 +121,20 @@ def test_the_runner_from_the_pilot_to_the_table(tmp_path: Path) -> None:
         runner.test(out, "scripted/scripted", adapters=model, **{**options, "repeats": 3})
 
 
+def test_it_stops_if_no_practice_run_passed(tmp_path: Path) -> None:
+    said: list[str] = []
+    found = runner.test(
+        tmp_path / "out.json",
+        "scripted/scripted",
+        adapters=lambda *_: writes({"answers.txt": "I don't know.\n"}),
+        repeats=1,
+        limits=LIMITS,
+        budget=100.0,
+        say=said.append,
+    )
+    assert len(found["pilot"]) == 9 and not found["runs"] and "too hard" in said[-1]
+
+
 def test_it_never_starts_a_run_that_could_go_over_the_budget(tmp_path: Path) -> None:
     said: list[str] = []
     model = Perfect()
@@ -126,3 +155,55 @@ def test_nothing_starts_without_yes(tmp_path: Path, capsys: pytest.CaptureFixtur
     out = capsys.readouterr().out
     assert "54 runs" in out and "at most $5.00" in out and "Nothing was run" in out
     assert not list(tmp_path.iterdir())
+
+
+def test_what_was_refused_is_saved_and_records_can_be_kept(tmp_path: Path) -> None:
+    def model(agent: str, kind: str, entries: int) -> ScriptedAdapter:
+        wrong = {"tool_calls": [{"name": "write_file", "arguments": {"path": "../out.txt", "content": "x"}}]}
+        return ScriptedAdapter([wrong, {"text": "Done."}])
+
+    found = runner.test(
+        tmp_path / "out.json",
+        "scripted/scripted",
+        adapters=model,
+        repeats=1,
+        limits=LIMITS,
+        budget=100.0,
+        say=lambda _text: None,
+        keep=tmp_path / "records",
+    )
+    for r in [*found["pilot"], *found["runs"]]:
+        assert [(p["tool"], p["how"]) for p in r["problems"]] == [("write_file", "failed")]
+        assert "out.txt" in r["problems"][0]["why"] and r["plans_refused"] == 0
+        assert len(list((tmp_path / "records").glob(f"*/runs/{r['run']}/recording.jsonl"))) == 1
+
+
+def test_the_look_at_refused_plans(plans: ModuleType, tmp_path: Path, capsys: Any) -> None:
+    def plan(name: str, **more: Any) -> dict[str, Any]:
+        piece = {
+            "id": "one",
+            "new_agent": {"name": name, "purpose": "Reads.", "instructions": "Read."},
+            "objective": "Read a diary.",
+            "reason": "It is long.",
+            "deliverables": ["one.txt"],
+            **more,
+        }
+        return {"tool_calls": [{"name": "create_team", "arguments": {"reason": "Many.", "pieces": [piece]}}]}
+
+    write = {"tool_calls": [{"name": "write_file", "arguments": {"path": "one.txt", "content": "x"}}]}
+    children = [{"agent": "new:reader", "piece": "one", "turns": [write, {"text": "Done."}]}]
+    script = [plan("A Reader"), plan("reader", files=["no.txt"]), plan("reader"), {"text": "Done."}]
+    file = plans.look(
+        tmp_path / "look",
+        "scripted/scripted",
+        runs=1,
+        minutes=1,
+        adapter=lambda _n: ScriptedAdapter(script, children=children),
+        say=lambda _text: None,
+    )
+    text = file.read_text(encoding="utf-8")
+    assert "**Failed: create_team: invalid arguments: pieces.0.new_agent.name" in text
+    assert "**Refused: piece 'one'" in text and text.count("**Accepted.**") == 1
+    assert '"name": "A Reader"' in text and text.count("- Turn ") == 4
+    assert plans.main([str(tmp_path / "x"), "--model", "ollama/some-model"]) == 2
+    assert "4 runs" in capsys.readouterr().out and not (tmp_path / "x").exists()

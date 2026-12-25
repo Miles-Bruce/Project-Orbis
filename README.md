@@ -195,7 +195,7 @@ This calls Anthropic's paid API. The example tasks set a cost limit of $0.10 to 
 typical run of `hello-file` costs a few cents. The limit holds: before each call ORBIS budgets for the
 worst case and shortens the reply limit if needed (with a $0.10 limit on Claude Opus 5.5, replies are
 capped at roughly 1,500 tokens, which is plenty for this task). Cost figures are estimates from a price
-table (prices as of 2026-11-03); your Anthropic bill is the final word.
+table (prices as of 2026-12-24); your Anthropic bill is the final word.
 
 1. Sign in once with `ant auth login` (Anthropic's CLI), **or** set `ANTHROPIC_API_KEY` in your
    environment (see `.env.example`). ORBIS never reads keys from task or agent files.
@@ -580,12 +580,13 @@ review can never be a task's only check.
 times as many tokens for the same result. It took fewer (0.45 times) only when each helper could keep a large
 file to itself ([measurements](docs/milestone-4.md#the-comparison-one-agent-or-a-team)). On a small
 real model, a team and one agent both passed three short tasks, and the team used 3 to 4 times the tokens
-([results](evaluations/team/README.md)). Large tasks are not tested with a real model yet.
+([results](evaluations/team/README.md)). Large tasks were too hard for a small model with and without a team
+([results](evaluations/genesis/README.md#results)).
 
 ## Agents that create agents
 
-This is new and has been tested with scripted agents only: no real model has planned a team yet.
-The [test for that](evaluations/genesis/README.md) is written.
+This is new, and no benefit is shown yet. In the [first test with a real model](evaluations/genesis/README.md#results), a
+small free one, large tasks failed with and without a team. For small tasks, the planner rightly created nobody.
 
 A *planner* can split a large task, design a specialist for each piece, and have them build on each other's files.
 You decide in the policy what it may do; by default, nobody can create agents.
@@ -627,20 +628,16 @@ none of your files or keys. ORBIS can also run the finished program itself and c
 only looks right doesn't pass. This is off until you add a `sandbox` section to your policy, and then you still see and
 approve each program.
 
-**Newer than v0.6.1:** until the next version, install it from a copy of this repository, with `pip install -e ".[sandbox]"`.
-
 ```bash
 pip install "project-orbis[sandbox]"
 orbis sandbox install   # the box's Python, 6 MB, compiled from Python's own source and checked
 orbis sandbox test      # 28 hostile programs try to get out
 ```
 
-It is a strong wall, not a promise, and it has been used with a scripted agent only. How to use it and what it can't do:
-[docs/sandbox.md](docs/sandbox.md). Example: [examples/sandbox/](examples/sandbox/README.md).
+It is a strong wall, not a promise. In a [test with a small real model](evaluations/programs/README.md#results) it didn't help:
+the agent kept testing until its turns ran out. How to use it and what it can't do: [docs/sandbox.md](docs/sandbox.md). Example: [examples/sandbox/](examples/sandbox/README.md).
 
 ## Watch your agents in the browser
-
-**Newer than v0.6.1,** like the sandbox above: until the next version, install ORBIS from a copy of this repository.
 
 ```bash
 orbis open
@@ -738,7 +735,7 @@ Full analysis: [docs/threat-model.md](docs/threat-model.md).
   can run shell commands or other languages.
 - The trace is tamper-*evident*, not tamper-*proof*: someone with write access to `.orbis/orbis.db` can
   rebuild the whole chain. Keep the final hash printed at the end of a run if it matters.
-- Costs are estimates from a price table (as of 2026-11-03) and can go out of date. Unknown models are
+- Costs are estimates from a price table (as of 2026-12-24) and can go out of date. Unknown models are
   priced conservatively or rejected.
 - Resume has been tested with the scripted model and the file and MCP tools. Resuming a real Claude run
   (which carries Claude's thinking blocks across the crash) has not been tried live yet.

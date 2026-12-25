@@ -37,7 +37,13 @@ from .checkpoint import (
     same_path,
     workspace_hashes,
 )
-from .context import build_system_prompt, build_task_message, verification_feedback, wrap_tool_output
+from .context import (
+    build_system_prompt,
+    build_task_message,
+    nearly_out,
+    verification_feedback,
+    wrap_tool_output,
+)
 from .contracts import (
     AgentGenome,
     AgentReview,
@@ -91,7 +97,7 @@ from .models import (
 )
 from .models.base import AssistantMessage, Message
 from .models.recording import RecordingAdapter, ReplayAdapter
-from .pricing import ModelUsage, estimate_cost, lookup_price
+from .pricing import ModelUsage, estimate_cost, lookup_price, rate_for
 from .programs import (
     RUN_PYTHON,
     FromRecording,
@@ -162,7 +168,7 @@ def _message_bytes(message: Message) -> int:
     if isinstance(message, UserMessage):
         return _utf8(message.text)
     if isinstance(message, ToolResultsMessage):
-        return sum(_utf8(r.content) + _utf8(r.call_id) for r in message.results)
+        return sum(_utf8(r.content) + _utf8(r.call_id) for r in message.results) + _utf8(message.note)
     return _utf8(message.text) + sum(
         _utf8(json.dumps(c.arguments, ensure_ascii=False)) for c in message.tool_calls
     )
@@ -440,11 +446,10 @@ class Harness:
             raise ResumeRefused(
                 "the saved checkpoint does not match the run's trace (it may have been edited)"
             )
-        if hash_document(document_data(self.policy)) != record.policy_hash:
-            raise ResumeRefused(
-                "the operator policy is not the one this run started with; resume with the same policy file"
-            )
         documents = events[0].payload.get("documents") if events[0].type == "run.created" else None
+        policy = document_data(self.policy)
+        if hash_document(policy) != record.policy_hash:
+            raise ResumeRefused(_other_policy(policy, documents, events[0].payload.get("orbis_version")))
         try:
             assert isinstance(documents, dict)
             task = TaskContract.model_validate_json(json.dumps(documents["task"]))
@@ -468,6 +473,23 @@ class Harness:
             )
         run.approver = approver
         return run.resume(record, checkpoint, events)
+
+
+def _other_policy(now: dict[str, Any], documents: Any, version: Any) -> str:
+    """Why the policy isn't the one the run started with. An update of ORBIS may bring other built-in prices,
+    and then the same policy file means different cost limits."""
+    then = documents.get("policy") if isinstance(documents, dict) else None
+    if (
+        isinstance(then, dict)
+        and version != __version__
+        and {**then, "prices": None} == {**now, "prices": None}
+    ):
+        return (
+            f"it was started by ORBIS {version}, and this is ORBIS {__version__}, which has other built-in "
+            f"prices of models. The run's cost limit was checked with the old prices, so finish it with "
+            f"ORBIS {version} (pip install project-orbis=={version}) or start the task again"
+        )
+    return "the operator policy is not the one this run started with; resume with the same policy file"
 
 
 class _Stop(Exception):
@@ -884,22 +906,27 @@ class _Run:
             self.waited += child.waited
             self.record_child(child)
 
-    def execute_child(self, child: _Run) -> None:
+    def execute_child(self, child: _Run, aside: bool = False) -> None:
+        """``aside``: the child writes its trace through its own connection to the database."""
         try:
-            child.execute()
-        except Exception as exc:  # an internal error: finish() has already recorded it in the child's trace
-            child.reason = child.reason or f"internal error: {type(exc).__name__}"
+            if not aside:
+                child.execute()
+                return
+            with Store(self.h.state_dir, self.store.redactor) as child.store:
+                child.execute()
+        except Exception as exc:
+            # An internal error. finish() has recorded it in the child's trace, unless there is none yet.
+            child.reason = child.reason or f"internal error: {type(exc).__name__}: {exc}"
 
     def execute_child_aside(self, child: _Run) -> None:
-        """Run a child in a thread of its own, next to others: it writes its trace through its own connection
-        to the database. Touches nothing of this run."""
-        with Store(self.h.state_dir, self.store.redactor) as child.store:
-            self.execute_child(child)
+        """Run a child in a thread of its own, next to others. Touches nothing of this run."""
+        self.execute_child(child, aside=True)
 
     def record_child(self, child: _Run) -> None:
         """Put a finished child's recording into this run's own, if it is being recorded."""
-        if isinstance(self.adapter, RecordingAdapter) and child.recording_path is not None:
-            lines = child.recording_path.read_text(encoding="utf-8").split("\n")
+        path = child.recording_path
+        if isinstance(self.adapter, RecordingAdapter) and path is not None and path.exists():
+            lines = path.read_text(encoding="utf-8").split("\n")
             self.adapter.record_extra(
                 "child_run",
                 {
@@ -1180,7 +1207,7 @@ class _Run:
                     pending.results.append(self.handle_call(call, plan, ctx))
                     if len(pending.results) < len(reply.tool_calls):  # after the last one: next checkpoint
                         self.save_checkpoint("after_model", messages, context, pending)
-                append(ToolResultsMessage(tuple(pending.results)))
+                append(ToolResultsMessage(tuple(pending.results), self.nearly_out(limits)))
                 pending = None
                 if self.pending_stop is not None:
                     raise self.pending_stop
@@ -1225,20 +1252,37 @@ class _Run:
             if self.attempts >= limits.max_attempts:
                 return self.finish("failed", f"verification failed: {failed}")
             self.store.update_run(self.run_id, status="running")
-            append(UserMessage(verification_feedback(self.checks, self.attempts, limits.max_attempts)))
+            feedback = verification_feedback(self.checks, self.attempts, limits.max_attempts)
+            append(UserMessage("\n\n".join(filter(None, (feedback, self.nearly_out(limits))))))
 
-    def attempt_rates(self, prices: dict[str, tuple[float, float]]) -> list[tuple[float, float]]:
-        """Per-million-token (input, output) rates for every attempt one call could bill: the model
-        itself, plus the most expensive possible fallback if the adapter declares any."""
+    def nearly_out(self, limits: ResolvedLimits) -> str:
+        """For the next message to the agent. It depends only on what is counted, never on the clock, so a
+        replay says the same. An agent recorded before 0.7.0 was not told, so its replay isn't either."""
+        if isinstance(self.adapter, ReplayAdapter) and not self.adapter.tells_limits:
+            return ""
+        turns, calls = limits.max_steps - self.steps, limits.max_tool_calls - self.tool_calls
+        if turns > 0 and (note := nearly_out(turns, calls)) and self.pending_stop is None:
+            self.emit("budget.nearly_out", "governance", {"turns_left": turns, "tool_calls_left": calls})
+            return note
+        return ""
+
+    def attempt_rates(
+        self, prices: dict[str, tuple[float, float]], context: int
+    ) -> list[tuple[float, float]]:
+        """Per-million-token (input, output) rates for every attempt that one call could bill if it reads
+        `context` tokens: the model itself, plus the most expensive possible fallback if there is any."""
         assert self.adapter is not None
         primary = lookup_price(prices, self.provider, self.model)
         assert primary is not None  # governance rejects runs whose model has no price
-        rates = [primary]
+        rates = [rate_for(primary, self.provider, self.model, context)]
         fallbacks = self.adapter.fallback_models()
         if fallbacks:
             own = [v for k, v in prices.items() if k.startswith(self.provider + "/")]
             top = (max(v[0] for v in own), max(v[1] for v in own))
-            candidates = [lookup_price(prices, self.provider, m) or top for m in fallbacks]
+            candidates = [
+                rate_for(lookup_price(prices, self.provider, m) or top, self.provider, m, context)
+                for m in fallbacks
+            ]
             rates.append((max(r[0] for r in candidates), max(r[1] for r in candidates)))
         return rates
 
@@ -1249,7 +1293,7 @@ class _Run:
         cost limit, assuming every attempt reads `context` tokens and writes a full-length reply. Stops
         the run if that leaves less than MIN_REPLY_TOKENS."""
         wanted = self.genome.model.max_output_tokens
-        rates = self.attempt_rates(prices)
+        rates = self.attempt_rates(prices, context)
         n = len(rates)
         tokens_left = limits.max_tokens - (self.input_tokens + self.output_tokens)
         token_cap = (tokens_left - n * context) // n
@@ -1541,7 +1585,7 @@ class _Run:
         else:
             estimate = int(request.payload.get("estimated_input_tokens", 0))
             reply = int(request.payload.get("max_output_tokens", self.genome.model.max_output_tokens))
-            rates = self.attempt_rates(self.policy.price_table())
+            rates = self.attempt_rates(self.policy.price_table(), estimate)
             tokens_in, tokens_out = len(rates) * estimate, len(rates) * reply
             usd = sum(estimate * r[0] + reply * r[1] for r in rates) / 1_000_000
             basis = "worst_case"

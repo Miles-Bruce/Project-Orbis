@@ -189,6 +189,15 @@ def test_rendering_strips_terminal_escapes(tmp_path: Path) -> None:
     assert safe("a\nb" * 100, 20).endswith("...")
 
 
+def test_opening_does_not_wait_for_those_who_write(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("orbis.store.BUSY_SECONDS", 0)
+    with Store(tmp_path) as writer:
+        writer._conn.execute("BEGIN IMMEDIATE")
+        with Store(tmp_path) as other:
+            assert other.list_runs() == []
+        writer._conn.execute("ROLLBACK")
+
+
 def test_many_programs_may_open_a_new_database_at_once(tmp_path: Path) -> None:
     for n in range(10):
         folder = tmp_path / str(n)

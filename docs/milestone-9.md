@@ -1,8 +1,9 @@
 # Milestone 9: running code safely
 
-> Status: **steps 0 to 4 are built** (approved by the owner on 2026-12-24, D-031, after the trial held on Windows too:
+> Status: **all steps are done** (approved by the owner on 2026-12-24, D-031, after the trial held on Windows too:
 > [results](#results-of-the-trial-2026-12-24)). How to use it: [sandbox.md](sandbox.md). Step 5, the test with a real
-> model, is not done and needs its own yes. Facts about other projects were checked on 2026-12-23 ([sources](#sources)).
+> model, [found no benefit](../evaluations/programs/README.md#results): the agent that could run its programs passed less
+> often, because it kept testing until its turns ran out. Facts about other projects were checked on 2026-12-23 ([sources](#sources)).
 
 ## Goal
 
