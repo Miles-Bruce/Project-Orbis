@@ -37,7 +37,13 @@ from .checkpoint import (
     same_path,
     workspace_hashes,
 )
-from .context import build_system_prompt, build_task_message, verification_feedback, wrap_tool_output
+from .context import (
+    build_system_prompt,
+    build_task_message,
+    nearly_out,
+    verification_feedback,
+    wrap_tool_output,
+)
 from .contracts import (
     AgentGenome,
     AgentReview,
@@ -162,7 +168,7 @@ def _message_bytes(message: Message) -> int:
     if isinstance(message, UserMessage):
         return _utf8(message.text)
     if isinstance(message, ToolResultsMessage):
-        return sum(_utf8(r.content) + _utf8(r.call_id) for r in message.results)
+        return sum(_utf8(r.content) + _utf8(r.call_id) for r in message.results) + _utf8(message.note)
     return _utf8(message.text) + sum(
         _utf8(json.dumps(c.arguments, ensure_ascii=False)) for c in message.tool_calls
     )
@@ -1185,7 +1191,7 @@ class _Run:
                     pending.results.append(self.handle_call(call, plan, ctx))
                     if len(pending.results) < len(reply.tool_calls):  # after the last one: next checkpoint
                         self.save_checkpoint("after_model", messages, context, pending)
-                append(ToolResultsMessage(tuple(pending.results)))
+                append(ToolResultsMessage(tuple(pending.results), self.nearly_out(limits)))
                 pending = None
                 if self.pending_stop is not None:
                     raise self.pending_stop
@@ -1230,7 +1236,19 @@ class _Run:
             if self.attempts >= limits.max_attempts:
                 return self.finish("failed", f"verification failed: {failed}")
             self.store.update_run(self.run_id, status="running")
-            append(UserMessage(verification_feedback(self.checks, self.attempts, limits.max_attempts)))
+            feedback = verification_feedback(self.checks, self.attempts, limits.max_attempts)
+            append(UserMessage("\n\n".join(filter(None, (feedback, self.nearly_out(limits))))))
+
+    def nearly_out(self, limits: ResolvedLimits) -> str:
+        """For the next message to the agent. It depends only on what is counted, never on the clock, so a
+        replay says the same. An agent recorded before 0.7.0 was not told, so its replay isn't either."""
+        if isinstance(self.adapter, ReplayAdapter) and not self.adapter.tells_limits:
+            return ""
+        turns, calls = limits.max_steps - self.steps, limits.max_tool_calls - self.tool_calls
+        if turns > 0 and (note := nearly_out(turns, calls)) and self.pending_stop is None:
+            self.emit("budget.nearly_out", "governance", {"turns_left": turns, "tool_calls_left": calls})
+            return note
+        return ""
 
     def attempt_rates(
         self, prices: dict[str, tuple[float, float]], context: int
