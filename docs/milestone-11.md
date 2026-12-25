@@ -30,7 +30,7 @@ sequenceDiagram
 
 | Rule | Why |
 |---|---|
-| Off unless your policy says so: `genesis: max_questions: 2` | More talk costs more, and we haven't measured yet whether it helps |
+| Off unless your policy says so: `genesis: max_questions: 2` | More talk costs more, and we haven't measured yet whether it helps on tasks that weren't built for it |
 | An agent can ask **only those whose work it builds on** | They have finished. So nobody waits in a circle, and a recorded team can be repeated exactly |
 | The one who asks pays: one of its turns, and at most half of the budget it has left | A talk can't use up the task's budget, and the agent can still finish |
 | One question, one answer in text. The asked agent can't use a tool or change its files | Its checked work stays as it was checked |
@@ -47,7 +47,7 @@ it, chats can go in circles, and a replay couldn't repeat them. Those reasons st
 | 1 | Ask the agents you build on. Budget, trace, live view, record and replay | Built, tested with pre-written answers only |
 | 2 | An example that runs free and offline, and the questions and answers on the page of `orbis open` | Built: [examples/genesis](../examples/genesis/README.md) |
 | 3 | Ask the planner: "What did you mean by …?" It waits while its team works, so it can answer | |
-| 4 | A first real test: the same team with and without questions ([method](../evaluations/questions/README.md)) | Ready, not run |
+| 4 | A first real test: the same team with and without questions ([method](../evaluations/questions/README.md)) | Done, with a small free model: with a missing fact, 8 of 10 teams passed if they could ask, and 0 of 10 if not. Nobody asked without need |
 | 5 | The test that decides about the default: large tasks that weren't built for questions | |
 
 ## Exit test
@@ -77,4 +77,4 @@ it, chats can go in circles, and a replay couldn't repeat them. Those reasons st
 |---|---|---|
 | 1 | Approve this plan? | Yes |
 | 2 | Off by default until the real test? | **Yes** |
-| 3 | Test it on your computer with a free model? | **Yes,** the first test, with the model that is there for the other tests, so without a new download |
+| 3 | Test it on your computer with a free model? | **Done** on 2026-12-25. The test of step 5 would need a new question |
