@@ -26,6 +26,8 @@ Read in this order:
 | 7h | [milestone-7-skills.md](milestone-7-skills.md) | Skills: instructions that several agents share (approved; first part built) |
 | 7i | [milestone-8.md](milestone-8.md) | The Milestone 8 plan: agents that create agents (approved) |
 | 7j | [milestone-9.md](milestone-9.md) | The Milestone 9 plan: running agents' programs in a closed box (approved; built, no real model yet) |
+| 7k | [milestone-10.md](milestone-10.md) | The Milestone 10 plan: a page to watch and steer your agents |
+| 7k | [page.md](page.md) | How to use that page |
 | 7k | [sandbox.md](sandbox.md) | How to use that box, what it protects and what not |
 | 7l | [releasing.md](releasing.md) | How a version is published on GitHub and PyPI |
 | 8 | [decisions.md](decisions.md) | What the owner decided, and when |

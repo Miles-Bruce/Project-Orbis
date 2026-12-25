@@ -58,6 +58,9 @@ python -m mypy
 python -m pytest
 ```
 
+The tests of the browser page are skipped unless you have Playwright: `pip install playwright`, then
+`playwright install chromium`. CI always runs them.
+
 ## Pull requests
 
 - Keep them small and focused, one concern per pull request.

@@ -17,11 +17,6 @@ from collections.abc import Sequence
 from itertools import islice
 from typing import Any
 
-from jsonschema import Draft202012Validator
-from jsonschema.validators import validator_for
-from referencing import Registry
-
-_OFFLINE: Registry[Any] = Registry()  # no retrieval: an unknown reference is an error, never a download
 _MAX_COUNTED = 1000  # errors counted before giving up (a huge wrong file could have millions)
 _PLAIN_KEY = re.compile(r"^[A-Za-z_][A-Za-z0-9_]{0,39}$")
 
@@ -29,6 +24,12 @@ _PLAIN_KEY = re.compile(r"^[A-Za-z_][A-Za-z0-9_]{0,39}$")
 def compile_schema(schema: Any, *, max_bytes: int, what: str = "the schema") -> Any:
     """A validator for ``schema`` (dialect from its ``$schema``, else 2020-12). Raises ValueError if the
     schema is not plain JSON, is too large, or is not a valid schema."""
+    # Imported here, because loading them takes longer than most commands need, and few tasks have a schema.
+    from jsonschema import Draft202012Validator
+    from jsonschema.validators import validator_for
+    from referencing import Registry
+
+    offline: Registry[Any] = Registry()  # no retrieval: an unknown reference is an error, never a download
     try:
         text = json.dumps(schema, allow_nan=False)
     except (TypeError, ValueError):
@@ -38,7 +39,7 @@ def compile_schema(schema: Any, *, max_bytes: int, what: str = "the schema") -> 
     try:
         cls = validator_for(schema, default=Draft202012Validator)
         cls.check_schema(schema)
-        return cls(schema, registry=_OFFLINE)
+        return cls(schema, registry=offline)
     except Exception as exc:
         raise ValueError(f"{what} is invalid: {str(exc).splitlines()[0][:200]}") from None
 

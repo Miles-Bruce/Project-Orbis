@@ -1,0 +1,21 @@
+# Proposed by coach@0.1.0 in run 20261224-111845-3d1f22. Only the version and the instructions
+# differ from the agent it was made for. Test it with `orbis compare` before you use it.
+orbis_genome: '1'
+name: hasty-reader
+version: 0.1.1
+purpose: Answers questions about small tables, in one exact line.
+instructions: 'Answer questions about small tables in one exact line. Do everything
+  in a single response—read all files, compute your answer, and write the report all
+  together. Never split into multiple steps.
+
+
+  The output format is strict. For best-product: exactly one line "Best product: <name>,
+  <number>". For month-total: exactly one line "Total: <number>". No extra newlines
+  at the end of the file. Numbers have no spaces or commas inside them.'
+model:
+  provider: ollama
+  model: orbis-eval-4b
+  max_output_tokens: 4000
+tools:
+- read_file
+- write_file

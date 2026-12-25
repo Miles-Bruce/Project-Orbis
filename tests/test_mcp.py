@@ -367,12 +367,14 @@ REPLAY_CALLS: list[tuple[str, dict[str, Any]]] = [
 ]
 
 
-def _replay_setup(tmp_path: Path, command: list[str] | None = None) -> tuple[Any, Any, HarnessPolicy]:
+def _replay_setup(
+    tmp_path: Path, command: list[str] | None = None, slow: float = 0.5
+) -> tuple[Any, Any, HarnessPolicy]:
     tools = {
         name.split("__")[2]: {"pin": tool_pin(DEFS[name.split("__")[2]]), "risk": "low"}
         for name in REPLAY_TOOLS
     }
-    tools["slow"]["timeout_seconds"] = 0.5
+    tools["slow"]["timeout_seconds"] = slow
     server = _server(tools=tools)
     if command is not None:
         server["command"] = command
@@ -405,11 +407,11 @@ def test_replay_uses_recorded_mcp_results_and_starts_no_server(tmp_path: Path) -
     assert kinds.count("mcp_server") == 1 and kinds.count("mcp_call") == len(REPLAY_CALLS)
     # The replay's policy approves the same tools, but its server program does not exist: if replay tried
     # to start a server, or to call one, the run would be rejected or the results would differ.
-    task, genome, policy = _replay_setup(tmp_path, command=["no-such-program-orbis-replay"])
+    task, genome, policy = _replay_setup(tmp_path, command=["no-such-program-orbis-replay"], slow=300)
     h = Harness(state_dir=tmp_path / "replay", policy=policy)
     started = time.monotonic()
     replay = h.run(task, genome, adapter=ReplayAdapter.from_file(recording))
-    assert time.monotonic() - started < 2  # the 0.5 s timeout is not waited for again
+    assert time.monotonic() - started < 100  # the time limit, here 300 s, is not waited for again
     assert replay.status == original.status == "succeeded"
     # Identical, except that the first event stores the policy, which here names a different program.
     assert comparable(replay.events())[1:] == comparable(original.events())[1:]

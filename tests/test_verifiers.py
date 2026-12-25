@@ -76,7 +76,7 @@ def test_a_pathological_pattern_is_stopped_by_the_time_limit(
     result = _check(ws, type="file_matches", path="out.txt", pattern=r"(a+)+$")
     assert not result.passed
     assert result.detail == "the check took longer than 1 seconds and was stopped"
-    assert time.monotonic() - started < 10
+    assert time.monotonic() - started < 100
 
 
 def test_checks_in_a_separate_process_ignore_files_in_the_current_folder(

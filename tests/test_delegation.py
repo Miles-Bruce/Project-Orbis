@@ -487,11 +487,11 @@ def test_a_child_with_nothing_left_to_give_is_refused(tmp_path: Path) -> None:
 
 
 def test_a_childs_time_is_part_of_its_callers(tmp_path: Path) -> None:
-    slow = {"agent": "builder", "turns": [turn(write(), delay_seconds=30)]}
+    slow = {"agent": "builder", "turns": [turn(write(), delay_seconds=300)]}
     result = Team(tmp_path).run(
         [turn(ask(limits={"seconds": 100})), turn(write()), DONE],
         [slow],
-        limits={"max_steps": 9, "timeout_seconds": 8.0, "max_attempts": 1},  # half of it is the helper's
+        limits={"max_steps": 9, "timeout_seconds": 16.0, "max_attempts": 1},  # half of it is the helper's
     )
     finished = next(e for e in result.events() if e.type == "delegation.finished")
     assert finished.payload["status"] == "timed_out" and result.succeeded
@@ -572,13 +572,13 @@ def test_a_helpers_sensitive_call_asks_the_same_person(tmp_path: Path, yes: bool
 
     def person(request: ApprovalRequest) -> ApprovalDecision:
         asked.append(request)
-        time.sleep(3.3)  # longer than the child's share of the root's time: waiting is not working time
+        time.sleep(6.5)  # longer than the child's share of the root's time: waiting is not working time
         return ApprovalDecision(yes, "test")
 
     result = team.harness.run(
         make_task(
             allowed_tools=["write_file", "launch", "delegate"],
-            limits={"max_steps": 9, "timeout_seconds": 6},
+            limits={"max_steps": 9, "timeout_seconds": 12},
         ),
         make_genome(name="coordinator", tools=["delegate"]),
         adapter=ScriptedAdapter(

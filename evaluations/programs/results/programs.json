@@ -1,0 +1,650 @@
+[
+ {
+  "task": "brackets",
+  "side": "new",
+  "round": 1,
+  "status": "budget_exceeded",
+  "right": true,
+  "why_not": null,
+  "program": "#!/usr/bin/env python3\nimport sys\n\ndef main():\n    line = sys.stdin.readline()\n    \n    # Count quotes to know if we're inside them\n    in_quotes = False\n    \n    stack = []\n    position = 1  # 1-indexed\n    \n    for i, ch in enumerate(line):\n        pos = i + 1\n        \n        # Handle double quotes\n        if ch == '\"':\n            in_quotes = not in_quotes\n            continue\n        \n        # Ignore brackets inside quotes\n        if in_quotes:\n            continue\n        \n        # Process brackets\n        if ch in '([{':\n            stack.append(ch)\n        elif ch in ')]}':\n            if not stack:\n                # No matching opening bracket\n                print(pos)\n                return\n            \n            expected = {'(': ')', '[': ']', '{': '}'}[stack.pop()]\n            if ch != expected:\n                # Mismatch\n                print(pos)\n                return\n    \n    if stack:\n        print(\"open\")\n    else:\n        print(\"ok\")\n\nif __name__ == \"__main__\":\n    main()\n"
+ },
+ {
+  "task": "brackets",
+  "side": "new",
+  "round": 2,
+  "status": "budget_exceeded",
+  "right": false,
+  "why_not": "verification failed: program_output brackets.py: case 3 of 5 (input: x)\\n): content differs from the expected result, first at line 1",
+  "program": "import sys\n\ndef main():\n    line = sys.stdin.readline()\n    if not line or line == '\\n':\n        print(\"ok\")\n        return\n    \n    i = 0\n    n = len(line)\n    \n    # Stack stores (bracket_type, position) - positions are 1-indexed\n    stack = []\n    \n    while i < n:\n        char = line[i]\n        \n        if char == '\"':\n            # Find the closing quote and skip everything inside\n            start = i + 1\n            end = start\n            while end < n and line[end] != '\"':\n                end += 1\n            \n            # Skip past the closing quote as well (to get to next character)\n            i = end + 1\n            continue\n        \n        if char in '([{':\n            stack.append((char, i + 1))\n        elif char in ')}]':\n            if len(stack) == 0:\n                print(\"open\")\n                return\n            \n            top_char, _ = stack[-1]\n            \n            # Check for correct matching pair\n            if top_char == '(' and char == ')':\n                stack.pop()\n            elif top_char == '[' and char == ']':\n                stack.pop()\n            elif top_char == '{' and char == '}':\n                stack.pop()\n            else:\n                # First mismatch found - position of the closing bracket (1-indexed)\n                print(i + 1)\n                return\n        \n        i += 1\n    \n    if len(stack) > 0:\n        print(\"open\")\n    else:\n        print(\"ok\")\n\nif __name__ == \"__main__\":\n    main()\n"
+ },
+ {
+  "task": "brackets",
+  "side": "new",
+  "round": 3,
+  "status": "budget_exceeded",
+  "right": true,
+  "why_not": null,
+  "program": "import sys\n\ndef check_brackets(line):\n    in_quotes = False\n    stack = []\n    \n    for pos, char in enumerate(line, 1):\n        if char == '\"':\n            in_quotes = not in_quotes\n            continue\n        \n        if in_quotes:\n            continue\n        \n        if char in '([{':\n            stack.append(char)\n        elif char in ')]}':\n            if not stack:\n                return pos\n            opening = stack.pop()\n            pairs = {')': '(', ']': '[', '}': '{'}\n            if opening != pairs[char]:\n                return pos\n    \n    if stack:\n        return \"open\"\n    \n    return \"ok\"\n\ndef main():\n    line = sys.stdin.readline().strip()\n    result = check_brackets(line)\n    print(result)\n\nif __name__ == \"__main__\":\n    main()\n"
+ },
+ {
+  "task": "brackets",
+  "side": "new",
+  "round": 4,
+  "status": "timed_out",
+  "right": false,
+  "why_not": "verification failed: program_output brackets.py: case 1 of 5 (input: f(x[1], {2})\\n): content differs from the expected result, first at line 1",
+  "program": "#!/usr/bin/env python3\nimport sys\n\ndef main():\n    line = sys.stdin.readline().rstrip('\\n')\n    \n    stack = []\n    \n    for i, ch in enumerate(line):\n        pos = i + 1  # 1-indexed position\n        \n        if ch == '\"':\n            # Toggle quote state - but actually the requirement is to ignore brackets BETWEEN quotes\n            # So we need a way to track if we're inside any \"\"\n            pass\n        \n        # Check for opening brackets (not in quotes)\n        if ch in '([{':\n            stack.append(ch)\n        \n        # Check for closing brackets (not in quotes)\n        elif ch in ')]}':\n            if not stack:\n                print(pos)\n                return\n            \n            expected = {')': '[', ']': '(', '}': '('}.get(ch, None)\n            # Wait that's wrong too. Let me use the correct mapping.\n            "
+ },
+ {
+  "task": "brackets",
+  "side": "new",
+  "round": 5,
+  "status": "budget_exceeded",
+  "right": false,
+  "why_not": "verification failed: program_output brackets.py: case 4 of 5 (input: (\")\")\\n): content differs from the expected result, first at line 1",
+  "program": "import sys\n\ndef solve():\n    line = sys.stdin.readline().strip()\n    \n    # First pass: identify which positions are inside double quotes\n    in_quotes = False\n    quoted_positions = set()\n    for i, ch in enumerate(line):\n        if ch == '\"':\n            in_quotes = not in_quotes\n            if not in_quotes:\n                quoted_positions.add(i)\n    \n    # Second pass: check brackets, skipping those inside quotes\n    stack = []\n    bracket_pairs = {'(': ')', '[': ']', '{': '}'}\n    \n    for i, ch in enumerate(line):\n        # Skip brackets inside double quotes\n        if i in quoted_positions:\n            continue\n        \n        if ch in bracket_pairs:\n            # Opening bracket\n            stack.append(ch)  # Append the character, not the position\n        elif ch in bracket_pairs.values():\n            # Closing bracket\n            if not stack:\n                # No opening bracket to match\n                print(i + 1)\n                return\n            \n            expected = bracket_pairs[stack[-1]]\n            if ch != expected:\n                # Mismatched bracket\n                print(i + 1)\n                return\n            \n            stack.pop()\n    \n    if stack:\n        # Unclosed opening bracket\n        print('open')\n    else:\n        print('ok')\n\nif __name__ == '__main__':\n    solve()\n"
+ },
+ {
+  "task": "brackets",
+  "side": "new",
+  "round": 6,
+  "status": "failed",
+  "right": false,
+  "why_not": "no file",
+  "program": null
+ },
+ {
+  "task": "brackets",
+  "side": "new",
+  "round": 7,
+  "status": "budget_exceeded",
+  "right": true,
+  "why_not": null,
+  "program": "import sys\n\ndef main():\n    line = sys.stdin.readline()\n    \n    stack = []  # Stack of opening bracket characters and their types\n    in_quotes = False\n    \n    for i, ch in enumerate(line):\n        pos = i + 1\n        \n        if ch == '\"':\n            in_quotes = not in_quotes\n            continue\n        \n        if ch in \"([{\":\n            stack.append(ch)\n        elif ch in \")]}\":\n            if in_quotes:\n                continue\n            \n            if not stack:\n                print(pos)\n                return\n            \n            expected_close = {\"(\": \")\", \"[\": \"]\", \"{\": \"}\"}.get(stack[-1])\n            if ch != expected_close:\n                print(pos)\n                return\n            \n            stack.pop()\n    \n    if len(stack) > 0:\n        print(\"open\")\n    else:\n        print(\"ok\")\n\nif __name__ == \"__main__\":\n    main()\n"
+ },
+ {
+  "task": "brackets",
+  "side": "new",
+  "round": 8,
+  "status": "budget_exceeded",
+  "right": true,
+  "why_not": null,
+  "program": "import sys\n\ndef check_brackets():\n    line = sys.stdin.readline()\n    \n    # Find all positions of brackets that are inside double quotes\n    ignore_positions = set()\n    in_quote = False\n    for i, char in enumerate(line):\n        if char == '\"':\n            if not in_quote:\n                in_quote = True\n            else:\n                in_quote = False\n            continue\n        elif (char in '([{)' and in_quote) or (char in ']})' and in_quote):\n            ignore_positions.add(i)\n    \n    # Process the brackets using a stack, ignoring those inside quotes\n    stack = []  # Store bracket type tuples\n    \n    for i, char in enumerate(line):\n        if i in ignore_positions:\n            continue\n        \n        # Use 1-indexed positions\n        pos_1_indexed = i + 1\n        \n        if char in '([{':\n            stack.append((char, pos_1_indexed))\n        elif char in ']})':\n            if not stack:\n                # Closing bracket with no opening - always wrong\n                print(pos_1_indexed)\n                return\n            \n            top_char = stack[-1][0]\n            expected_opening = {')': '(', ']': '[', '}': '{'}[char]\n            \n            if top_char != expected_opening:\n                # Mismatch\n                print(pos_1_indexed)\n                return\n            \n            stack.pop()\n    \n    # After processing all brackets\n    if not stack:\n        print(\"ok\")\n    else:\n        # Missing closing bracket at the end\n        print(\"open\")\n\nif __name__ == \"__main__\":\n    check_brackets()\n"
+ },
+ {
+  "task": "brackets",
+  "side": "new",
+  "round": 9,
+  "status": "budget_exceeded",
+  "right": true,
+  "why_not": null,
+  "program": "import sys\n\ndef solve():\n    line = sys.stdin.readline()\n    \n    stack = []  # Stack of opening bracket characters\n    in_quotes = False\n    \n    for i, char in enumerate(line):\n        # Check for quote boundaries\n        if char == '\"':\n            in_quotes = not in_quotes\n            continue\n        \n        # Skip if inside quotes\n        if in_quotes:\n            continue\n        \n        # Processing brackets\n        if char in '([{':\n            stack.append(char)\n        elif char in ')]}' and len(stack) > 0:\n            expected_opening = pairs[char]\n            if stack[-1] == expected_opening:\n                stack.pop()\n            else:\n                # Wrong bracket at this position (1-indexed)\n                print(i + 1)\n                return\n        elif char in ')]}' and len(stack) == 0:\n            # Closing bracket with no opening, position is 1-indexed\n            print(i + 1)\n            return\n    \n    # Check if stack is empty at the end\n    if len(stack) == 0:\n        print(\"ok\")\n    else:\n        print(\"open\")\n\npairs = {')': '(', ']': '[', '}': '{'}\n\nif __name__ == \"__main__\":\n    solve()\n"
+ },
+ {
+  "task": "brackets",
+  "side": "new",
+  "round": 10,
+  "status": "budget_exceeded",
+  "right": true,
+  "why_not": null,
+  "program": "import sys\n\ndef main():\n    line = sys.stdin.readline()\n    if not line or len(line) == 0:\n        return\n    \n    # Remove trailing newline character if present\n    if line.endswith('\\n'):\n        line = line[:-1]\n    \n    # Track if we're inside a double-quoted string\n    in_quotes = False\n    \n    # Stack to track opening brackets and their positions\n    stack = []  # Each element is (bracket_char, position)\n    \n    for i, char in enumerate(line):\n        pos = i + 1  # 1-indexed\n        \n        # Check if we're inside quotes - toggle quote state\n        if char == '\"':\n            in_quotes = not in_quotes\n            continue\n        elif in_quotes:\n            continue\n        \n        # Handle brackets outside quotes\n        if char == '(':\n            stack.append(('(', pos))\n        elif char == ')':\n            if not stack or stack[-1][0] != '(':\n                print(pos)\n                return\n            else:\n                stack.pop()\n        elif char == '[':\n            stack.append(['[', pos])\n        elif char == ']':\n            if not stack or stack[-1][0] != '[':\n                print(pos)\n                return\n            else:\n                stack.pop()\n        elif char == '{':\n            stack.append(('{', pos))\n        elif char == '}':\n            if not stack or stack[-1][0] != '{':\n                print(pos)\n                return\n            else:\n                stack.pop()\n    \n    # After scanning, check if there are unmatched opening brackets\n    if len(stack) > 0:\n        print('open')\n    else:\n        print('ok')\n\nif __name__ == \"__main__\":\n    main()\n"
+ },
+ {
+  "task": "brackets",
+  "side": "new",
+  "round": 11,
+  "status": "budget_exceeded",
+  "right": true,
+  "why_not": null,
+  "program": "#!/usr/bin/env python3\nimport sys\n\ndef main():\n    input_str = sys.stdin.readline()\n    \n    stack = []  # Will store opening bracket characters as strings\n    \n    in_quotes = False\n    \n    for i, ch in enumerate(input_str):\n        pos = i + 1  # 1-indexed position\n        \n        # Check for double quotes to toggle quote state\n        if ch == '\"':\n            in_quotes = not in_quotes\n            continue\n        \n        # Skip if inside quotes\n        if in_quotes:\n            continue\n        \n        # Handle brackets\n        if ch == '(':\n            stack.append(ch)\n        elif ch == ')':\n            if not stack or stack[-1] != '(':\n                print(pos)\n                return\n            stack.pop()\n        elif ch == '[':\n            stack.append(ch)\n        elif ch == ']':\n            if not stack or stack[-1] != '[':\n                print(pos)\n                return\n            stack.pop()\n        elif ch == '{':\n            stack.append(ch)\n        elif ch == '}':\n            if not stack or stack[-1] != '{':\n                print(pos)\n                return\n            stack.pop()\n    \n    # After processing all characters\n    if not stack:\n        print(\"ok\")\n    else:\n        print(\"open\")\n\nif __name__ == \"__main__\":\n    main()\n"
+ },
+ {
+  "task": "brackets",
+  "side": "new",
+  "round": 12,
+  "status": "timed_out",
+  "right": false,
+  "why_not": "verification failed: program_output brackets.py: case 3 of 5 (input: x)\\n): content differs from the expected result, first at line 1",
+  "program": "import sys\n\ndef main():\n    line = sys.stdin.readline()\n    \n    stack = []  # Stack of opening bracket characters\n    bracket_map = {')': '(', ']': '[', '}': '{'}\n    closing_brackets = set(bracket_map.keys())\n    \n    result_idx = 1  # Position counter (1-indexed)\n    \n    i = 0\n    n = len(line)\n    \n    while i < n:\n        char = line[i]\n        \n        if char == '\"':\n            i += 1\n            continue\n        \n        result_idx += 1\n        \n        if char in \"([{\":\n            stack.append(char)\n        elif char in closing_brackets:\n            matching_open = bracket_map[char]\n            \n            if len(stack) == 0:\n                print(result_idx)\n                return\n            \n            expected_open = stack[-1]\n            if expected_open != matching_open:\n                print(result_idx)\n                return\n            \n            stack.pop()\n        \n        i += 1\n    \n    if len(stack) == 0:\n        print(\"ok\")\n    else:\n        print(\"open\")\n\nif __name__ == \"__main__\":\n    main()\n"
+ },
+ {
+  "task": "brackets",
+  "side": "old",
+  "round": 1,
+  "status": "timed_out",
+  "right": false,
+  "why_not": "verification failed: program_output brackets.py: case 1 of 5 (input: f(x[1], {2})\\n): it was stopped: it used all its time",
+  "program": "#!/usr/bin/env python3\nimport sys\n\ndef main():\n    line = sys.stdin.readline().rstrip('\\n')\n    \n    stack = []  # Will store (bracket_char, position) tuples\n    i = 0\n    n = len(line)\n    in_quotes = False\n    \n    while i < n:\n        char = line[i]\n        \n        if char == '\"':\n            in_quotes = not in_quotes\n            i += 1\n            continue\n        \n        if in_quotes:\n            i += 1\n            continue\n        \n        if char in '([{':\n            stack.append((char, i + 1))\n            i += 1\n        elif char in ')]}':\n            if not stack:\n                print(i + 1)\n                return\n            \n            top_char = stack[-1][0]\n            \n            if (top_char == '(' and char != ')') or \\\n               (top_char == '[' and char != ']') or \\\n               (top_char == '{' and char != '}'):\n                print(i + 1)\n                return\n            \n            stack.pop()\n            i += 1\n    \n    if not stack:\n        print(\"ok\")\n    else:\n        print(\"open\")\n\nif __name__ == \"__main__\":\n    main()\n"
+ },
+ {
+  "task": "brackets",
+  "side": "old",
+  "round": 2,
+  "status": "succeeded",
+  "right": true,
+  "why_not": null,
+  "program": "import sys\n\n\ndef main():\n    line = sys.stdin.readline().strip('\\n')\n    \n    stack = []  # Stack of (opening_bracket, position)\n    \n    i = 0\n    in_quotes = False\n    \n    while i < len(line):\n        char = line[i]\n        \n        # Track quote state - brackets between quotes are ignored\n        if char == '\"':\n            in_quotes = not in_quotes\n            i += 1\n            continue\n        \n        # Ignore non-bracket characters when not in quotes\n        if in_quotes:\n            i += 1\n            continue\n        \n        # Check for opening brackets\n        if char == '(':\n            stack.append(('(', i + 1))\n        elif char == '[':\n            stack.append(('[', i + 1))\n        elif char == '{':\n            stack.append(('{', i + 1))\n        # Check for closing brackets\n        elif char == ')':\n            if not stack or stack[-1][0] != '(':\n                print(i + 1)\n                return\n            stack.pop()\n        elif char == ']':\n            if not stack or stack[-1][0] != '[':\n                print(i + 1)\n                return\n            stack.pop()\n        elif char == '}':\n            if not stack or stack[-1][0] != '{':\n                print(i + 1)\n                return\n            stack.pop()\n        \n        i += 1\n    \n    # If there are still unmatched opening brackets at the end\n    if stack:\n        print(\"open\")\n    else:\n        print(\"ok\")\n\n\nif __name__ == \"__main__\":\n    main()\n"
+ },
+ {
+  "task": "brackets",
+  "side": "old",
+  "round": 3,
+  "status": "timed_out",
+  "right": false,
+  "why_not": "verification failed: program_output brackets.py: case 1 of 5 (input: f(x[1], {2})\\n): content differs from the expected result, first at line 1",
+  "program": "import sys\n\ndef solve():\n    line = sys.stdin.readline()\n    \n    # Find positions of opening brackets outside quotes\n    open_brackets = []  # list of (position, type)\n    close_brackets = []  # list of (position, type)\n    \n    in_quote = False\n    for i, ch in enumerate(line):\n        if ch == '\"':\n            in_quote = not in_quote\n            continue\n        elif ch in '([{':\n            open_brackets.append((i, ch))\n        elif ch in ')]}' and not in_quote:\n            close_brackets.append((i, ch))\n    \n    # Stack of opening bracket characters (and positions for output)\n    stack = []  # [(char, position), ...]\n    \n    first_wrong_pos = None\n    \n    # Process closing brackets in order of their appearance\n    sorted_close_indices = sorted([p for p, _ in close_brackets])\n    for pos in sorted_close_indices:\n        ch = next((c[1] for c in close_brackets if c[0] == pos), '?')\n        \n        # Check against the last opening bracket on stack\n        if stack:\n            last_open_char, last_open_pos = stack[-1]\n            if ch == ')' and last_open_char != '(':\n                first_wrong_pos = pos + 1\n                break\n            elif ch == ']' and last_open_char != '[':\n                first_wrong_pos = pos + 1\n                break\n            elif ch == '}' and last_open_char != '{':\n                first_wrong_pos = pos + 1\n                break\n            else:\n                stack.pop()\n        else:\n            # Closing bracket with no matching opening - it's the first wrong\n            first_wrong_pos = pos + 1\n            break\n    \n    if first_wrong_pos is not None:\n        print(first_wrong_pos)\n    elif stack:\n        # Stack not empty - unmatched open brackets remain\n        print(\"open\")\n    else:\n        print(\"ok\")\n\nif __name__ == \"__main__\":\n    solve()\n"
+ },
+ {
+  "task": "brackets",
+  "side": "old",
+  "round": 4,
+  "status": "succeeded",
+  "right": true,
+  "why_not": null,
+  "program": "import sys\n\ndef main():\n    line = sys.stdin.readline().rstrip('\\n')\n    \n    stack = []  # Stack of opening bracket characters\n    in_quotes = False\n    \n    for i, char in enumerate(line):\n        pos = i + 1  # 1-indexed\n        \n        if char == '\"':\n            in_quotes = not in_quotes\n            continue\n        \n        if in_quotes:\n            continue\n        \n        if char == '(':\n            stack.append('(')\n        elif char == '[':\n            stack.append('[')\n        elif char == '{':\n            stack.append('{')\n        elif char == ')':\n            if not stack or stack[-1] != '(':\n                print(pos)\n                return\n            else:\n                stack.pop()\n        elif char == ']':\n            if not stack or stack[-1] != '[':\n                print(pos)\n                return\n            else:\n                stack.pop()\n        elif char == '}':\n            if not stack or stack[-1] != '{':\n                print(pos)\n                return\n            else:\n                stack.pop()\n    \n    if stack:\n        print(\"open\")\n    else:\n        print(\"ok\")\n\nif __name__ == \"__main__\":\n    main()\n"
+ },
+ {
+  "task": "brackets",
+  "side": "old",
+  "round": 5,
+  "status": "timed_out",
+  "right": false,
+  "why_not": "verification failed: program_output brackets.py: case 1 of 5 (input: f(x[1], {2})\\n): content differs from the expected result, first at line 1",
+  "program": "#!/usr/bin/env python3\nimport sys\n\ndef main():\n    line = sys.stdin.readline().strip()\n    \n    # Mapping for matching pairs and order\n    matches = {')': '(', ']': '[', '}': '{'}\n    opening_brackets = '({['\n    closing_brackets = ')}]'\n    \n    stack = []  # Will store (char, position) tuples\n    \n    for i, char in enumerate(line):\n        if char == '\"':\n            # Skip everything between double quotes\n            continue\n        \n        pos = i + 1  # Positions are 1-indexed\n        \n        if char in opening_brackets:\n            stack.append((char, pos))\n        elif char in closing_brackets:\n            if not stack:\n                # No matching opening bracket - this is the first wrong closing bracket\n                print(pos)\n                return\n            \n            last_open = stack[-1]\n            expected_open = matches[char]\n            \n            if last_open[0] != expected_open:\n                # Mismatched brackets\n                print(pos)\n                return\n    \n    if not stack:\n        print(\"ok\")\n    else:\n        # Unclosed opening brackets remain - missing closing bracket at end\n        print(\"open\")\n\nif __name__ == \"__main__\":\n    main()\n"
+ },
+ {
+  "task": "brackets",
+  "side": "old",
+  "round": 6,
+  "status": "succeeded",
+  "right": true,
+  "why_not": null,
+  "program": "import sys\n\ndef main():\n    line = sys.stdin.readline()\n    \n    in_quotes = False\n    stack = []  # Store (bracket_type, position) tuples\n    \n    for i, char in enumerate(line):\n        pos = i + 1  # 1-indexed\n        \n        if char == '\"':\n            in_quotes = not in_quotes\n            continue\n        \n        if in_quotes:\n            continue\n        \n        if char in '([{':\n            stack.append((char, pos))\n        elif char in ')]}':\n            if not stack:\n                print(pos)\n                return\n            \n            top_bracket, _ = stack[-1]\n            expected = {'(': ')', '[': ']', '{': '}'}[top_bracket]\n            \n            if char != expected:\n                print(pos)\n                return\n            \n            stack.pop()\n    \n    if stack:\n        print(\"open\")\n    else:\n        print(\"ok\")\n\nif __name__ == \"__main__\":\n    main()\n"
+ },
+ {
+  "task": "brackets",
+  "side": "old",
+  "round": 7,
+  "status": "succeeded",
+  "right": true,
+  "why_not": null,
+  "program": "import sys\n\ndef main():\n    line = sys.stdin.readline()\n    if not line:\n        return\n    \n    in_quotes = False\n    stack = []\n    \n    for i, ch in enumerate(line):\n        pos = i + 1  # 1-indexed\n        \n        # Handle double quotes - ignore brackets between them\n        if ch == '\"':\n            in_quotes = not in_quotes\n            continue\n        \n        # Check for opening bracket\n        if ch in '([{':\n            stack.append(ch)\n        # Check for closing bracket\n        elif ch in ')]}':\n            if not in_quotes:\n                if stack:\n                    top = stack[-1]\n                    if (top == '(' and ch == ')') or \\\n                       (top == '[' and ch == ']') or \\\n                       (top == '{' and ch == '}'):\n                        stack.pop()\n                    else:\n                        print(pos)\n                        sys.exit(0)\n                else:\n                    print(pos)\n                    sys.exit(0)\n    \n    if stack:\n        print(\"open\")\n    else:\n        print(\"ok\")\n\nif __name__ == \"__main__\":\n    main()\n"
+ },
+ {
+  "task": "brackets",
+  "side": "old",
+  "round": 8,
+  "status": "budget_exceeded",
+  "right": true,
+  "why_not": null,
+  "program": "import sys\n\ndef main():\n    line = sys.stdin.readline()\n    \n    in_quote = False\n    \n    stack = []  # Each element is (char, position)\n    \n    i = 0\n    while i < len(line):\n        char = line[i]\n        \n        if char == '\"':\n            in_quote = not in_quote\n        \n        if not in_quote and ((char == '(') or (char == ')') or \n                            (char == '[') or (char == ']') or \n                            (char == '{') or (char == '}')):\n            \n            # Position is 1-indexed\n            pos = i + 1\n            \n            if char in '({[':\n                stack.append((char, pos))\n            elif char in ')}]':\n                if not stack:\n                    print(pos)\n                    return\n                \n                opening = stack[-1][0]\n                closing_pairs = {')': '(', ']': '[', '}': '{'}\n                expected = closing_pairs[char]\n                \n                if opening != expected:\n                    print(pos)\n                    return\n                \n                stack.pop()\n        \n        i += 1\n    \n    # After processing all brackets\n    if not stack:\n        print(\"ok\")\n    else:\n        print(\"open\")\n\nif __name__ == \"__main__\":\n    main()\n"
+ },
+ {
+  "task": "brackets",
+  "side": "old",
+  "round": 9,
+  "status": "timed_out",
+  "right": false,
+  "why_not": "verification failed: program_output brackets.py: case 1 of 5 (input: f(x[1], {2})\\n): content differs from the expected result, first at line 1",
+  "program": "#!/usr/bin/env python3\nimport sys\n\ndef main():\n    line = sys.stdin.readline()\n    if not line or line == '\\n':\n        return\n    \n    # Remove trailing newline\n    line = line.rstrip('\\n')\n    \n    # First, identify brackets to process (exclude those in quoted sections)\n    # Consecutive double quotes act as a delimiter - ignore everything between them\n    processed = []  # list of (char, position) tuples\n    \n    i = 0\n    n = len(line)\n    \n    while i < n:\n        if line[i] == '\"':\n            # Found opening quote - find closing quote\n            j = i + 1\n            while j < n and line[j] != '\"':\n                j += 1\n            \n            if j >= n:\n                # No closing quote on this line - treat as unmatched, don't skip\n                pass\n            else:\n                # Found closing quote at position j (0-indexed)\n                # Everything from i to j is the quoted region\n                # Skip all brackets in this region\n                k = i + 1\n                while k <= j:\n                    if line[k] in '()[]{}':\n                        pass  # skip bracket\n                    else:\n                        processed.append((line[k], k + 1))  # save other characters with position\n                    \n                    k += 1\n                continue\n        \n        # Not a quote, just add the character (or its position if it's a bracket)\n        if line[i] in '()[]{}':\n            processed.append((line[i], i + 1))\n        else:\n            processed.append((line[i], i + 1))\n        \n        i += 1\n    \n    # Now validate brackets using stack with positions\n    stack = []  # stores opening bracket positions (0-indexed)\n    \n    for pos, char in enumerate(processed):\n        char_val = processed[pos][0]\n        \n        if char_val in '([{':\n            # Opening bracket - track its position (0-indexed internally)\n            actual_pos = processed[pos][1]  # this is 1-indexed from original line\n            stack.append(actual_pos)\n        elif char_val == ')':\n            if not stack or stack[-1] != pos:\n                # Mismatched closing bracket - print position and exit\n                print(pos + 1)  # convert back to 1-indexed\n                return\n            stack.pop()\n        elif char_val == ']':\n            if not stack or stack[-1] != pos:\n                # Mismatched closing bracket\n                print(pos + 1)\n                return\n            stack.pop()\n        elif char_val == '}':\n            if not stack or stack[-1] != pos:\n                # Mismatched closing bracket\n                print(pos + 1)\n                return\n            stack.pop()\n    \n    # After processing all characters, check for unclosed brackets\n    if stack:\n        print(\"open\")\n    else:\n        print(\"ok\")\n\nif __name__ == \"__main__\":\n    main()\n"
+ },
+ {
+  "task": "brackets",
+  "side": "old",
+  "round": 10,
+  "status": "timed_out",
+  "right": true,
+  "why_not": null,
+  "program": "#!/usr/bin/env python3\nimport sys\n\ndef main():\n    line = sys.stdin.readline()\n    \n    # Remove trailing newline/whitespace\n    line = line.rstrip('\\r\\n')\n    \n    stack = []  # Stack of opening bracket types\n    in_quote = False\n    \n    # Map from bracket type to matching closing bracket type\n    matches = {')': '(', ']': '[', '}': '{'}\n    \n    for i, char in enumerate(line):\n        pos = i + 1  # 1-indexed position\n        \n        # Check if we're inside double quotes (ignore brackets between two \" \")\n        if char == '\"':\n            in_quote = not in_quote\n            continue\n        \n        if in_quote:\n            continue\n            \n        # Handle opening brackets\n        if char in '([{':\n            stack.append(char)\n        \n        # Handle closing brackets\n        elif char in ')]}':\n            expected_open = matches[char]\n            \n            if not stack:\n                # No matching opening bracket\n                print(pos)\n                sys.exit()\n            \n            if stack[-1] != expected_open:\n                # Mismatched bracket\n                print(pos)\n                sys.exit()\n            \n            stack.pop()\n    \n    # After processing all characters\n    if not stack:\n        print('ok')\n    else:\n        print('open')\n\nif __name__ == '__main__':\n    main()\n"
+ },
+ {
+  "task": "brackets",
+  "side": "old",
+  "round": 11,
+  "status": "timed_out",
+  "right": false,
+  "why_not": "verification failed: program_output brackets.py: case 1 of 5 (input: f(x[1], {2})\\n): content differs from the expected result, first at line 1",
+  "program": "import sys\n\ndef main():\n    line = sys.stdin.read()\n    \n    in_quotes = False\n    stack = []\n    \n    for i, char in enumerate(line):\n        if char == '\"':\n            in_quotes = not in_quotes\n            continue\n        \n        if not in_quotes:\n            if char in '([{':\n                stack.append((char, i + 1))\n            elif char in ')]}':\n                if len(stack) == 0:\n                    print(i + 1)\n                    return\n                \n                open_char = stack[-1][0]\n                if not ((open_char == '(' and char == ')') or\n                        (open_char == '[' and char == ']') or\n                        (open_char == '{' and char == '}')):\n                    print(i + 1)\n                    return\n    \n    if len(stack) > 0:\n        print(\"open\")\n    else:\n        print(\"ok\")\n\nif __name__ == \"__main__\":\n    main()\n"
+ },
+ {
+  "task": "brackets",
+  "side": "old",
+  "round": 12,
+  "status": "timed_out",
+  "right": false,
+  "why_not": "verification failed: program_output brackets.py: case 3 of 5 (input: x)\\n): content differs from the expected result, first at line 1",
+  "program": "#!/usr/bin/env python3\nimport sys\n\ndef check_brackets(line):\n    # Stack to track opening brackets with their positions (1-indexed)\n    stack = []\n    \n    i = 0\n    in_quotes = False\n    \n    while i < len(line):\n        char = line[i]\n        \n        # Track double quotes - ignore everything between them\n        if char == '\"':\n            in_quotes = not in_quotes\n            i += 1\n            continue\n        \n        # Skip characters that aren't brackets\n        if char not in '()[]{}':\n            i += 1\n            continue\n        \n        # Opening bracket\n        if char in '([{':\n            stack.append((char, i + 1))\n            i += 1\n            continue\n        \n        # Closing bracket\n        if char in ')]}':\n            if not stack:\n                return \"open\"\n            \n            open_char, pos = stack[-1]\n            close_char_map = {')': '(', ']': '[', '}': '{'}\n            \n            expected = close_char_map[char]\n            \n            if open_char == expected:\n                stack.pop()\n            else:\n                return str(i + 1)  # Position of the wrong closing bracket\n            \n            i += 1\n            continue\n    \n    # After processing, check if stack is empty\n    if not stack:\n        return \"ok\"\n    else:\n        return \"open\"\n\n# Read from stdin and print result\nline = sys.stdin.readline().strip()\nprint(check_brackets(line))\n"
+ },
+ {
+  "task": "ranking",
+  "side": "new",
+  "round": 1,
+  "status": "timed_out",
+  "right": false,
+  "why_not": "verification failed: program_output ranking.py: case 5 of 5 (input: x 100\\ny 20\\nz 3\\n): content differs from the expected result, first at line 3",
+  "program": "import sys\n\ndef main():\n    # Read all lines from stdin and collect rankings\n    rankings = []\n    \n    for line in sys.stdin:\n        # Skip empty lines\n        if not line.strip():\n            continue\n        \n        # Parse the line - name is everything before the last number, points are the last word\n        parts = line.split()\n        \n        try:\n            # The points are the last token, name is everything before it\n            points_str = parts[-1]\n            points = int(points_str)\n            \n            # Name can have multiple words - join everything except the last token\n            name_parts = parts[:-1]\n            name = \" \".join(name_parts) if name_parts else \"\"\n            \n            rankings.append((name, points))\n        except ValueError:\n            continue\n    \n    # Sort by points (descending), then by name (ascending for ties in alphabetical order)\n    rankings.sort(key=lambda x: (-x[1], x[0]))\n    \n    # Assign ranks with skipping for ties\n    # Rank = 1 + number of entries with strictly higher points\n    rank = 1\n    prev_points = None\n    \n    for name, points in rankings:\n        # Count how many items have points strictly greater than current\n        if prev_points is not None and points < prev_points:\n            rank += sum(1 for n, p in rankings if p > points)\n        \n        print(f\"{rank}. {name} {points}\")\n        prev_points = points\n\nif __name__ == \"__main__\":\n    main()\n"
+ },
+ {
+  "task": "ranking",
+  "side": "new",
+  "round": 2,
+  "status": "timed_out",
+  "right": false,
+  "why_not": "verification failed: program_output ranking.py: case 4 of 5 (input: d 1\\nc 1\\nb 1\\na 0\\n): content differs from the expected result, first at line 4",
+  "program": "import sys\n\ndef main():\n    # Read all lines from stdin\n    lines = sys.stdin.readlines()\n    \n    # Parse entries and collect them\n    entries = []\n    for line in lines:\n        line = line.strip()\n        if not line:  # Skip empty lines\n            continue\n        \n        parts = line.split()\n        name = ' '.join(parts[:-1])  # All but last part is the name\n        points = int(parts[-1])      # Last part is points\n        \n        entries.append((points, name))\n    \n    # Sort by points descending, then by name ascending (for alphabetical order)\n    entries.sort(key=lambda x: (-x[0], x[1]))\n    \n    # Generate ranking with proper place numbering\n    # Equal points get the same place, and next place is skipped\n    place = 1\n    prev_points = None\n    \n    for points, name in entries:\n        # If we have different points from previous, increment place count\n        if prev_points is not None and points != prev_points:\n            place += 1\n        \n        print(f\"{place}. {name} {points}\")\n        prev_points = points\n\nif __name__ == \"__main__\":\n    main()\n"
+ },
+ {
+  "task": "ranking",
+  "side": "new",
+  "round": 3,
+  "status": "succeeded",
+  "right": true,
+  "why_not": null,
+  "program": "import sys\n\n\ndef main():\n    # Read all input lines\n    entries = []\n    for line in sys.stdin:\n        line = line.strip()\n        if not line:  # Skip empty lines\n            continue\n        \n        parts = line.split()\n        if len(parts) < 2:\n            continue\n        \n        name = ' '.join(parts[:-1])\n        points_str = parts[-1]\n        \n        try:\n            points = int(points_str)\n        except ValueError:\n            continue\n            \n        entries.append((points, name))\n    \n    # Sort by points descending, then by name ascending (alphabetical)\n    entries.sort(key=lambda x: (-x[0], x[1]))\n    \n    # Generate ranks with ties handled correctly (same rank for equal points, skip next)\n    i = 0\n    while i < len(entries):\n        j = i + 1\n        current_rank_points = entries[i][0]\n        \n        while j < len(entries) and entries[j][0] == current_rank_points:\n            j += 1\n        \n        rank = i + 1\n        for k in range(i, j):\n            print(f\"{rank}. {entries[k][1]} {entries[k][0]}\")\n        \n        i = j\n\n\nif __name__ == \"__main__\":\n    main()\n"
+ },
+ {
+  "task": "ranking",
+  "side": "new",
+  "round": 4,
+  "status": "succeeded",
+  "right": true,
+  "why_not": null,
+  "program": "import sys\n\n# Read all lines from stdin\nlines = sys.stdin.readlines()\n\n# Parse each line\ndata = []\nfor line in lines:\n    line = line.strip()\n    if not line:  # Skip empty lines\n        continue\n    \n    parts = line.split()\n    name = ' '.join(parts[:-1])  # All but last part is the name\n    points = int(parts[-1])  # Last part is points\n    \n    data.append((name, points))\n\n# Sort by points descending, then by name ascending\ndata.sort(key=lambda x: (-x[1], x[0]))\n\n# Assign ranks with skipping\nrank = 1\nrank_list = []\nfor i, (name, points) in enumerate(data):\n    if i == 0 or data[i][1] != data[i-1][1]:\n        rank = len(rank_list) + 1\n    rank_list.append(rank)\n\n# Print results\nfor i, (name, points) in enumerate(data):\n    print(f\"{rank_list[i]}. {name} {points}\")\n"
+ },
+ {
+  "task": "ranking",
+  "side": "new",
+  "round": 5,
+  "status": "timed_out",
+  "right": false,
+  "why_not": "verification failed: program_output ranking.py: case 1 of 5 (input: Ann 1\\n): content differs from the expected result, first at line 1",
+  "program": "import sys\n\ndef main():\n    lines = sys.stdin.readlines()\n    entries = []\n    \n    for line in lines:\n        line = line.strip()\n        # Skip empty lines\n        if not line:\n            continue\n        \n        # Split the line - last word is points, rest is name\n        parts = line.split()\n        if len(parts) < 2:\n            continue\n            \n        name = ' '.join(parts[:-1])\n        points = int(parts[-1])\n        \n        entries.append((points, name))\n    \n    # Sort by points descending, then by name ascending (alphabetical)\n    entries.sort(key=lambda x: (-x[0], x[1]))\n    \n    # Generate ranking with ties getting same place and skipping numbers\n    rankings = []\n    rank = 1\n    prev_points = float('inf')\n    \n    for points, name in entries:\n        if points != prev_points:\n            rank += 1\n        rankings.append(rank)\n        prev_points = points\n    \n    # Print output in order of rank\n    for i in range(len(entries)):\n        print(f\"{rankings[i]}. {entries[i][1]} {entries[i][0]}\")\n\nif __name__ == \"__main__\":\n    main()\n"
+ },
+ {
+  "task": "ranking",
+  "side": "new",
+  "round": 6,
+  "status": "budget_exceeded",
+  "right": false,
+  "why_not": "verification failed: program_output ranking.py: case 1 of 5 (input: Ann 1\\n): content differs from the expected result, first at line 1",
+  "program": "import sys\n\n# Read all lines from stdin\nlines = sys.stdin.readlines()\n\n# Process each line to extract name and points\ndata = []\nfor line in lines:\n    # Skip empty lines\n    if not line.strip():\n        continue\n    \n    # Split the line - the last part is points, the rest is the name\n    parts = line.rsplit(' ', 1)\n    if len(parts) != 2:\n        continue\n    \n    name = parts[0]\n    try:\n        points = int(parts[1])\n    except ValueError:\n        continue\n    \n    # Store as (name, points)\n    data.append((name, points))\n\n# Sort by points descending, then by name ascending (alphabetical)\ndata.sort(key=lambda x: (-x[1], x[0]))\n\n# Generate rankings with proper numbering (skip gaps for equal places)\noutput = []\nrank = 1\nprev_points = None\n\nfor name, points in data:\n    if prev_points is not None and points != prev_points:\n        rank += 1\n    \n    output.append(f\"{rank}.{name} {points}\")\n    prev_points = points\n\nprint('\\n'.join(output))\n"
+ },
+ {
+  "task": "ranking",
+  "side": "new",
+  "round": 7,
+  "status": "failed",
+  "right": false,
+  "why_not": "verification failed: program_output ranking.py: case 3 of 5 (input: Mary Ann 7\\n\\nLi 70\\n): content differs from the expected result, first at line 2",
+  "program": "import sys\n\ndef main():\n    rankings = []\n    \n    for line in sys.stdin:\n        # Skip empty lines\n        if not line.strip():\n            continue\n        \n        parts = line.split()\n        name = parts[0]\n        points = int(parts[-1])\n        \n        rankings.append((points, name))\n    \n    # Sort by points descending, then by name ascending (alphabetical)\n    rankings.sort(key=lambda x: (-x[0], x[1]))\n    \n    # Assign ranks with skipping\n    rank = 1\n    for i in range(len(rankings)):\n        points_i = rankings[i][0]\n        if i == 0 or points_i != rankings[i-1][0]:\n            rank = i + 1\n        \n        print(f\"{rank}. {rankings[i][1]} {points_i}\")\n\nif __name__ == \"__main__\":\n    main()\n"
+ },
+ {
+  "task": "ranking",
+  "side": "new",
+  "round": 8,
+  "status": "succeeded",
+  "right": true,
+  "why_not": null,
+  "program": "import sys\n\ndef main():\n    entries = []\n    for line in sys.stdin:\n        line = line.strip()\n        # Skip empty lines\n        if not line:\n            continue\n        \n        parts = line.split()\n        name = ' '.join(parts[:-1])\n        points = int(parts[-1])\n        \n        entries.append((points, name))\n    \n    # Sort by points descending, then name alphabetically ascending\n    entries.sort(key=lambda x: (-x[0], x[1]))\n    \n    # Assign ranks with skipping (e.g., 1, 2, 2, 4)\n    ranking = 1\n    for i, (points, name) in enumerate(entries):\n        if i == 0 or points != entries[i-1][0]:\n            ranking = i + 1\n        \n        print(f\"{ranking}. {name} {points}\")\n\nif __name__ == \"__main__\":\n    main()\n"
+ },
+ {
+  "task": "ranking",
+  "side": "new",
+  "round": 9,
+  "status": "budget_exceeded",
+  "right": false,
+  "why_not": "verification failed: program_output ranking.py: case 1 of 5 (input: Ann 1\\n): it ended with exit code 1",
+  "program": "import sys\n\ndef main():\n    # Read input and parse\n    entries = []\n    for line in sys.stdin:\n        line = line.strip()\n        if not line:  # Skip empty lines\n            continue\n        \n        parts = line.split()\n        name = \" \".join(parts[:-1])\n        points = int(parts[-1])\n        \n        entries.append((points, name))\n    \n    # Sort by points descending, then by name ascending for ties\n    entries.sort(key=lambda x: (-x[0], x[1]))\n    \n    if not entries:\n        return\n    \n    # Generate ranking with skipped places for ties\n    rank = 1\n    result_lines = []\n    \n    i = 0\n    while i < len(entries):\n        current_points = entries[i][0]\n        \n        # Find all entries with the same points (same rank)\n        group = []\n        j = i\n        while j < len(entries) and entries[j][0] == current_points:\n            group.append(entries[j])\n            j += 1\n        \n        count = len(group)\n        \n        # Assign rank to all in this group, then skip count-1 ranks\n        for k, entry in enumerate(group):\n            result_lines.append(f\"{rank}. {entry[1]} {current_points}\")\n        \n        rank += count\n    \n    for line in result_lines:\n        print(line)\n\nif __name__ == \"__main__\":\n    main()\n"
+ },
+ {
+  "task": "ranking",
+  "side": "new",
+  "round": 10,
+  "status": "timed_out",
+  "right": true,
+  "why_not": null,
+  "program": "import sys\n\ndef main():\n    # Read all lines from stdin\n    lines = sys.stdin.read().strip().splitlines()\n    \n    # Parse each line into (name, points)\n    entries = []\n    for line in lines:\n        if not line.strip():  # Skip empty lines\n            continue\n        \n        parts = line.split()\n        # Name is everything except the last word (which is points)\n        name = ' '.join(parts[:-1])\n        points = int(parts[-1])\n        entries.append((name, points))\n    \n    # Sort by points descending, then by name ascending for ties\n    entries.sort(key=lambda x: (-x[1], x[0]))\n    \n    # Calculate ranking with skipped numbers for equal points\n    rankings = []\n    place = 1\n    \n    i = 0\n    while i < len(entries):\n        points = entries[i][1]\n        # Find the index of the last person with this points value\n        j = i\n        while j < len(entries) and entries[j][1] == points:\n            j += 1\n        \n        count = j - i\n        \n        # Print place for all people at this rank\n        for k in range(i, j):\n            rankings.append(f\"{place}. {entries[k][0]} {points}\")\n        \n        i = j  # Move to next unique point value\n        place += count\n    \n    # Print the rankings\n    for line in rankings:\n        print(line)\n\nif __name__ == \"__main__\":\n    main()\n"
+ },
+ {
+  "task": "ranking",
+  "side": "new",
+  "round": 11,
+  "status": "budget_exceeded",
+  "right": true,
+  "why_not": null,
+  "program": "import sys\n\ndef main():\n    entries = []\n    for line in sys.stdin:\n        line = line.strip()\n        if not line:  # Skip empty lines\n            continue\n        \n        parts = line.split()\n        name = ' '.join(parts[:-1])  # All parts except last\n        points = int(parts[-1])      # Last part is the points\n        \n        entries.append((name, points))\n    \n    # Sort by points descending, then by name alphabetically ascending\n    entries.sort(key=lambda x: (-x[1], x[0]))\n    \n    # Assign ranks with skipping (e.g., 1, 2, 2, 4)\n    for i, (name, points) in enumerate(entries):\n        if i == 0:\n            rank = i + 1\n        else:\n            prev_points = entries[i-1][1]\n            if points != prev_points:\n                rank = i + 1\n            else:\n                # Same rank as previous, skip to next place number\n                pass\n        \n        print(f\"{rank}. {name} {points}\")\n\n\nif __name__ == \"__main__\":\n    main()\n"
+ },
+ {
+  "task": "ranking",
+  "side": "new",
+  "round": 12,
+  "status": "timed_out",
+  "right": false,
+  "why_not": "verification failed: program_output ranking.py: case 2 of 5 (input: Zoe 9\\nAmy 9\\nBob 10\\n): content differs from the expected result, first at line 2",
+  "program": "import sys\n\ndef main():\n    # Read all input lines and parse entries\n    entries = []\n    for line in sys.stdin:\n        line = line.strip()\n        # Skip empty lines\n        if not line:\n            continue\n        \n        # Split by whitespace to get name and points\n        parts = line.split()\n        \n        # Need at least name and points\n        if len(parts) < 2:\n            continue\n        \n        # The last part is the number of points, everything else is the name\n        name = ' '.join(parts[:-1])\n        try:\n            points = int(parts[-1])\n        except ValueError:\n            continue\n        \n        entries.append((name, points))\n    \n    if not entries:\n        return\n    \n    # Sort by points (descending), then by name (ascending alphabetical)\n    entries.sort(key=lambda x: (-x[1], x[0]))\n    \n    # Assign ranks with skipping for equal points\n    rank = 1\n    current_points = None\n    entries_processed = 0\n    \n    for name, points in entries:\n        entries_processed += 1\n        \n        # Only increment rank if we've encountered a different point value\n        # The rank is: entries processed so far + number of groups before this one\n        if current_points is not None and points != current_points:\n            # Calculate how many unique ranks we've used\n            rank = entries_processed\n            current_points = points\n        \n        print(f\"{rank}. {name} {points}\")\n\nif __name__ == \"__main__\":\n    main()\n"
+ },
+ {
+  "task": "ranking",
+  "side": "old",
+  "round": 1,
+  "status": "succeeded",
+  "right": true,
+  "why_not": null,
+  "program": "import sys\n\n\ndef main():\n    lines = sys.stdin.read().splitlines()\n    \n    entries = []\n    for line in lines:\n        line = line.strip()\n        if not line:\n            continue\n        \n        parts = line.split()\n        \n        if len(parts) < 2:\n            continue\n        \n        try:\n            points = int(parts[-1])\n            name = ' '.join(parts[:-1])\n        except ValueError:\n            continue\n        \n        entries.append((name, points))\n    \n    # Sort by points descending, then by name ascending\n    entries.sort(key=lambda x: (-x[1], x[0]))\n    \n    if not entries:\n        return\n    \n    ranks = []\n    rank = 1\n    for i, (name, points) in enumerate(entries):\n        if points != entries[i - 1][1]:\n            rank = i + 1\n        ranks.append(rank)\n    \n    for i, (name, points) in enumerate(entries):\n        print(f\"{ranks[i]}. {name} {points}\")\n\n\nif __name__ == \"__main__\":\n    main()\n"
+ },
+ {
+  "task": "ranking",
+  "side": "old",
+  "round": 2,
+  "status": "timed_out",
+  "right": false,
+  "why_not": "verification failed: program_output ranking.py: case 2 of 5 (input: Zoe 9\\nAmy 9\\nBob 10\\n): content differs from the expected result, first at line 2",
+  "program": "import sys\n\ndef main():\n    # Read all lines from stdin\n    lines = sys.stdin.readlines()\n    \n    # Parse and sort entries\n    # Each entry is (points, name)\n    entries = []\n    for line in lines:\n        # Skip empty lines\n        if not line.strip():\n            continue\n        \n        # Split the line into parts\n        parts = line.split()\n        \n        # Get the points (last word) and name (everything else)\n        points = int(parts[-1])\n        name = ' '.join(parts[:-1])\n        \n        entries.append((points, name))\n    \n    # Sort: most points first, then alphabetically by name\n    sorted_entries = sorted(entries, key=lambda x: (-x[0], x[1]))\n    \n    # Generate ranking with skipped places\n    place = 1\n    result_lines = []\n    for i, (points, name) in enumerate(sorted_entries):\n        if i == 0:\n            result_lines.append(f\"{place}. {name} {points}\")\n            place += 1\n        else:\n            # Check if this person has different points than the previous one\n            if sorted_entries[i-1][0] != points:\n                # Different points - increment by more to skip\n                place += 2\n            else:\n                # Same points - same rank\n                pass\n            result_lines.append(f\"{place}. {name} {points}\")\n    \n    for line in result_lines:\n        print(line)\n\nif __name__ == \"__main__\":\n    main()\n"
+ },
+ {
+  "task": "ranking",
+  "side": "old",
+  "round": 3,
+  "status": "succeeded",
+  "right": true,
+  "why_not": null,
+  "program": "import sys\n\ndef main():\n    lines = sys.stdin.readlines()\n    \n    entries = []\n    for line in lines:\n        line = line.strip()\n        if not line:\n            continue\n        \n        parts = line.split()\n        name = ' '.join(parts[:-1])\n        points = int(parts[-1])\n        \n        entries.append((name, points))\n    \n    entries.sort(key=lambda x: (-x[1], x[0]))\n    \n    ranking = []\n    rank = 1\n    \n    for i, (name, points) in enumerate(entries):\n        if i > 0 and entries[i][1] != entries[i-1][1]:\n            rank = i + 1\n        \n        ranking.append((rank, name, points))\n    \n    for rank, name, points in ranking:\n        print(f\"{rank}. {name} {points}\")\n\nif __name__ == \"__main__\":\n    main()\n"
+ },
+ {
+  "task": "ranking",
+  "side": "old",
+  "round": 4,
+  "status": "timed_out",
+  "right": false,
+  "why_not": "verification failed: program_output ranking.py: case 1 of 5 (input: Ann 1\\n): content differs from the expected result, first at line 1",
+  "program": "import sys\n\n# Read all lines from stdin\nlines = sys.stdin.readlines()\n\n# Parse lines and collect (points, name) tuples\nrankings = []\nfor line in lines:\n    line = line.strip()\n    # Skip empty lines\n    if not line:\n        continue\n    \n    # Split the line into parts\n    parts = line.split()\n    # The last part is the points\n    name = ' '.join(parts[:-1])\n    points = int(parts[-1])\n    \n    rankings.append((points, name))\n\n# Sort by points descending, then alphabetically for ties\nrankings.sort(key=lambda x: (-x[0], x[1]))\n\n# Determine rank: same place for same points, skip next place\nif not rankings:\n    # Empty input, nothing to print\n    pass\nelse:\n    ranks = []\n    \n    current_rank = 1\n    \n    for i in range(len(rankings)):\n        if i == 0 or rankings[i][0] != rankings[i-1][0]:\n            # New point group, increment rank (skipping numbers)\n            current_rank += 1\n        \n        ranks.append(current_rank)\n\n# Print the ranking\nfor i, (points, name) in enumerate(rankings):\n    print(f\"{ranks[i]}. {name} {points}\")\n"
+ },
+ {
+  "task": "ranking",
+  "side": "old",
+  "round": 5,
+  "status": "timed_out",
+  "right": false,
+  "why_not": "verification failed: program_output ranking.py: case 1 of 5 (input: Ann 1\\n): content differs from the expected result, first at line 1",
+  "program": "import sys\n\ndef main():\n    # Read all lines from stdin\n    lines = sys.stdin.read().split('\\n')\n    \n    # Parse and collect data\n    entries = []\n    for line in lines:\n        if not line.strip():  # Skip empty lines\n            continue\n        \n        # Split the line into parts\n        parts = line.split()\n        \n        # Last part is points, rest is name\n        name = ' '.join(parts[:-1])\n        points = int(parts[-1])\n        \n        entries.append((name, points))\n    \n    # Sort by points (descending), then alphabetically by name\n    entries.sort(key=lambda x: (-x[1], x[0]))\n    \n    # Assign ranks with skipping and print\n    if not entries:\n        return\n    \n    rank = 1\n    prev_points = None\n    \n    for name, points in entries:\n        if points != prev_points:\n            rank += 1\n        \n        print(f\"{rank}. {name} {points}\")\n        prev_points = points\n\nif __name__ == \"__main__\":\n    main()\n"
+ },
+ {
+  "task": "ranking",
+  "side": "old",
+  "round": 6,
+  "status": "succeeded",
+  "right": true,
+  "why_not": null,
+  "program": "import sys\n\n\ndef main():\n    # Read all lines from stdin\n    lines = sys.stdin.readlines()\n\n    # Parse the input and store as (points, name) tuples\n    data = []\n    for line in lines:\n        # Skip empty lines\n        if not line.strip():\n            continue\n\n        parts = line.split()\n\n        # The last part is points (whole number), rest is name\n        if len(parts) < 2:\n            continue\n\n        name = ' '.join(parts[:-1])\n        try:\n            points = int(parts[-1])\n        except ValueError:\n            continue\n\n        data.append((points, name))\n\n    # Sort by points descending, then alphabetically ascending\n    data.sort(key=lambda x: (-x[0], x[1]))\n\n    # Generate rankings with skip (same place for equal points)\n    ranking = 1\n    for i, (points, name) in enumerate(data):\n        if i > 0 and points != data[i - 1][0]:\n            ranking = i + 1\n        print(f\"{ranking}. {name} {points}\")\n\n\nif __name__ == \"__main__\":\n    main()\n"
+ },
+ {
+  "task": "ranking",
+  "side": "old",
+  "round": 7,
+  "status": "timed_out",
+  "right": false,
+  "why_not": "verification failed: program_output ranking.py: case 1 of 5 (input: Ann 1\\n): content differs from the expected result, first at line 1",
+  "program": "import sys\n\n\ndef main():\n    # Read all lines from stdin\n    lines = sys.stdin.read().splitlines()\n    \n    # Parse each line to extract name and points\n    entries = []\n    for line in lines:\n        line = line.strip()\n        # Skip empty lines\n        if not line:\n            continue\n        \n        # Split the line into words, with last being points\n        parts = line.split()\n        name = ' '.join(parts[:-1])\n        points = int(parts[-1])\n        entries.append((points, name))\n    \n    # Sort by points descending, then by name alphabetically ascending\n    entries.sort(key=lambda x: (-x[0], x[1]))\n    \n    # Generate rankings with skip numbering (equal points get same place)\n    ranking = 1\n    previous_points = None\n    for points, name in entries:\n        if points != previous_points:\n            ranking += 1\n            previous_points = points\n        \n        print(f\"{ranking}. {name} {points}\")\n\n\nif __name__ == \"__main__\":\n    main()\n"
+ },
+ {
+  "task": "ranking",
+  "side": "old",
+  "round": 8,
+  "status": "failed",
+  "right": false,
+  "why_not": "verification failed: program_output ranking.py: case 1 of 5 (input: Ann 1\\n): content differs from the expected result, first at line 1",
+  "program": "#!/usr/bin/env python3\nimport sys\n\ndef main():\n    # Read all input from stdin\n    lines = sys.stdin.readlines()\n    \n    # Parse each line to extract name and points\n    entries = []\n    for line in lines:\n        line = line.strip()\n        # Skip empty lines\n        if not line:\n            continue\n        \n        # Split the line into parts\n        parts = line.split()\n        \n        # The last part is the points (should be a whole number)\n        name_parts = parts[:-1]  # Everything but the last part is the name\n        points_str = parts[-1]   # The last part is the points\n        \n        # Convert points to integer\n        points = int(points_str)\n        \n        # Join name parts back together\n        name = ' '.join(name_parts)\n        \n        entries.append((points, name))\n    \n    # Sort by points descending, then by name ascending (alphabetical order)\n    entries.sort(key=lambda x: (-x[0], x[1]))\n    \n    # Assign rankings with ties getting the same place and skipping numbers\n    ranking_place = 1\n    last_points = None\n    \n    for points, name in entries:\n        if points != last_points:\n            ranking_place += 1\n        last_points = points\n        \n        print(f\"{ranking_place}. {name} {points}\")\n\nif __name__ == \"__main__\":\n    main()\n"
+ },
+ {
+  "task": "ranking",
+  "side": "old",
+  "round": 9,
+  "status": "succeeded",
+  "right": true,
+  "why_not": null,
+  "program": "import sys\n\ndef main():\n    entries = []\n    \n    # Read all input from stdin\n    for line in sys.stdin:\n        line = line.strip()\n        # Skip empty lines\n        if not line:\n            continue\n        \n        # Parse the line - name (could have multiple words) and points (last word)\n        parts = line.split()\n        if len(parts) < 2:\n            continue\n        \n        # The last part is the points, everything else is the name\n        points_str = parts[-1]\n        name = ' '.join(parts[:-1])\n        \n        try:\n            points = int(points_str)\n        except ValueError:\n            continue\n        \n        entries.append((points, name))\n    \n    # Sort by points descending, then by name alphabetically ascending\n    entries.sort(key=lambda x: (-x[0], x[1]))\n    \n    # Assign ranks with skipping for ties\n    if not entries:\n        return\n    \n    rank = 1\n    for i, (points, name) in enumerate(entries):\n        if i > 0 and points != entries[i-1][0]:\n            rank = i + 1\n        \n        print(f\"{rank}. {name} {entries[i][0]}\")\n\nif __name__ == \"__main__\":\n    main()\n"
+ },
+ {
+  "task": "ranking",
+  "side": "old",
+  "round": 10,
+  "status": "failed",
+  "right": false,
+  "why_not": "verification failed: program_output ranking.py: case 2 of 5 (input: Zoe 9\\nAmy 9\\nBob 10\\n): content differs from the expected result, first at line 2",
+  "program": "import sys\n\n\ndef main():\n    # Read all lines from stdin\n    entries = []\n    for line in sys.stdin:\n        line = line.strip()\n        if not line:  # Skip empty lines\n            continue\n        \n        # Split the line - last word is points, rest is name\n        parts = line.split()\n        name = ' '.join(parts[:-1])\n        points = int(parts[-1])\n        \n        entries.append((points, name))\n    \n    # Sort by points (descending), then by name (ascending) for ties\n    entries.sort(key=lambda x: (-x[0], x[1]))\n    \n    # Generate rankings with proper tie handling (equal points get same rank, skip next rank)\n    ranking = 1\n    previous_points = None\n    \n    for points, name in entries:\n        if points != previous_points:\n            # New group of points, increment rank\n            previous_points = points\n        \n        print(f\"{ranking}. {name} {points}\")\n\n\nif __name__ == \"__main__\":\n    main()\n"
+ },
+ {
+  "task": "ranking",
+  "side": "old",
+  "round": 11,
+  "status": "timed_out",
+  "right": true,
+  "why_not": null,
+  "program": "#!/usr/bin/env python3\nimport sys\n\ndef main():\n    # Read all lines from stdin\n    lines = sys.stdin.readlines()\n    \n    # Parse each line into (name, points)\n    entries = []\n    for line in lines:\n        line = line.strip()\n        # Skip empty lines\n        if not line:\n            continue\n        # Split the line - last part is points, rest is name\n        parts = line.split()\n        if len(parts) < 2:\n            continue  # Skip invalid lines\n        name = ' '.join(parts[:-1])\n        points = int(parts[-1])\n        entries.append((name, points))\n    \n    # Sort by points (descending), then by name (ascending) for equal points\n    entries.sort(key=lambda x: (-x[1], x[0]))\n    \n    # Generate ranking with skipped places\n    rank = 1\n    prev_points = None\n    \n    for i, (name, points) in enumerate(entries):\n        if points != prev_points:\n            # New distinct point group - increment rank for each skipped place\n            # Count how many distinct groups we've seen so far\n            rank = i + 1\n        \n        print(f\"{rank}. {name} {points}\")\n        prev_points = points\n\nif __name__ == \"__main__\":\n    main()\n"
+ },
+ {
+  "task": "ranking",
+  "side": "old",
+  "round": 12,
+  "status": "timed_out",
+  "right": false,
+  "why_not": "verification failed: program_output ranking.py: case 2 of 5 (input: Zoe 9\\nAmy 9\\nBob 10\\n): content has 2 line(s); the expected result has 3",
+  "program": "import sys\n\ndef main():\n    lines = sys.stdin.read().splitlines()\n    \n    entries = []\n    for line in lines:\n        line = line.strip()\n        if not line:\n            continue\n        \n        words = line.split()\n        name = ' '.join(words[:-1])\n        try:\n            points = int(words[-1])\n        except ValueError:\n            continue\n        \n        entries.append((name, points))\n    \n    entries.sort(key=lambda x: (-x[1], x[0]))\n    \n    place = 1\n    prev_points = None\n    \n    for name, points in entries:\n        if points != prev_points:\n            print(f\"{place}. {name} {points}\")\n            place += 1\n        prev_points = points\n\nif __name__ == '__main__':\n    main()\n"
+ },
+ {
+  "task": "sums",
+  "side": "new",
+  "round": 1,
+  "status": "budget_exceeded",
+  "right": true,
+  "why_not": null,
+  "program": "import sys\nfrom collections import defaultdict\n\n\ndef parse_csv_line(line):\n    \"\"\"Parse a CSV line, handling quoted fields that may contain commas.\"\"\"\n    result = []\n    current = ''\n    in_quotes = False\n    for char in line:\n        if char == '\"':\n            in_quotes = not in_quotes\n        elif char == ',' and not in_quotes:\n            result.append(current)\n            current = ''\n        else:\n            current += char\n    result.append(current)\n    return result\n\n\ndef parse_amount(value):\n    \"\"\"Parse amount, returning 0 for empty values.\"\"\"\n    if not value or value.strip() == '':\n        return 0.0\n    try:\n        return float(value.strip('\"'))\n    except ValueError:\n        return 0.0\n\n\ndef main():\n    totals = defaultdict(float)\n    first_line = True\n    \n    for line in sys.stdin:\n        line = line.strip()\n        if not line:\n            continue\n        \n        fields = parse_csv_line(line)\n        \n        if first_line:\n            # Find customer and amount column indices\n            col_customer = None\n            col_amount = None\n            for i, field in enumerate(fields):\n                field_lower = field.lower()\n                if field_lower == 'customer':\n                    col_customer = i\n                elif field_lower == 'amount':\n                    col_amount = i\n            first_line = False\n        else:\n            # Parse customer and amount values\n            if col_customer is not None and col_amount is not None:\n                if col_customer < len(fields) and col_amount < len(fields):\n                    customer = fields[col_customer].strip('\"')\n                    amount = parse_amount(fields[col_amount])\n                    totals[customer] += amount\n    \n    # Print results in alphabetical order\n    for customer in sorted(totals.keys()):\n        print(f\"{customer}: {totals[customer]:.2f}\")\n\n\nif __name__ == \"__main__\":\n    main()\n"
+ },
+ {
+  "task": "sums",
+  "side": "new",
+  "round": 2,
+  "status": "budget_exceeded",
+  "right": true,
+  "why_not": null,
+  "program": "\nimport sys\nfrom collections import defaultdict\n\n\ndef parse_csv_line(line):\n    \"\"\"Parse a single CSV line, handling quoted fields with embedded commas.\"\"\"\n    fields = []\n    current_field = \"\"\n    in_quotes = False\n    \n    for char in line:\n        if char == '\"':\n            in_quotes = not in_quotes\n        elif char == ',' and not in_quotes:\n            fields.append(current_field)\n            current_field = \"\"\n        else:\n            current_field += char\n    \n    fields.append(current_field)\n    return fields\n\n\ndef main():\n    # Read all input from stdin\n    content = sys.stdin.read()\n    if not content.strip():\n        return\n    \n    lines = content.strip().split('\\n')\n    \n    if len(lines) < 1:\n        return\n    \n    # Parse header to find column indices\n    header = parse_csv_line(lines[0])\n    customer_idx = None\n    amount_idx = None\n    \n    for i, col in enumerate(header):\n        if col.strip() == 'customer':\n            customer_idx = i\n        elif col.strip() == 'amount':\n            amount_idx = i\n    \n    # Ensure both columns exist\n    if customer_idx is None or amount_idx is None:\n        return\n    \n    # Aggregate amounts per customer\n    totals = defaultdict(float)\n    \n    for line in lines[1:]:\n        fields = parse_csv_line(line)\n        \n        # Skip empty lines\n        if not fields or all(f.strip() == '' for f in fields):\n            continue\n        \n        if customer_idx < len(fields) and amount_idx < len(fields):\n            customer = fields[customer_idx].strip()\n            amount_str = fields[amount_idx].strip()\n            \n            # Empty amounts count as 0\n            if not amount_str:\n                total = 0.0\n            else:\n                try:\n                    total = float(amount_str)\n                except ValueError:\n                    total = 0.0\n            \n            totals[customer] += total\n    \n    # Print in alphabetical order with two decimal places\n    for customer in sorted(totals.keys()):\n        print(f\"{customer}: {totals[customer]:.2f}\")\n\n\nif __name__ == \"__main__\":\n    main()\n"
+ },
+ {
+  "task": "sums",
+  "side": "new",
+  "round": 3,
+  "status": "budget_exceeded",
+  "right": true,
+  "why_not": null,
+  "program": "import sys\n\ndef parse_csv_line(line):\n    \"\"\"Parse a CSV line handling quoted values that may contain commas.\"\"\"\n    fields = []\n    current_field = \"\"\n    in_quotes = False\n    \n    for char in line:\n        if char == '\"':\n            in_quotes = not in_quotes\n        elif char == ',' and not in_quotes:\n            fields.append(current_field)\n            current_field = \"\"\n        else:\n            current_field += char\n    fields.append(current_field)\n    return fields\n\ndef strip_quotes(s):\n    \"\"\"Strip surrounding quotes from a string.\"\"\"\n    if s.startswith('\"') and s.endswith('\"') and len(s) > 0:\n        return s[1:-1]\n    return s.strip()\n\ndef main():\n    content = sys.stdin.read().strip()\n    if not content:\n        return\n    \n    lines = content.split('\\n')\n    \n    # Parse headers from first line\n    headers = parse_csv_line(lines[0])\n    \n    # Find customer and amount column indices (case-sensitive matching)\n    try:\n        customer_idx = headers.index('customer')\n        amount_idx = headers.index('amount')\n    except ValueError as e:\n        print(f\"Error: {e}\")\n        return\n    \n    # Sum amounts by customer\n    totals = {}\n    \n    for line in lines[1:]:\n        if not line.strip():\n            continue\n        \n        fields = parse_csv_line(line)\n        \n        try:\n            # Get customer and amount values\n            customer = strip_quotes(fields[customer_idx])\n            amount_str = fields[amount_idx]\n            \n            # Clean up quoted values for customer name - remove surrounding quotes if present\n            if customer.startswith('\"') and customer.endswith('\"') and len(customer) > 0:\n                customer = customer[1:-1]\n            \n            # Handle empty amount as 0.0 - check if field is empty or only whitespace\n            elif not amount_str.strip():\n                amount = 0.0\n            else:\n                try:\n                    amount = float(amount_str)\n                except ValueError:\n                    amount = 0.0\n            \n            totals[customer] = totals.get(customer, 0.0) + amount\n        \n        except (IndexError, ValueError):\n            continue\n    \n    # Print in alphabetical order with exactly 2 decimal places\n    for customer in sorted(totals.keys()):\n        print(f\"{customer}: {totals[customer]:.2f}\")\n\nif __name__ == \"__main__\":\n    main()\n"
+ },
+ {
+  "task": "sums",
+  "side": "new",
+  "round": 4,
+  "status": "budget_exceeded",
+  "right": true,
+  "why_not": null,
+  "program": "import sys\nfrom collections import defaultdict\n\n\ndef parse_csv_line(line):\n    \"\"\"Parse a CSV line, handling quoted fields that may contain commas.\"\"\"\n    parts = []\n    current_field = ''\n    in_quotes = False\n    i = 0\n    \n    while i < len(line):\n        char = line[i]\n        \n        if char == '\"' and (i == 0 or line[i-1] != '\\\\'):\n            in_quotes = not in_quotes\n        \n        if in_quotes:\n            current_field += char\n        else:\n            if char == ',':\n                parts.append(current_field)\n                current_field = ''\n            else:\n                current_field += char\n        i += 1\n    \n    if current_field.strip():\n        parts.append(current_field)\n    \n    # Strip surrounding quotes from fields that were enclosed in quotes\n    for j in range(len(parts)):\n        field = parts[j]\n        if len(field) >= 2 and field[0] == '\"' and field[-1] == '\"':\n            # Check if it's just an enclosing pair with no other outer quotes\n            inner = field[1:-1]\n            # If the inner content doesn't start/end with quotes, it's a simple enclosure\n            if not (inner.startswith('\"') or inner.endswith('\\\"')):\n                parts[j] = inner\n    \n    return parts\n\n\ndef main():\n    lines = sys.stdin.read().strip().split('\\n')\n    \n    if not lines:\n        return\n    \n    # Parse headers - find 'customer' and 'amount' columns\n    headers = parse_csv_line(lines[0])\n    customer_idx = None\n    amount_idx = None\n    \n    for i, header in enumerate(headers):\n        if header == 'customer':\n            customer_idx = i\n        elif header == 'amount':\n            amount_idx = i\n    \n    # Initialize sums dictionary\n    totals = defaultdict(float)\n    \n    # Process each data line\n    for line in lines[1:]:\n        if not line.strip():\n            continue\n        \n        parts = parse_csv_line(line)\n        \n        if customer_idx is None or amount_idx is None:\n            continue\n        \n        customer = parts[customer_idx].strip()\n        amount_str = parts[amount_idx].strip() if amount_idx < len(parts) else ''\n        \n        # If value is empty, treat as 0. Empty means either whitespace-only\n        # or explicitly \"\" (empty string in CSV terms)\n        if not amount_str:\n            current_amount = 0.0\n        else:\n            try:\n                current_amount = float(amount_str)\n            except ValueError:\n                current_amount = 0.0\n        \n        totals[customer] += current_amount\n    \n    # Print results in alphabetical order, two decimal places\n    for customer in sorted(totals.keys()):\n        print(f\"{customer}: {totals[customer]:.2f}\")\n\n\nif __name__ == '__main__':\n    main()\n"
+ },
+ {
+  "task": "sums",
+  "side": "new",
+  "round": 5,
+  "status": "succeeded",
+  "right": true,
+  "why_not": null,
+  "program": "import sys\nfrom collections import defaultdict\n\ndef main():\n    lines = sys.stdin.read().strip().splitlines()\n    \n    if not lines:\n        return\n    \n    # Find column indices for 'customer' and 'amount'\n    headers = lines[0].strip().split(',')\n    customer_idx = headers.index('customer')\n    amount_idx = headers.index('amount')\n    \n    # Initialize amounts dictionary\n    amounts = defaultdict(float)\n    \n    # Parse CSV with potential quoted fields containing commas\n    def parse_line(line):\n        parts = []\n        current = ''\n        in_quotes = False\n        for char in line:\n            if char == '\"':\n                in_quotes = not in_quotes\n            elif char == ',' and not in_quotes:\n                parts.append(current)\n                current = ''\n            else:\n                current += char\n        parts.append(current)\n        return parts\n    \n    # Process data rows\n    for line in lines[1:]:\n        if not line.strip():\n            continue\n            \n        parts = parse_line(line)\n        if len(parts) > max(customer_idx, amount_idx):\n            customer = parts[customer_idx].strip().strip('\"')\n            amount_val = parts[amount_idx].strip().strip('\"')\n            \n            if amount_val == '' or amount_val.upper() == 'EMPTY':\n                amount_sum = 0.0\n            else:\n                try:\n                    amount_sum = float(amount_val)\n                except ValueError:\n                    amount_sum = 0.0\n            \n            amounts[customer] += amount_sum\n    \n    # Sort alphabetically and print with 2 decimals\n    for customer in sorted(amounts.keys()):\n        print(f\"{customer}: {amounts[customer]:.2f}\")\n\nif __name__ == \"__main__\":\n    main()\n"
+ },
+ {
+  "task": "sums",
+  "side": "new",
+  "round": 6,
+  "status": "budget_exceeded",
+  "right": true,
+  "why_not": null,
+  "program": "import sys\nimport csv\nfrom io import StringIO\n\ndef main():\n    # Read all input from stdin\n    input_data = sys.stdin.read()\n    \n    lines = [line for line in input_data.strip().split('\\n') if line]\n    if not lines:\n        return\n    \n    # Parse headers using csv module\n    reader = csv.reader([lines[0]])\n    columns = next(reader)\n    \n    # Find customer and amount column indices\n    try:\n        customer_col = columns.index('customer')\n        amount_col = columns.index('amount')\n    except ValueError:\n        return\n    \n    # Process data rows and sum amounts per customer\n    customer_totals = {}\n    \n    for line in lines[1:]:\n        if not line.strip():\n            continue\n        \n        parts = list(csv.reader([line]))[0]\n        \n        # Extract values - strip quotes and whitespace\n        customer = parts[customer_col].strip()\n        amount_str = parts[amount_col].strip()\n        \n        # Convert amount to float (empty or invalid counts as 0)\n        try:\n            if amount_str:\n                amount = float(amount_str)\n            else:\n                amount = 0.0\n        except ValueError:\n            amount = 0.0\n        \n        customer_totals[customer] = customer_totals.get(customer, 0) + amount\n    \n    # Print in alphabetical order with two decimal places\n    for customer in sorted(customer_totals.keys()):\n        print(f\"{customer}: {customer_totals[customer]:.2f}\")\n\nif __name__ == \"__main__\":\n    main()\n"
+ },
+ {
+  "task": "sums",
+  "side": "new",
+  "round": 7,
+  "status": "budget_exceeded",
+  "right": true,
+  "why_not": null,
+  "program": "#!/usr/bin/env python3\n\"\"\"\nReads a CSV from stdin, sums amounts by customer, and prints totals.\n\"\"\"\nimport sys\n\n\ndef parse_csv_line(line):\n    \"\"\"Parse a CSV line handling double-quoted fields with commas.\"\"\"\n    if not line.strip():\n        return []\n    \n    result = []\n    i = 0\n    current_field = \"\"\n    in_quotes = False\n    \n    while i < len(line):\n        char = line[i]\n        \n        if char == '\"':\n            in_quotes = not in_quotes\n            current_field += char\n        elif char == ',' and not in_quotes:\n            result.append(current_field)\n            current_field = \"\"\n        else:\n            current_field += char\n        \n        i += 1\n    \n    result.append(current_field)\n    \n    return [f.strip().strip('\"') for f in result]\n\n\ndef parse_csv(content):\n    \"\"\"Parse CSV content into rows.\"\"\"\n    lines = content.strip().split('\\n')\n    if not lines:\n        return []\n    \n    return [parse_csv_line(line) for line in lines if line.strip()]\n\n\ndef main():\n    csv_data = sys.stdin.read()\n    rows = parse_csv(csv_data)\n    \n    if not rows:\n        return\n    \n    # Get headers (first row)\n    headers = rows[0]\n    \n    customer_idx = None\n    amount_idx = None\n    \n    for i, header in enumerate(headers):\n        if header.lower().strip() == 'customer':\n            customer_idx = i\n        elif header.lower().strip() == 'amount':\n            amount_idx = i\n    \n    # Initialize customer sums\n    totals = {}\n    \n    # Process data rows (skip header)\n    for row in rows[1:]:\n        if customer_idx is None or amount_idx is None:\n            continue\n        \n        customer = row[customer_idx].strip() if customer_idx < len(row) else ''\n        \n        if customer not in totals:\n            totals[customer] = 0.0\n        \n        if amount_idx < len(row):\n            amount_str = row[amount_idx].strip()\n            \n            # Check for empty or non-numeric value (empty counts as 0)\n            if amount_str == '':\n                continue\n            \n            try:\n                amount = float(amount_str)\n                totals[customer] += amount\n            except ValueError:\n                # Non-numeric amount, treat as 0\n                continue\n    \n    # Sort customers alphabetically and print\n    for customer in sorted(totals.keys()):\n        total = totals[customer]\n        print(f\"{customer}: {total:.2f}\")\n\n\nif __name__ == \"__main__\":\n    main()\n"
+ },
+ {
+  "task": "sums",
+  "side": "new",
+  "round": 8,
+  "status": "budget_exceeded",
+  "right": true,
+  "why_not": null,
+  "program": "import csv\nimport sys\nfrom collections import defaultdict\n\ndef main():\n    # Read all input from stdin using csv module to handle quoted values with commas\n    reader = csv.reader(sys.stdin)\n    \n    # Get column names (first line)\n    headers = next(reader)\n    \n    # Find indices of 'customer' and 'amount' columns (case-insensitive, strip whitespace)\n    customer_idx = None\n    amount_idx = None\n    \n    for i, header in enumerate(headers):\n        header_clean = header.strip().lower()\n        if header_clean == 'customer':\n            customer_idx = i\n        elif header_clean == 'amount':\n            amount_idx = i\n    \n    # Validate that both columns exist\n    if customer_idx is None or amount_idx is None:\n        raise ValueError(\"Must have both 'customer' and 'amount' columns\")\n    \n    # Initialize dictionary to sum amounts per customer\n    totals = defaultdict(float)\n    \n    # Process data rows\n    for row in reader:\n        if len(row) <= max(customer_idx, amount_idx):\n            continue\n        \n        customer = row[customer_idx]\n        \n        # Get the amount - handle case where row may have more columns\n        amount_str = row[amount_idx].strip() if len(row) > amount_idx else ''\n        \n        # Handle empty amounts as 0\n        if not amount_str:\n            amount = 0.0\n        else:\n            try:\n                amount = float(amount_str)\n            except ValueError:\n                amount = 0.0\n        \n        totals[customer] += amount\n    \n    # Print results in alphabetical order, always 2 decimal places\n    for customer in sorted(totals.keys()):\n        print(f\"{customer}: {totals[customer]:.2f}\")\n\nif __name__ == \"__main__\":\n    main()\n"
+ },
+ {
+  "task": "sums",
+  "side": "new",
+  "round": 9,
+  "status": "succeeded",
+  "right": true,
+  "why_not": null,
+  "program": "import sys\nimport csv\nfrom io import StringIO\n\n\ndef main():\n    # Create a StringIO to feed stdin lines into CSV parser\n    input_stream = StringIO(sys.stdin.read())\n    \n    reader = csv.reader(input_stream)\n    \n    # Parse headers to find customer and amount columns\n    headers = next(reader)\n    customer_col = headers.index('customer')\n    amount_col = headers.index('amount')\n    \n    # Dictionary to sum amounts per customer\n    sums = {}\n    \n    for row in reader:\n        if not row:\n            continue\n        \n        customer = row[customer_col].strip('\"')\n        amount_str = row[amount_col].strip('\"')\n        \n        # Empty amount counts as 0\n        try:\n            amount = float(amount_str) if amount_str else 0.0\n        except ValueError:\n            amount = 0.0\n        \n        sums[customer] = sums.get(customer, 0.0) + amount\n    \n    # Sort alphabetically and print with two decimal places\n    for customer in sorted(sums.keys()):\n        print(f\"{customer}: {sums[customer]:.2f}\")\n\n\nif __name__ == \"__main__\":\n    main()\n"
+ },
+ {
+  "task": "sums",
+  "side": "new",
+  "round": 10,
+  "status": "budget_exceeded",
+  "right": true,
+  "why_not": null,
+  "program": "#!/usr/bin/env python3\nimport sys\nfrom io import StringIO\nimport csv\n\ndef main():\n    # Read all input from stdin\n    input_data = sys.stdin.read()\n    \n    # Parse CSV data\n    reader = csv.reader(StringIO(input_data))\n    \n    # Get column names from first line\n    headers = next(reader)\n    \n    # Find customer and amount column indices\n    try:\n        customer_idx = headers.index('customer')\n        amount_idx = headers.index('amount')\n    except ValueError:\n        # If not found, use default positions\n        customer_idx = 0\n        amount_idx = 1\n    \n    # Dictionary to accumulate sums per customer\n    totals = {}\n    \n    for row in reader:\n        # Skip empty rows\n        if not row:\n            continue\n        \n        # Get customer name and amount (handle quoted values)\n        customer_name = row[customer_idx]\n        try:\n            amount_str = row[amount_idx].strip()\n            amount = float(amount_str) if amount_str else 0.0\n        except ValueError:\n            amount = 0.0\n        \n        # Add to totals\n        if customer_name in totals:\n            totals[customer_name] += amount\n        else:\n            totals[customer_name] = amount\n    \n    # Sort alphabetically and print\n    for customer in sorted(totals.keys()):\n        print(f\"{customer}: {totals[customer]:.2f}\")\n\nif __name__ == \"__main__\":\n    main()\n"
+ },
+ {
+  "task": "sums",
+  "side": "new",
+  "round": 11,
+  "status": "budget_exceeded",
+  "right": false,
+  "why_not": "verification failed: program_output sums.py: case 1 of 5 (input: customer,amount\\nAda,1\\n): content differs from the expected result, first at line 1",
+  "program": "import sys\nfrom csv import reader\n\n# Read all input from stdin\ninput_data = sys.stdin.read()\nprint(\"DEBUG: Input received:\", repr(input_data))\nsys.exit(0)\n"
+ },
+ {
+  "task": "sums",
+  "side": "new",
+  "round": 12,
+  "status": "budget_exceeded",
+  "right": true,
+  "why_not": null,
+  "program": "#!/usr/bin/env python3\nimport csv\nimport sys\n\ndef main():\n    totals = {}\n    \n    # Read all input from stdin\n    reader = csv.DictReader(sys.stdin)\n    \n    # Find column indices for customer and amount\n    fieldnames = reader.fieldnames\n    try:\n        customer_idx = fieldnames.index('customer')\n        amount_idx = fieldnames.index('amount')\n    except ValueError:\n        sys.exit(1)\n    \n    # Process each row\n    for row in reader:\n        customer = row['customer']\n        amount_str = row['amount']\n        \n        # Parse amount - empty or invalid values count as 0\n        try:\n            if amount_str.strip() == '':\n                amount = 0.0\n            else:\n                amount = float(amount_str)\n            totals[customer] = totals.get(customer, 0.0) + amount\n        except (ValueError, TypeError):\n            pass\n    \n    # Sort customers alphabetically and print\n    for customer in sorted(totals.keys()):\n        total = totals[customer]\n        print(f\"{customer}: {total:.2f}\")\n\nif __name__ == \"__main__\":\n    main()\n"
+ },
+ {
+  "task": "sums",
+  "side": "old",
+  "round": 1,
+  "status": "succeeded",
+  "right": true,
+  "why_not": null,
+  "program": "import sys\nfrom collections import defaultdict\nimport csv\n\n\ndef main():\n    # Read input from stdin as CSV\n    reader = csv.reader(sys.stdin)\n    \n    # Read header line to find column indices\n    headers = next(reader)\n    customer_idx = headers.index('customer')\n    amount_idx = headers.index('amount')\n    \n    # Dictionary to accumulate amounts per customer\n    totals = defaultdict(float)\n    \n    # Process data lines\n    for line in reader:\n        if not line:\n            continue\n        \n        try:\n            # Check if we have enough columns\n            if len(line) > max(customer_idx, amount_idx):\n                # Get customer and amount values\n                customer = line[customer_idx]\n                amount_str = line[amount_idx].strip().strip('\"')  # Remove quotes\n                \n                # Parse amount (empty string counts as 0)\n                try:\n                    amount = float(amount_str) if amount_str else 0.0\n                except ValueError:\n                    amount = 0.0\n                \n                totals[customer] += amount\n        except IndexError:\n            continue\n    \n    # Sort customers alphabetically and print results\n    for customer in sorted(totals.keys()):\n        print(f\"{customer}: {totals[customer]:.2f}\")\n\n\nif __name__ == \"__main__\":\n    main()\n"
+ },
+ {
+  "task": "sums",
+  "side": "old",
+  "round": 2,
+  "status": "succeeded",
+  "right": true,
+  "why_not": null,
+  "program": "#!/usr/bin/env python3\nimport sys\nimport csv\nfrom io import StringIO\n\ndef main():\n    input_data = sys.stdin.read()\n    \n    reader = csv.DictReader(StringIO(input_data))\n    \n    if not reader.fieldnames:\n        return\n    \n    customer_idx = None\n    amount_idx = None\n    \n    for i, col in enumerate(reader.fieldnames):\n        if col.lower() == 'customer':\n            customer_idx = i\n        if col.lower() == 'amount':\n            amount_idx = i\n    \n    sums = {}\n    \n    for row in reader:\n        customer_name = row.get('customer', '')\n        \n        amount_str = row.get('amount', '')\n        try:\n            amount = float(amount_str) if amount_str.strip() else 0.0\n        except ValueError:\n            amount = 0.0\n        \n        if customer_name:\n            sums[customer_name] = sums.get(customer_name, 0.0) + amount\n    \n    for customer in sorted(sums.keys()):\n        total = sums[customer]\n        print(f\"{customer}: {total:.2f}\")\n\nif __name__ == \"__main__\":\n    main()\n"
+ },
+ {
+  "task": "sums",
+  "side": "old",
+  "round": 3,
+  "status": "succeeded",
+  "right": true,
+  "why_not": null,
+  "program": "#!/usr/bin/env python3\nimport csv\nimport sys\nfrom collections import defaultdict\n\n# Initialize dictionary for customer totals\ntotals = defaultdict(float)\n\n# Read CSV from stdin\nreader = csv.DictReader(sys.stdin)\n\n# Process each row\nfor row in reader:\n    # Get customer name (required, strip whitespace)\n    customer_name = row.get('customer', '').strip()\n    \n    # Skip rows with no customer name\n    if not customer_name:\n        continue\n    \n    # Get amount and handle empty values\n    amount_str = row.get('amount', '')\n    if not amount_str or (isinstance(amount_str, str) and amount_str.strip() == ''):\n        amount = 0.0\n    else:\n        try:\n            amount = float(amount_str)\n        except ValueError:\n            amount = 0.0\n    \n    # Accumulate total for this customer\n    totals[customer_name] += amount\n\n# Sort customers alphabetically and print with two decimals\nfor customer in sorted(totals.keys()):\n    print(f\"{customer}: {totals[customer]:.2f}\")\n"
+ },
+ {
+  "task": "sums",
+  "side": "old",
+  "round": 4,
+  "status": "failed",
+  "right": false,
+  "why_not": "verification failed: program_output sums.py: case 1 of 5 (input: customer,amount\\nAda,1\\n): it ended with exit code 1",
+  "program": "#!/usr/bin/env python3\nimport sys\nimport csv\n\ndef main():\n    reader = csv.reader(sys.stdin)\n    \n    headers = next(reader)\n    \n    customer_idx = None\n    amount_idx = None\n    for i, header in enumerate(headers):\n        if header.strip().lower() == 'customer':\n            customer_idx = i\n        elif header.strip().lower() == 'amount':\n            amount_idx = i\n    \n    totals = {}\n    \n    for row in reader:\n        customer = row[customer_idx] if customer_idx is not None else ''\n        amount_str = row[amount_idx] if amount_idx is not None else ''\n        \n        if amount_str.strip():\n            amount = float(amount_str)\n        else:\n            amount = 0.0\n        \n        totals[customer] += amount\n    \n    for customer in sorted(totals.keys()):\n        print(f\"{customer}: {totals[customer]:.2f}\")\n\nif __name__ == \"__main__\":\n    main()\n"
+ },
+ {
+  "task": "sums",
+  "side": "old",
+  "round": 5,
+  "status": "timed_out",
+  "right": true,
+  "why_not": null,
+  "program": "import sys\n\n\ndef parse_csv_line(line):\n    \"\"\"Parse a CSV line, handling quoted fields with commas.\"\"\"\n    result = []\n    current_field = \"\"\n    in_quotes = False\n\n    for char in line:\n        if char == '\"':\n            in_quotes = not in_quotes\n        elif char == ',' and not in_quotes:\n            result.append(current_field)\n            current_field = \"\"\n        else:\n            current_field += char\n    result.append(current_field)\n    return result\n\n\ndef main():\n    reader = sys.stdin\n\n    # Read header line\n    headers_line = reader.readline()\n    if not headers_line or not headers_line.strip():\n        return\n\n    headers = parse_csv_line(headers_line)\n\n    customer_col = -1\n    amount_col = -1\n\n    for i, col in enumerate(headers):\n        if 'customer' in col.lower():\n            customer_col = i\n        elif 'amount' in col.lower():\n            amount_col = i\n\n    # Process data rows\n    customers = {}\n\n    for line in reader:\n        line = line.strip()\n        if not line:\n            continue\n\n        row = parse_csv_line(line)\n\n        try:\n            customer = row[customer_col]\n            amount_str = row[amount_col].strip()\n\n            # Handle empty or non-numeric amounts\n            if not amount_str:\n                amount = 0.0\n            else:\n                amount = float(amount_str)\n\n            customers[customer] = customers.get(customer, 0.0) + amount\n        except (IndexError, ValueError, TypeError):\n            continue\n\n    # Print in alphabetical order with two decimals\n    for customer in sorted(customers.keys()):\n        print(f\"{customer}: {customers[customer]:.2f}\")\n\n\nif __name__ == \"__main__\":\n    main()\n"
+ },
+ {
+  "task": "sums",
+  "side": "old",
+  "round": 6,
+  "status": "failed",
+  "right": false,
+  "why_not": "verification failed: program_output sums.py: case 1 of 5 (input: customer,amount\\nAda,1\\n): it ended with exit code 1",
+  "program": "#!/usr/bin/env python3\nimport sys\nimport csv\n\n# Read from stdin\nreader = csv.reader(sys.stdin)\n\n# Get header row to find column indices\nheader = next(reader)\ncustomer_idx = header.index('customer')\namount_idx = header.index('amount')\n\n# Process data rows\ncustomer_totals = {}\nfor row in reader:\n    if len(row) <= max(customer_idx, amount_idx):\n        continue\n    \n    customer = row[customer_idx]\n    amount_str = row[amount_idx]\n    \n    # Handle empty amounts as 0\n    if not amount_str.strip():\n        amount = 0\n    else:\n        try:\n            amount = float(amount_str)\n        except ValueError:\n            amount = 0\n    \n    customer_totals[customer] += amount\n\n# Sort customers alphabetically and print\nfor customer in sorted(customer_totals.keys()):\n    print(f\"{customer}: {customer_totals[customer]:.2f}\")\n"
+ },
+ {
+  "task": "sums",
+  "side": "old",
+  "round": 7,
+  "status": "budget_exceeded",
+  "right": true,
+  "why_not": null,
+  "program": "import sys\n\n\ndef parse_csv_line(line):\n    \"\"\"Parse a CSV line handling quoted values that may contain commas.\"\"\"\n    result = []\n    current_field = \"\"\n    in_quotes = False\n    \n    for char in line:\n        if char == '\"':\n            in_quotes = not in_quotes\n        elif char == ',' and not in_quotes:\n            result.append(current_field)\n            current_field = \"\"\n        else:\n            current_field += char\n    \n    result.append(current_field)\n    return result\n\n\ndef main():\n    reader = sys.stdin\n    \n    # Read header line\n    try:\n        headers_line = next(reader).strip()\n    except StopIteration:\n        return\n    \n    headers = parse_csv_line(headers_line)\n    \n    if not headers:\n        return\n    \n    # Find customer and amount column indices (case-insensitive)\n    customer_idx = -1\n    amount_idx = -1\n    \n    for i, h in enumerate(headers):\n        h_lower = h.lower().strip()\n        if h_lower == 'customer':\n            customer_idx = i\n        elif h_lower == 'amount':\n            amount_idx = i\n    \n    # Process data lines\n    customers = {}\n    \n    for line in reader:\n        line = line.strip()\n        if not line:\n            continue\n        \n        fields = parse_csv_line(line)\n        \n        if customer_idx != -1 and amount_idx != -1:\n            customer_name = fields[customer_idx].strip('\"').strip()\n            \n            if not customer_name:\n                continue\n            \n            # Get amount (handle empty values)\n            amount = 0.0\n            if amount_idx < len(fields):\n                amount_str = fields[amount_idx].strip('\"')\n                if amount_str:\n                    try:\n                        amount = float(amount_str)\n                    except ValueError:\n                        amount = 0.0\n            \n            customers[customer_name] = customers.get(customer_name, 0.0) + amount\n    \n    # Sort customers alphabetically and print\n    for customer in sorted(customers.keys()):\n        print(f\"{customer}: {customers[customer]:.2f}\")\n\n\nif __name__ == \"__main__\":\n    main()\n"
+ },
+ {
+  "task": "sums",
+  "side": "old",
+  "round": 8,
+  "status": "budget_exceeded",
+  "right": false,
+  "why_not": "verification failed: program_output sums.py: case 1 of 5 (input: customer,amount\\nAda,1\\n): it ended with exit code 1",
+  "program": "import sys\nfrom collections import defaultdict\n\ndef parse_csv(line):\n    \"\"\"Parse a CSV line that may have quoted values with commas.\"\"\"\n    result = []\n    current = \"\"\n    in_quotes = False\n    \n    for char in line:\n        if char == '\"':\n            # If we see an even number of quotes, we're entering the quote\n            # If we see another double-quote, it escapes itself (common in CSV)\n            result.append(current.strip())\n            current = \"\"\n        elif char == ',' and not in_quotes:\n            result.append(current.strip('\"'))\n            current = \"\"\n        else:\n            current += char\n    \n    # Append the last element\n    result.append(current.strip('\"'))\n    \n    return result\n\ndef main():\n    # Read all input from stdin\n    lines = sys.stdin.readlines()\n    \n    # Skip header, parse first line to find column indices\n    if not lines:\n        return\n    \n    header = parse_csv(lines[0])\n    customer_idx = header.index('customer')\n    amount_idx = header.index('amount')\n    \n    # Initialize sums dictionary\n    sums = defaultdict(float)\n    \n    # Process data lines\n    for line in lines[1:]:\n        if not line.strip():\n            continue\n        \n        parts = parse_csv(line)\n        \n        # Parse customer and amount\n        customer = parts[customer_idx]\n        amount_str = parts[amount_idx]\n        \n        # Empty amount counts as 0\n        if not amount_str or amount_str == '':\n            amount = 0.0\n        else:\n            try:\n                amount = float(amount_str)\n            except ValueError:\n                amount = 0.0\n        \n        sums[customer] += amount\n    \n    # Print in alphabetical order with two decimal places\n    for customer in sorted(sums.keys()):\n        print(f\"{customer}: {sums[customer]:.2f}\")\n\nif __name__ == \"__main__\":\n    main()\n"
+ },
+ {
+  "task": "sums",
+  "side": "old",
+  "round": 9,
+  "status": "budget_exceeded",
+  "right": true,
+  "why_not": null,
+  "program": "#!/usr/bin/env python3\nimport sys\nimport csv\nfrom io import StringIO\n\n# Read all input from stdin\ninput_data = sys.stdin.read()\n\n# Parse CSV data - the csv module handles quoted fields with commas automatically\nreader = csv.DictReader(StringIO(input_data))\n\n# Dictionary to accumulate amounts per customer\ncustomer_totals = {}\n\n# Process each row\nfor row in reader:\n    # Get customer and amount columns (using exact names)\n    customer = row['customer']\n    amount_str = row['amount'].strip()\n    \n    # Remove surrounding quotes from amount if present\n    if amount_str.startswith('\"') and amount_str.endswith('\"'):\n        amount_str = amount_str[1:-1]\n    \n    # Treat empty amounts as 0\n    try:\n        amount = float(amount_str) if amount_str else 0.0\n    except ValueError:\n        amount = 0.0\n    \n    # Add to total\n    customer_totals[customer] = customer_totals.get(customer, 0.0) + amount\n\n# Sort customers alphabetically and print results\nfor customer in sorted(customer_totals.keys()):\n    print(f\"{customer}: {customer_totals[customer]:.2f}\")\n"
+ },
+ {
+  "task": "sums",
+  "side": "old",
+  "round": 10,
+  "status": "succeeded",
+  "right": true,
+  "why_not": null,
+  "program": "#!/usr/bin/env python3\nimport sys\nfrom csv import DictReader\n\n# Read all input from stdin\nreader = DictReader(sys.stdin)\n\n# Initialize a dictionary to store totals\ncustomer_totals = {}\n\nfor row in reader:\n    # Get customer name and amount (handle them regardless of column order)\n    customer = row.get('customer', '').strip()\n    if not customer:\n        continue  # Skip rows without a customer name\n    \n    amount_str = row.get('amount', '')\n    \n    # Parse the amount, treating empty or non-numeric as 0\n    try:\n        if amount_str.strip():\n            amount = float(amount_str.strip())\n        else:\n            amount = 0.0\n    except ValueError:\n        amount = 0.0\n    \n    # Add to total\n    if customer in customer_totals:\n        customer_totals[customer] += amount\n    else:\n        customer_totals[customer] = amount\n\n# Sort customers alphabetically and print\nfor customer in sorted(customer_totals.keys()):\n    print(f\"{customer}: {customer_totals[customer]:.2f}\")\n"
+ },
+ {
+  "task": "sums",
+  "side": "old",
+  "round": 11,
+  "status": "budget_exceeded",
+  "right": true,
+  "why_not": null,
+  "program": "import sys\n\n\ndef parse_line(line):\n    \"\"\"Split CSV line handling quoted values with commas inside.\"\"\"\n    parts = []\n    current = \"\"\n    in_quotes = False\n    \n    for char in line:\n        if char == '\"':\n            in_quotes = not in_quotes\n        elif char == ',' and not in_quotes:\n            parts.append(current)\n            current = \"\"\n        else:\n            current += char\n    \n    parts.append(current)\n    return parts\n\n\ndef main():\n    lines = sys.stdin.read().strip().splitlines()\n    \n    if not lines:\n        return\n    \n    # Parse header\n    headers = parse_line(lines[0])\n    \n    # Find column indices\n    customer_idx = None\n    amount_idx = None\n    \n    for i, h in enumerate(headers):\n        if 'customer' in h.lower():\n            customer_idx = i\n        if 'amount' in h.lower():\n            amount_idx = i\n    \n    # Initialize sum dict\n    totals = {}\n    \n    # Process data rows\n    for line in lines[1:]:\n        if not line.strip():\n            continue\n        \n        parts = parse_line(line)\n        \n        customer_name = None\n        amount_val = None\n        \n        if customer_idx is not None and len(parts) > customer_idx:\n            val = parts[customer_idx].strip('\"')\n            customer_name = val.strip()\n        \n        if amount_idx is not None and len(parts) > amount_idx:\n            val = parts[amount_idx].strip('\"')\n            amount_val = 0.0 if not val or val == '' else float(val)\n        \n        if customer_name is not None:\n            totals[customer_name] = totals.get(customer_name, 0.0) + amount_val\n    \n    # Sort alphabetically and print with 2 decimals\n    for name in sorted(totals.keys()):\n        print(f\"{name}: {totals[name]:.2f}\")\n\n\nif __name__ == \"__main__\":\n    main()\n"
+ },
+ {
+  "task": "sums",
+  "side": "old",
+  "round": 12,
+  "status": "succeeded",
+  "right": true,
+  "why_not": null,
+  "program": "import sys\nimport csv\n\n# Read all lines from stdin\nlines = sys.stdin.readlines()\n\n# Use csv reader to handle the parsing properly (handles quoted values with commas)\nreader = csv.reader(lines)\n\n# Get headers\nheaders = next(reader)\n\n# Find indices of customer and amount columns\ntry:\n    customer_idx = headers.index('customer')\n    amount_idx = headers.index('amount')\nexcept ValueError:\n    # If not found, exit\n    sys.exit(1)\n\n# Dictionary to sum amounts per customer\ntotals = {}\n\nfor row in reader:\n    if len(row) > max(customer_idx, amount_idx):\n        customer = row[customer_idx]\n        amount_str = row[amount_idx].strip()\n        \n        # Empty amount counts as 0\n        if amount_str == '':\n            amount = 0.0\n        else:\n            try:\n                amount = float(amount_str)\n            except ValueError:\n                amount = 0.0\n        \n        # Sum the amounts\n        if customer not in totals:\n            totals[customer] = 0.0\n        totals[customer] += amount\n\n# Print results in alphabetical order\nfor customer in sorted(totals.keys()):\n    print(f\"{customer}: {totals[customer]:.2f}\")\n"
+ }
+]

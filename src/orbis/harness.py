@@ -91,7 +91,7 @@ from .models import (
 )
 from .models.base import AssistantMessage, Message
 from .models.recording import RecordingAdapter, ReplayAdapter
-from .pricing import ModelUsage, estimate_cost, lookup_price
+from .pricing import ModelUsage, estimate_cost, lookup_price, rate_for
 from .programs import (
     RUN_PYTHON,
     FromRecording,
@@ -103,6 +103,7 @@ from .programs import (
 from .project import (
     ApplyPlan,
     ApplyRefused,
+    Change,
     apply_changes,
     as_changes,
     check_apply,
@@ -263,15 +264,23 @@ class Harness:
             raise ApplyRefused(f"run {run_id} has no record of its starting files")
         return started.payload
 
-    def diff(self, run_id: str, *, stat_only: bool = False) -> str:
-        """What the run changed in its workspace: one line per file, then line-by-line differences."""
+    def changes(self, run_id: str) -> tuple[Change, ...]:
+        """The files that the run changed in its workspace, in a fixed order."""
         run_id = self.store.find_run(run_id).run_id
         start = self._started(run_id)["start_files"]
         workspace = self.state_dir / "runs" / run_id / "workspace"
         now = workspace_hashes(workspace.resolve()) if workspace.is_dir() else {}
-        changes = as_changes(start, workspace_changes(start, now))
+        return tuple(as_changes(start, workspace_changes(start, now)))
+
+    def diff(self, run_id: str, *, stat_only: bool = False) -> str:
+        """What the run changed in its workspace: one line per file, then line-by-line differences."""
+        run_id = self.store.find_run(run_id).run_id
+        workspace = self.state_dir / "runs" / run_id / "workspace"
         return render_diff(
-            changes, self.state_dir / "runs" / run_id / "original", workspace, stat_only=stat_only
+            self.changes(run_id),
+            self.state_dir / "runs" / run_id / "original",
+            workspace,
+            stat_only=stat_only,
         )
 
     def plan_apply(self, run_id: str) -> ApplyPlan:
@@ -875,22 +884,27 @@ class _Run:
             self.waited += child.waited
             self.record_child(child)
 
-    def execute_child(self, child: _Run) -> None:
+    def execute_child(self, child: _Run, aside: bool = False) -> None:
+        """``aside``: the child writes its trace through its own connection to the database."""
         try:
-            child.execute()
-        except Exception as exc:  # an internal error: finish() has already recorded it in the child's trace
-            child.reason = child.reason or f"internal error: {type(exc).__name__}"
+            if not aside:
+                child.execute()
+                return
+            with Store(self.h.state_dir, self.store.redactor) as child.store:
+                child.execute()
+        except Exception as exc:
+            # An internal error. finish() has recorded it in the child's trace, unless there is none yet.
+            child.reason = child.reason or f"internal error: {type(exc).__name__}: {exc}"
 
     def execute_child_aside(self, child: _Run) -> None:
-        """Run a child in a thread of its own, next to others: it writes its trace through its own connection
-        to the database. Touches nothing of this run."""
-        with Store(self.h.state_dir, self.store.redactor) as child.store:
-            self.execute_child(child)
+        """Run a child in a thread of its own, next to others. Touches nothing of this run."""
+        self.execute_child(child, aside=True)
 
     def record_child(self, child: _Run) -> None:
         """Put a finished child's recording into this run's own, if it is being recorded."""
-        if isinstance(self.adapter, RecordingAdapter) and child.recording_path is not None:
-            lines = child.recording_path.read_text(encoding="utf-8").split("\n")
+        path = child.recording_path
+        if isinstance(self.adapter, RecordingAdapter) and path is not None and path.exists():
+            lines = path.read_text(encoding="utf-8").split("\n")
             self.adapter.record_extra(
                 "child_run",
                 {
@@ -1218,18 +1232,23 @@ class _Run:
             self.store.update_run(self.run_id, status="running")
             append(UserMessage(verification_feedback(self.checks, self.attempts, limits.max_attempts)))
 
-    def attempt_rates(self, prices: dict[str, tuple[float, float]]) -> list[tuple[float, float]]:
-        """Per-million-token (input, output) rates for every attempt one call could bill: the model
-        itself, plus the most expensive possible fallback if the adapter declares any."""
+    def attempt_rates(
+        self, prices: dict[str, tuple[float, float]], context: int
+    ) -> list[tuple[float, float]]:
+        """Per-million-token (input, output) rates for every attempt that one call could bill if it reads
+        `context` tokens: the model itself, plus the most expensive possible fallback if there is any."""
         assert self.adapter is not None
         primary = lookup_price(prices, self.provider, self.model)
         assert primary is not None  # governance rejects runs whose model has no price
-        rates = [primary]
+        rates = [rate_for(primary, self.provider, self.model, context)]
         fallbacks = self.adapter.fallback_models()
         if fallbacks:
             own = [v for k, v in prices.items() if k.startswith(self.provider + "/")]
             top = (max(v[0] for v in own), max(v[1] for v in own))
-            candidates = [lookup_price(prices, self.provider, m) or top for m in fallbacks]
+            candidates = [
+                rate_for(lookup_price(prices, self.provider, m) or top, self.provider, m, context)
+                for m in fallbacks
+            ]
             rates.append((max(r[0] for r in candidates), max(r[1] for r in candidates)))
         return rates
 
@@ -1240,7 +1259,7 @@ class _Run:
         cost limit, assuming every attempt reads `context` tokens and writes a full-length reply. Stops
         the run if that leaves less than MIN_REPLY_TOKENS."""
         wanted = self.genome.model.max_output_tokens
-        rates = self.attempt_rates(prices)
+        rates = self.attempt_rates(prices, context)
         n = len(rates)
         tokens_left = limits.max_tokens - (self.input_tokens + self.output_tokens)
         token_cap = (tokens_left - n * context) // n
@@ -1532,7 +1551,7 @@ class _Run:
         else:
             estimate = int(request.payload.get("estimated_input_tokens", 0))
             reply = int(request.payload.get("max_output_tokens", self.genome.model.max_output_tokens))
-            rates = self.attempt_rates(self.policy.price_table())
+            rates = self.attempt_rates(self.policy.price_table(), estimate)
             tokens_in, tokens_out = len(rates) * estimate, len(rates) * reply
             usd = sum(estimate * r[0] + reply * r[1] for r in rates) / 1_000_000
             basis = "worst_case"

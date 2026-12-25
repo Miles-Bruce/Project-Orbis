@@ -2,6 +2,17 @@
 
 Each entry records what was decided, by whom, when, and why. Newest first.
 
+## D-033: a real browser tests the page (owner, 2026-12-24)
+
+**Playwright** opens the page of `orbis open` in a real browser on GitHub's computers, with every change. It is a tool for that
+one job, pinned to one version. People who install ORBIS don't get it. The owner also agreed to merge the page after v0.6.1
+and Milestone 9.
+
+## D-032: next comes a page to watch and steer your agents (owner, 2026-12-24)
+
+The owner chose [Milestone 10](milestone-10.md) from three suggestions: `orbis open`, a page in the browser, on this computer
+only. It needs no new package.
+
 ## D-031: plan for Milestone 9 accepted, agents run programs in a closed box (owner, 2026-12-24)
 
 The [plan](milestone-9.md) is accepted. The owner first allowed only a trial, then the rest if it also held on Windows,

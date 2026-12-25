@@ -29,6 +29,7 @@ from .procs import pid_alive
 from .redaction import Redactor
 
 SCHEMA_VERSION = "1"
+BUSY_SECONDS = 30  # how long to wait while others write: a team of agents on a slow disk needs a while
 GENESIS_HASH = "0" * 64
 ACTIVE_STATUSES = ("created", "running", "verifying", "awaiting_approval")
 TERMINAL_STATUSES = (
@@ -207,24 +208,46 @@ class ChainReport:
 
 
 class Store:
-    def __init__(self, state_dir: str | Path, redactor: Redactor | None = None) -> None:
+    def __init__(
+        self, state_dir: str | Path, redactor: Redactor | None = None, *, read_only: bool = False
+    ) -> None:
         self.state_dir = Path(state_dir)
         self.state_dir.mkdir(parents=True, exist_ok=True)
         self.db_path = self.state_dir / "orbis.db"
         self.redactor = redactor or Redactor()
-        self._conn = sqlite3.connect(self.db_path, timeout=10, isolation_level=None)
+        self._conn = sqlite3.connect(self.db_path, timeout=BUSY_SECONDS, isolation_level=None)
         self._conn.row_factory = sqlite3.Row
-        self._conn.execute("PRAGMA journal_mode=WAL")
+        self._use_wal()
         self._conn.execute("PRAGMA foreign_keys=ON")
-        self._conn.execute("PRAGMA busy_timeout=10000")
+        self._conn.execute(f"PRAGMA busy_timeout={BUSY_SECONDS * 1000}")
         self._conn.executescript(_SCHEMA)
-        row = self._conn.execute("SELECT value FROM meta WHERE key='schema_version'").fetchone()
-        if row is None:
-            self._conn.execute("INSERT INTO meta(key, value) VALUES ('schema_version', ?)", (SCHEMA_VERSION,))
-        elif row["value"] != SCHEMA_VERSION:
+        version = "SELECT value FROM meta WHERE key='schema_version'"
+        row = self._conn.execute(version).fetchone()
+        if row is None:  # only then, because writing has to wait for everyone else who writes
+            # "OR IGNORE": two programs may open a new database at the same moment.
+            self._conn.execute(
+                "INSERT OR IGNORE INTO meta(key, value) VALUES ('schema_version', ?)", (SCHEMA_VERSION,)
+            )
+            row = self._conn.execute(version).fetchone()
+        if row["value"] != SCHEMA_VERSION:
             raise StoreError(
                 f"{self.db_path} uses schema version {row['value']}; this ORBIS expects {SCHEMA_VERSION}"
             )
+        if read_only:  # for those who only show things: the database itself refuses any change
+            self._conn.execute("PRAGMA query_only=ON")
+
+    def _use_wal(self) -> None:
+        """Only the first program to open a new database really changes something here. SQLite then doesn't
+        wait for others, whatever the timeout says, so this does."""
+        end = time.monotonic() + BUSY_SECONDS
+        while True:
+            try:
+                self._conn.execute("PRAGMA journal_mode=WAL")
+                return
+            except sqlite3.OperationalError as exc:
+                if "locked" not in str(exc) or time.monotonic() > end:
+                    raise
+                time.sleep(0.01)
 
     def close(self) -> None:
         self._conn.close()
@@ -317,6 +340,15 @@ class Store:
 
     def list_runs(self, limit: int = 20) -> list[RunRecord]:
         rows = self._conn.execute("SELECT * FROM runs ORDER BY created_at DESC LIMIT ?", (limit,)).fetchall()
+        return [_record(r) for r in rows]
+
+    def list_tasks(self, limit: int = 20) -> list[RunRecord]:
+        """The newest runs that no other agent started, so a team counts once."""
+        rows = self._conn.execute(
+            "SELECT runs.* FROM runs LEFT JOIN events e ON e.run_id=runs.run_id AND e.seq=1 "
+            "WHERE json_extract(e.payload, '$.parent') IS NULL ORDER BY runs.created_at DESC LIMIT ?",
+            (limit,),
+        ).fetchall()
         return [_record(r) for r in rows]
 
     def request_cancel(self, run_id: str) -> bool:

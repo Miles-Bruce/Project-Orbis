@@ -11,6 +11,7 @@ import sqlite3
 import sys
 import textwrap
 import time
+import webbrowser
 from collections.abc import Callable, Iterator, Sequence
 from pathlib import Path
 from typing import Any
@@ -32,8 +33,10 @@ from .contracts import (
     load_policy,
     load_task,
 )
+from .desk import Desk, Job
 from .errors import ContractError, OrbisError, ResumeRefused, RunNotFound
 from .harness import Harness, RunResult, default_state_dir
+from .kit import Kit
 from .live import LiveDisplay, LiveView, Screen, can_redraw
 from .local_http import ADDRESS
 from .mcp import inspect_server, tool_pin
@@ -41,6 +44,7 @@ from .mcp_server import McpServerSession
 from .memory.store import MemoryStore
 from .memory.usage import RunUse, runs_that_used
 from .models import ModelAdapter, ReplayAdapter, ScriptedAdapter
+from .page import PageServer
 from .project import ApplyRefused
 from .redaction import Redactor
 from .serve import TaskService, load_serve_config
@@ -782,6 +786,67 @@ def cmd_a2a_serve(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_open(args: argparse.Namespace) -> int:
+    """The page (M10). Without a terminal to press Enter in, it runs until it is stopped."""
+    state_dir = Path(args.state_dir or default_state_dir()).resolve()
+    folder = args.task if args.task is not None and args.task.is_dir() else None
+    task_file = args.task if folder is None else None
+    if (task_file is None) != (args.agent is None):
+        raise ContractError("to start a task, give both: orbis open <task file> --agent <agent file>")
+    # Mistakes in the files are told here, before the page opens.
+    policy, script = _load_policy(args), args.script
+    agents = AgentRegistry.load(policy, _policy_path(args).parent)
+    job = None
+    if task_file is not None:
+        if script is not None:
+            ScriptedAdapter.from_file(script)
+        adapter = (lambda: ScriptedAdapter.from_file(script)) if script is not None else None
+        job = Job(load_task(task_file), load_genome(args.agent), policy, agents, adapter)
+    kit = Kit((folder or Path.cwd()).resolve(), policy, agents, state_dir)
+    with Store(state_dir) as store:
+        store.mark_interrupted_runs()
+    with PageServer(state_dir, args.port, kit) as page:
+        _print("Your tasks and agents, in the browser. Only this computer can open the page.")
+        if job is not None:
+            _print(f"Started task {page.start(job)}. It asks its questions on the page.")
+        link, seen = page.link(), args.no_browser or not webbrowser.open(page.link())
+        try:
+            while True:
+                if seen:
+                    _print(f"Open this address. It works once:\n  {link}")
+                _print("Enter opens it again, Ctrl+C stops it.")
+                sys.stdout.flush()
+                _wait_for_enter()
+                link = page.link(fresh=True)
+                seen = args.no_browser or not webbrowser.open(link)
+        except KeyboardInterrupt:
+            _stop_tasks(page.service.desk)
+            _print("stopped")
+    return 0
+
+
+def _stop_tasks(desk: Desk) -> None:
+    """The tasks run inside this command, so they end with it. A task notices before its next step."""
+    if not desk.running():
+        return
+    _print("Stopping the task. Ctrl+C again leaves at once.")
+    sys.stdout.flush()
+    desk.stop_all()
+    with contextlib.suppress(KeyboardInterrupt):
+        while desk.running():
+            time.sleep(0.1)
+
+
+def _wait_for_enter() -> None:
+    """Without a keyboard, waits for Ctrl+C. Windows calls an empty input a terminal, hence EOFError."""
+    with contextlib.suppress(EOFError):
+        if sys.stdin.isatty():
+            input()
+            return
+    while True:
+        time.sleep(1)
+
+
 def _protocol_output() -> Any:
     """Keep stdout for protocol messages only (T37): take a private copy of it, then point file
     descriptor 1 and ``sys.stdout`` at stderr, so a stray print (ours, a library's or a child
@@ -1028,10 +1093,13 @@ def cmd_memory_stats(args: argparse.Namespace) -> int:
     _print(f"database file: {stats.file_bytes:,} bytes (pieces, manifests, indexes and free space)")
     if stats.savings is None:
         _print("savings: nothing stored yet")
+    elif stats.savings < 0:
+        _print(
+            "savings: none so far, the file is bigger than what was stored; that is normal for a small store"
+        )
     else:
         _print(
-            f"savings: {stats.savings:.1%} = 1 - file size / bytes stored by callers (all overhead counted; "
-            "negative means the store is bigger)"
+            f"savings: {stats.savings:.1%} = 1 - file size / bytes stored by callers (all overhead counted)"
         )
     return 0
 
@@ -1226,6 +1294,28 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--limit", type=int, default=20)
     p.add_argument("--json", action="store_true")
     p.set_defaults(func=cmd_status)
+
+    p = sub.add_parser("open", help="watch your tasks and agents in the browser, on this computer only")
+    p.add_argument(
+        "task",
+        type=Path,
+        nargs="?",
+        help="a task to start at once, or the folder whose tasks the page offers (default: this folder)",
+    )
+    p.add_argument("--agent", type=Path, help="the task's agent (YAML)")
+    p.add_argument(
+        "--script", type=Path, help="the task's scripted model, instead of a real one (free, offline)"
+    )
+    p.add_argument("--policy", type=Path, help="harness policy (default: <state-dir>/policy.yaml if present)")
+    p.add_argument(
+        "--project-root",
+        action="append",
+        metavar="NAME=FOLDER",
+        help="add a project_roots entry to the policy for this command (repeatable)",
+    )
+    p.add_argument("--port", type=int, default=0, help="a fixed port instead of any free one")
+    p.add_argument("--no-browser", action="store_true", help="only print the address")
+    p.set_defaults(func=cmd_open)
 
     p = sub.add_parser("trace", help="show what happened during a run")
     p.add_argument("run", help="run id (or a unique part of it)")

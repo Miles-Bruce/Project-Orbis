@@ -3,6 +3,8 @@ from __future__ import annotations
 import sqlite3
 import subprocess
 import sys
+import threading
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import pytest
@@ -185,3 +187,26 @@ def test_rendering_strips_terminal_escapes(tmp_path: Path) -> None:
         assert "final trace hash" in out
         assert len(to_jsonl(store.events(rid)).splitlines()) == 1
     assert safe("a\nb" * 100, 20).endswith("...")
+
+
+def test_opening_does_not_wait_for_those_who_write(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("orbis.store.BUSY_SECONDS", 0)
+    with Store(tmp_path) as writer:
+        writer._conn.execute("BEGIN IMMEDIATE")
+        with Store(tmp_path) as other:
+            assert other.list_runs() == []
+        writer._conn.execute("ROLLBACK")
+
+
+def test_many_programs_may_open_a_new_database_at_once(tmp_path: Path) -> None:
+    for n in range(10):
+        folder = tmp_path / str(n)
+        together = threading.Barrier(8)
+
+        def open_it(folder: Path, together: threading.Barrier) -> None:
+            together.wait()
+            Store(folder).close()
+
+        with ThreadPoolExecutor(8) as pool:
+            for done in [pool.submit(open_it, folder, together) for _ in range(8)]:
+                done.result()
