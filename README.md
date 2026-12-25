@@ -195,7 +195,7 @@ This calls Anthropic's paid API. The example tasks set a cost limit of $0.10 to 
 typical run of `hello-file` costs a few cents. The limit holds: before each call ORBIS budgets for the
 worst case and shortens the reply limit if needed (with a $0.10 limit on Claude Opus 5.5, replies are
 capped at roughly 1,500 tokens, which is plenty for this task). Cost figures are estimates from a price
-table (prices as of 2026-11-03); your Anthropic bill is the final word.
+table (prices as of 2026-12-24); your Anthropic bill is the final word.
 
 1. Sign in once with `ant auth login` (Anthropic's CLI), **or** set `ANTHROPIC_API_KEY` in your
    environment (see `.env.example`). ORBIS never reads keys from task or agent files.
@@ -736,7 +736,7 @@ Full analysis: [docs/threat-model.md](docs/threat-model.md).
   can run shell commands or other languages.
 - The trace is tamper-*evident*, not tamper-*proof*: someone with write access to `.orbis/orbis.db` can
   rebuild the whole chain. Keep the final hash printed at the end of a run if it matters.
-- Costs are estimates from a price table (as of 2026-11-03) and can go out of date. Unknown models are
+- Costs are estimates from a price table (as of 2026-12-24) and can go out of date. Unknown models are
   priced conservatively or rejected.
 - Resume has been tested with the scripted model and the file and MCP tools. Resuming a real Claude run
   (which carries Claude's thinking blocks across the crash) has not been tried live yet.
