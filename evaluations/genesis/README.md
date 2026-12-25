@@ -75,8 +75,8 @@ Turns, tokens and seconds are medians.
   someone turns them on.
 - **The planner knew when not to create anyone.** It did all 5 small tasks alone, as hoped. Being able to create a team
   still cost about 3 times the tokens of one agent, probably because the long form for teams is sent with every turn.
-- **For the large tasks, it rarely got a team going.** It created agents in 3 of 10 runs. In 7 of 10, ORBIS refused at
-  least one of its plans.
+- **For the large tasks, it rarely got a team going.** It created agents in 3 of 10 runs. In 7 of 10, at least one of its
+  plans was refused by ORBIS's rules or didn't fit the form. The test didn't save the reasons.
 - **Time ran out.** 26 of the 31 failed runs ended at the limit of 15 minutes.
 
 **What it doesn't show**
@@ -92,7 +92,8 @@ Turns, tokens and seconds are medians.
 was wrong about all three sides.
 
 **Changed afterwards, for the next test:** the runner stops after a pilot in which nothing passed, instead of going on
-with a test that can't show anything. A next test needs shorter diaries or fewer of them, or a stronger model.
+with a test that can't show anything. It also saves the reason of every refused or failed tool call. A next test needs
+shorter diaries or fewer of them, or a stronger model.
 
 ## How to run it
 
@@ -105,3 +106,11 @@ python evaluations/genesis/run.py results.json --model anthropic/<name>    # pai
 
 A local model needs room for about 16,000 tokens at once (`num_ctx` in Ollama). It writes after every run. After an
 interruption, start it again with the same command: finished runs are kept.
+
+`--keep <folder>` keeps the full record of every run; otherwise only the results stay, with the reason of every refused or
+failed tool call. To see *why* plans are refused, there is a separate look that counts nothing: it makes a few practice runs
+and writes every plan, in full, with ORBIS's answer into `<folder>/plans.md`.
+
+```bash
+python evaluations/genesis/plans.py <folder> --model ollama/<name>
+```
