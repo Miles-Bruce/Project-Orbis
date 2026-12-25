@@ -7,6 +7,11 @@ file formats, commands or the library API.
 
 ## [Unreleased]
 
+### Changed
+
+- If a plan for a team doesn't say who does a piece, ORBIS now explains how to say it. A mistake that is in many places of
+  an agent's tool call is explained once, with all the places.
+
 ## [0.7.0] - 2026-12-25
 
 Release notes: [docs/releases/v0.7.0.md](docs/releases/v0.7.0.md).
