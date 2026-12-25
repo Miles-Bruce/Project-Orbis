@@ -137,7 +137,9 @@ def test_the_files_of_the_page_hold_nothing_private_and_allow_nothing_from_outsi
 
 def test_the_page_loads_nothing_from_the_internet_and_never_inserts_markup() -> None:
     folder = resources.files("orbis") / "page_files"
-    script = (folder / "page.js").read_text(encoding="utf-8")
+    script = "".join(
+        (folder / f"{name}.js").read_text(encoding="utf-8") for name in ("page", "flow", "start")
+    )
     everything = "".join((folder / name).read_text(encoding="utf-8") for name, _ in FILES.values())
     # Links that a person may follow are the only addresses. Nothing is fetched from there: the browser tests
     # watch every request, and the page's rules forbid it.
@@ -146,6 +148,7 @@ def test_the_page_loads_nothing_from_the_internet_and_never_inserts_markup() -> 
     )
     assert links == {
         "https://github.com/Miles-Bruce/Project-Orbis",
+        "https://github.com/Miles-Bruce/Project-Orbis/blob/main/CONTRIBUTING.md",
         "https://buymeacoffee.com/navakishorS",
         "https://x.com/NavakishorSarma",
     }

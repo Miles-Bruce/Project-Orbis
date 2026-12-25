@@ -135,11 +135,11 @@ class LiveView:
             row.state = f"using {clean(p.get('name'), 40)}"
         elif t == "tool.completed":
             self.say(row, clean(p.get("summary"), 160))
-            self.nobody_else()
+            self.nobody_else(event.run_id)
         elif t == "tool.denied":
             self.say(row, f"REFUSED {clean(p.get('name'), 40)}: {clean(p.get('reason'), 160)}")
         elif t == "tool.failed":
-            self.nobody_else()
+            self.nobody_else(event.run_id)
             self.say(row, f"failed {clean(p.get('name'), 40)}: {clean(p.get('error'), 160)}")
         elif t == "approval.requested":
             row.state = "NEEDS YOUR YES"  # short, so that it is never cut off
@@ -196,10 +196,10 @@ class LiveView:
         n = len(self.working)
         return f"{n} agent{'' if n == 1 else 's'} at work" if n else "reading results"
 
-    def nobody_else(self) -> None:
-        """A round is over: what still waits will not start."""
-        for row in self.rows.values():
-            if row.planned and not row.ended:
+    def nobody_else(self, planner: str | None = None) -> None:
+        """A round of this planner is over, or the whole task: what still waits will not start."""
+        for key, row in self.rows.items():
+            if row.planned and not row.ended and (planner is None or key.startswith(f"{planner}/")):
                 row.state, row.ended = "NOT STARTED", True
 
     def review(self, p: dict[str, Any]) -> None:
