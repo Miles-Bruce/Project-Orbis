@@ -12,6 +12,10 @@ file formats, commands or the library API.
 - In a created team, an agent can ask the agent whose work it builds on (`ask_teammate`). That agent answers from its own
   conversation. The trace, `orbis trace --tree`, the live view and the page show the talk. Off unless the policy sets `genesis.max_questions` ([plan](docs/milestone-11.md)).
 - With `genesis.ask_planner`, the agents of a team can also ask the planner who made it, for example what a request means.
+- The page of `orbis open` lists the AI models on your computer, and you choose one for a task with a click. The agent's file
+  stays as it is. Only servers that your policy names are asked, and only on this computer.
+- Before a task starts, the page also says if an AI model can't use the tools that the agent needs, or if it works on another
+  computer, as Ollama's cloud models do.
 
 ### Changed
 

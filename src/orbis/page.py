@@ -357,6 +357,8 @@ class PageService:
                     return Response(200, {"tasks": list_tasks(store)})
                 if request.path == "/api/kit":
                     return Response(200, self.kit.offer())
+                if request.path == "/api/models":
+                    return Response(200, self.kit.models())
                 if (one := _FILE.fullmatch(request.path)) is not None:
                     return self._file(store.get_run(one[1]).run_id, int(one[2]))
                 if (found := _TASK.fullmatch(request.path)) is None:

@@ -17,6 +17,7 @@ from typing import Any
 import pytest
 
 from orbis.contracts import HarnessPolicy
+from orbis.errors import ContractError
 from orbis.harness import Harness
 from orbis.kit import Kit
 from orbis.models.scripted import ScriptedAdapter
@@ -250,6 +251,39 @@ def test_an_example_brings_its_answers_along(tab: Any, server: PageServer) -> No
     task.select_option(label="Write a new task")
     task.select_option("task.yaml")
     assert answers.input_value() == ""  # a person's own choice stays
+
+
+def test_an_installed_ai_model_is_chosen_with_a_click(
+    tab: Any, server: PageServer, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    offered = {
+        "models": [{"name": "ollama/able:4b", "size": 2_500_000_000, "tools": True, "free": True}],
+        "why": "",
+        "here": ["ollama"],
+    }
+    kit = server.service.kit
+    assert kit is not None
+    monkeypatch.setattr(kit, "models", lambda: offered)
+    sent: list[Any] = []
+
+    def prepare(wish: Any) -> Any:
+        sent.append(wish)
+        raise ContractError("that is all this test wants to know")
+
+    monkeypatch.setattr(kit, "prepare", prepare)
+    tab.goto(server.link())
+    tab.get_by_role("button", name="Start a task").click()
+    answers = tab.get_by_label("Who answers for the agent?")
+    tab.locator("option", has_text="able:4b, 2.5 GB (free)").wait_for(state="attached")
+    assert answers.input_value() == "script.yaml"
+    tab.get_by_label("Task", exact=False).first.select_option(label="Write a new task")
+    assert answers.input_value() == "model:ollama/able:4b"  # this agent has no model of its own
+    tab.get_by_text("on your computer does the work. It is free.").wait_for()
+    tab.get_by_label("Task", exact=False).first.select_option("task.yaml")
+    answers.select_option("model:ollama/able:4b")
+    tab.get_by_role("button", name="Check it").click()
+    tab.get_by_text("that is all this test wants to know").wait_for()
+    assert sent == [{"agent": "agent.yaml", "model": "ollama/able:4b", "task": "task.yaml"}]
 
 
 def test_the_line_at_the_bottom_is_on_every_view(tab: Any, server: PageServer) -> None:

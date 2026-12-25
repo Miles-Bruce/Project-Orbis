@@ -31,7 +31,8 @@ async function openStart() {
   const answers = el("small", { id: "answers" });
   // An example brings its answers along, in the same folder. They fit its own task only.
   const beside = (file) => kit.scripts.find((s) => folder(s) === folder(file)) || "";
-  let picked = false;
+  let picked = false, yours = null; // the AI models on this computer, once they are known
+  const MODEL = "model:"; // no file name of a script starts like this
   script.addEventListener("change", () => { picked = true; update(); });
   const goal = el("textarea", { maxlength: 4000 });
   const file = el("input", { type: "text", placeholder: "report.md", maxlength: 300 });
@@ -49,10 +50,32 @@ async function openStart() {
   const update = () => {
     own.hidden = which.value !== NEW;
     const name = kit.agents.find((a) => a.file === agent.value).model;
-    model.textContent = `The agent's own model: ${name}`;
-    if (!picked) script.value = which.value === NEW ? "" : beside(which.value);
-    answers.textContent = script.value ? "Free, and no AI model is needed. Good for a first try. They fit only the task they were written for."
-      : name.startsWith("scripted/") ? "This agent has no AI model of its own." : `A real AI model does the work. ${name} must be set up on this computer. ORBIS looks before it starts.`;
+    const none = name.startsWith("scripted/"), here = yours && yours.models.find((m) => m.name === name || m.name === `${name}:latest`);
+    const gone = none || (yours && !here && yours.here.includes(name.split("/")[0]));
+    model.textContent = none ? "This agent has no AI model of its own" : `The agent's own model: ${name}${!gone ? "" : yours.why ? " (not ready)" : " (not installed)"}`;
+    if (!picked) {
+      script.value = which.value === NEW ? "" : beside(which.value);
+      const able = yours && yours.models.find((m) => m.tools);
+      if (!script.value && gone && able) script.value = MODEL + able.name;
+    }
+    const chosen = script.value.startsWith(MODEL) ? yours.models.find((m) => MODEL + m.name === script.value) : script.value ? null : here;
+    answers.textContent = explain(chosen, name, gone);
+  };
+  const explain = (chosen, name, gone) => {
+    if (chosen) return `A real AI model on your computer does the work.${chosen.free ? " It is free." : ""}${script.value ? " You choose it for this task only. The agent's file stays as it is." : ""}`;
+    if (script.value) return "Free, and no AI model is needed. Good for a first try. They fit only the task they were written for.";
+    if (!gone) return `A real AI model does the work. ${name} must be set up on this computer. ORBIS looks before it starts.`;
+    if (yours && yours.why) return yours.why;
+    if (yours && yours.models.length) return "Choose one of the models on your computer.";
+    if (name.startsWith("scripted/")) return "This agent has no AI model of its own.";
+    return `It isn't on this computer.${name.startsWith("ollama/") ? ` To install it, run: ollama pull ${name.slice(7)}` : ""}`;
+  };
+  const listModels = async () => {
+    try { yours = await ask("/api/models"); } catch { return; } // the check before the start still says what is wrong
+    const size = (m) => (m.size ? `, ${(m.size / 1e9).toFixed(1)} GB` : "");
+    if (yours.models.length) script.append(el("optgroup", { label: "AI models on your computer" }, ...yours.models.map((m) =>
+      el("option", { value: MODEL + m.name }, `${m.name.slice(m.name.indexOf("/") + 1)}${size(m)}${m.free ? " (free)" : ""}${m.tools ? "" : " (can't use tools)"}`))));
+    update();
   };
   which.addEventListener("change", update);
   agent.addEventListener("change", update);
@@ -66,8 +89,10 @@ async function openStart() {
   form.addEventListener("input", () => look.replaceChildren(steps())); // what was checked is no longer what is written
   form.addEventListener("submit", async (event) => {
     event.preventDefault();
+    picked = true; // what is checked stays chosen, also if the list of models arrives later
     look.replaceChildren();
-    const wish = { agent: agent.value, script: script.value };
+    const wish = { agent: agent.value };
+    if (script.value.startsWith(MODEL)) wish.model = script.value.slice(MODEL.length); else wish.script = script.value;
     try {
       if (which.value === NEW) {
         wish.form = { objective: goal.value.trim(), file: file.value.trim(), contains: contains.value.split("\n").map((x) => x.trim()).filter(Boolean), root: root.value, inputs: [] };
@@ -84,6 +109,7 @@ async function openStart() {
     kit.broken.length ? el("details", null, el("summary", null, `Files that can't be used: ${kit.broken.length}`), el("ul", null, ...kit.broken.map((b) => el("li", { class: "text" }, `${b.file}: ${b.why}`)))) : "");
   update();
   settle();
+  listModels();
 }
 
 function plan(p) {
@@ -95,7 +121,7 @@ function plan(p) {
   } }, "Start it");
   return el("section", { class: "box" }, el("h2", null, "This is what will start"),
     el("p", null, `Agent ${p.agent}, ${free ? "with answers written in advance" : `on ${p.model}`}. At most ${number(p.limits.turns)} model turns, ${number(p.limits.tokens)} tokens and ${duration(p.limits.seconds)}. `,
-      el("b", null, free ? "It costs nothing." : `It can cost up to $${p.limits.cost.toFixed(2)}, by the prices in your policy.`)),
+      el("b", null, free || p.free ? "It costs nothing." : `It can cost up to $${p.limits.cost.toFixed(2)}, by the prices in your policy.`)),
     el("p", null, p.tools.length ? `It may use: ${p.tools.join(", ")}.` : "It may use no tools."),
     p.notes.length ? el("ul", null, ...p.notes.map((n) => el("li", null, n))) : "",
     el("details", null, el("summary", null, "The whole task, with its checks"), el("pre", { tabindex: "0" }, p.contract)),
