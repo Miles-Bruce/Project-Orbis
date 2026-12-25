@@ -13,7 +13,8 @@ orbis open my-agent --policy my-agent/policy.yaml
 ```
 
 1. Press **Start a task**. The task is chosen already.
-2. Under "Who answers for the agent?", choose the answers written in advance.
+2. Under "Who answers for the agent?", the answers written in advance are chosen already. If you choose the agent's own AI
+   model instead, ORBIS looks first whether it is installed.
 3. Press **Check it**. You see the whole task, what the agent may use, and the most it can cost.
 4. Press **Start it**. When it is done, press **Show what the agents wrote**, then **Download**.
 
@@ -47,6 +48,8 @@ Then choose it in the form, or write `project: {root: notes}` in the task file. 
 
 ## Good to know
 
+- The links at the bottom of the page (GitHub, Buy me a coffee, X) open in a new tab. Nothing is loaded from there before you
+  click.
 - The address works once. If you closed the page, press Enter in the terminal to open it again.
 - `orbis open` looks for task and agent files in the folder where you run it, or in the one that you name.
 - Tasks that you start with `orbis run` appear on the page too, but ask their questions in their own terminal.

@@ -606,8 +606,9 @@ genesis:
 - **You are asked first.** You see every piece, the full instructions of every new agent, and the most the team can use.
 - **One budget.** It is divided before anyone starts, so a team can't spend more than your task allows.
 - **Questions, if you allow them.** With `max_questions: 2`, an agent can ask the one whose work it builds on, who still
-  knows what it read ([more](docs/milestone-11.md)). Off by default. In a
-  [first test](evaluations/questions/README.md#results) a small real model used it well, on tasks made for it.
+  knows what it read. With `ask_planner: true` it can also ask the planner ([more](docs/milestone-11.md)). Off by default.
+  In a [first test](evaluations/questions/README.md#results) a small real model used questions to teammates well, on tasks
+  made for it. Asking the planner is not tested with a real model yet.
 - **Side by side.** Up to `max_parallel` agents (3, unless you change it) work at the same time. One starts when those it
   needs have passed their checks. It gets their files and a short note from each.
 - **More rounds.** If something failed or is missing, the planner can ask for more agents, for just that part.
@@ -782,6 +783,14 @@ Everyone taking part is expected to follow the [code of conduct](CODE_OF_CONDUCT
 ## Reporting a security problem
 
 Please don't open a public issue. See [SECURITY.md](SECURITY.md) for how to report it privately.
+
+## Follow and support
+
+ORBIS is free and open source, made in India. If it is useful to you:
+
+- a star on [GitHub](https://github.com/Miles-Bruce/Project-Orbis) helps others find it,
+- news about it is on [X (@NavakishorSarma)](https://x.com/NavakishorSarma),
+- and a coffee is always welcome: [buymeacoffee.com/navakishorS](https://buymeacoffee.com/navakishorS).
 
 ## License
 

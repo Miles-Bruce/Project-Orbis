@@ -56,7 +56,7 @@ from .errors import WorkspaceError
 from .memory.agent_tools import MEMORY_TOOLS
 from .paths import within_write_paths
 from .redaction import show_hidden
-from .team import ASK_TEAMMATE, CREATE_TEAM, DELEGATE, Lineage
+from .team import ASK_TEAMMATE, CREATE_TEAM, DELEGATE, PLANNER, Lineage
 from .tools import Tool, ToolContext, ToolOutcome, ToolRegistry, shorter_schema
 from .trace import safe
 
@@ -102,7 +102,7 @@ class Piece(_Form):
         None,
         max_length=68,
         description="An agent that exists: one from the list in your task, or 'new:<name>' for one created "
-        "before. Give either agent or new_agent.",
+        "before. Every piece needs either agent or new_agent.",
     )
     new_agent: NewAgent | None = None
     objective: str = Field(min_length=1, max_length=4000, description="What the agent must achieve.")
@@ -136,8 +136,13 @@ class Piece(_Form):
 
     @model_validator(mode="after")
     def _one_agent(self) -> Piece:
-        if (self.agent is None) == (self.new_agent is None):
-            raise ValueError("give either agent or new_agent")
+        if self.agent is None and self.new_agent is None:
+            raise ValueError(
+                "nobody is named to do this piece. Add new_agent with name, purpose and instructions, or "
+                "agent with the name of an agent that exists"
+            )
+        if self.agent is not None and self.new_agent is not None:
+            raise ValueError("give either agent or new_agent, not both")
         return self
 
 
@@ -240,6 +245,8 @@ def prepare_team(run: _Run, args: TeamInput, plan: RunPlan, ctx: ToolContext) ->
         raise Refused("this run may not create agents")
     pieces = _in_order(args.pieces)
     problems = _Problems()
+    if genesis.ask_planner and any(p.id == PLANNER for p in pieces):
+        problems.append(f"no piece can be called {PLANNER!r}: that is how the agents ask you")
     reviews = len(run.reviews())
     left = access.max_agents - run.tree.runs - reviews
     limits: dict[str, dict[str, Any]] = {}
@@ -586,7 +593,7 @@ def contract(run: _Run, plan: RunPlan, order: PieceOrder, number: int, texts: di
         raise Refused(f"piece {piece.id!r} does not make a valid task: {where}: {problem['msg']}") from None
 
 
-def describe(order: TeamOrder, questions: int = 0) -> tuple[str, ...]:
+def describe(order: TeamOrder, questions: int = 0, ask_planner: bool = False) -> tuple[str, ...]:
     """What a person reads before saying yes: everybody in the team, the full instructions of the new agents,
     and the most it can use. Cleaned for the screen, never shortened."""
 
@@ -594,14 +601,16 @@ def describe(order: TeamOrder, questions: int = 0) -> tuple[str, ...]:
         return safe(text, 1_000_000)
 
     limits = [o.limits for o in order.pieces]
+    others = ["those it comes after"] if any(o.piece.needs for o in order.pieces) else []
+    others += ["the planner"] if ask_planner else []
     lines = [
         "",
         f"A team of {len(order.pieces)} agent(s), round {order.number}. Why: {whole(order.reason)}",
         f"Together they can use at most {sum(p['max_steps'] for p in limits)} model turns, "
         f"{sum(p['max_tokens'] for p in limits):,} tokens and ${sum(p['max_cost_usd'] for p in limits):.4f}.",
         *(
-            [f"Each may ask those it comes after up to {questions} question(s), from its own part of this."]
-            if questions and any(o.piece.needs for o in order.pieces)
+            [f"Each may ask {' and '.join(others)} up to {questions} question(s), from its own part of this."]
+            if questions and others
             else []
         ),
     ]
@@ -833,8 +842,10 @@ def _start(
     task = contract(run, plan, order, team.number, texts)
     child = run.make_child(order.genome, task, lineage, seconds, piece=order.piece.id)
     if run.policy.genesis is not None and run.policy.genesis.max_questions:
-        done = {need: work.children[need].finished_as for need in order.piece.needs}
-        child.teammates = {need: mate for need, mate in done.items() if mate is not None}
+        can_ask = {need: work.children[need].can_answer_as for need in order.piece.needs}
+        if run.policy.genesis.ask_planner:
+            can_ask[PLANNER] = run.can_answer_as
+        child.teammates = {name: mate for name, mate in can_ask.items() if mate is not None}
     run.tree.seen.add(order.fingerprint)
     run.tree.workers.add(order.genome.name)
     work.children[order.piece.id] = child

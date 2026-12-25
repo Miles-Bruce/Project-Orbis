@@ -26,6 +26,7 @@ from .tools import ToolRegistry
 DELEGATE = "delegate"
 CREATE_TEAM = "create_team"  # M8, see orbis.genesis
 ASK_TEAMMATE = "ask_teammate"  # M11, see orbis.questions
+PLANNER = "planner"  # whom agents name to ask the one who made the team; then no piece may be called this
 REVIEW_TOOLS = ("read_file", "write_file")  # all a reviewer gets
 
 
