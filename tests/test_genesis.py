@@ -12,11 +12,13 @@ import pytest
 from orbis.approvals import ApprovalRequest, TerminalApprover
 from orbis.contracts import AgentGenome, HarnessPolicy, load_genome
 from orbis.errors import ContractError
+from orbis.genesis import CreateTeamTool
 from orbis.harness import Harness, RunResult
 from orbis.models import ToolResultsMessage
 from orbis.models.base import ModelRequest, UserMessage
 from orbis.models.scripted import ScriptedAdapter
 from orbis.team import AgentRegistry
+from orbis.tools import shorter_schema
 
 from .conftest import make_genome, make_task
 from .test_delegation import DONE, call, denied, turn, write
@@ -354,6 +356,40 @@ def test_all_mistakes_of_a_plan_are_told_at_once(tmp_path: Path) -> None:
         assert reason.count(expected) == 1, (expected, reason)
     # Not what only follows from another mistake: 'reader' is described, and d's files are known to be wrong.
     assert "this plan has 9 mistakes" in reason and "no agent 'new:reader'" not in reason
+
+
+def test_the_form_is_short_and_still_says_everything() -> None:
+    tool = CreateTeamTool()
+    full, short = tool.Input.model_json_schema(), tool.input_schema()
+    assert len(json.dumps(short)) < 3_700 < 4_400 < len(json.dumps(full))
+    assert "title" not in json.dumps(short) and "null" not in json.dumps(short)
+    for name, form in full["$defs"].items():
+        assert set(form["properties"]) == set(short["$defs"][name]["properties"])
+        assert form.get("required") == short["$defs"][name].get("required")
+        for field, says in form["properties"].items():
+            assert says.get("description") == short["$defs"][name]["properties"][field].get("description")
+    assert short["$defs"]["Piece"]["properties"]["agent"]["type"] == "string"
+    # "or null" is no longer offered, and still accepted.
+    parsed = tool.validate(
+        {"reason": "x", "pieces": [{**piece("a"), "agent": None, "limits": {"steps": None}}]}
+    )
+    assert parsed.pieces[0].agent is None
+
+
+def test_shortening_a_form_keeps_what_matters() -> None:
+    form = {
+        "title": "T",
+        "properties": {
+            "title": {"title": "Title", "type": "string", "default": ""},  # a field that is called title
+            "size": {"anyOf": [{"type": "integer"}, {"type": "string"}, {"type": "null"}], "default": None},
+        },
+    }
+    assert shorter_schema(form) == {
+        "properties": {
+            "title": {"type": "string", "default": ""},
+            "size": {"anyOf": [{"type": "integer"}, {"type": "string"}, {"type": "null"}]},
+        }
+    }
 
 
 def test_a_plan_with_very_many_mistakes_gets_a_short_answer(tmp_path: Path) -> None:

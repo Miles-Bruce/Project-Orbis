@@ -57,7 +57,7 @@ from .memory.agent_tools import MEMORY_TOOLS
 from .paths import within_write_paths
 from .redaction import show_hidden
 from .team import ASK_TEAMMATE, CREATE_TEAM, DELEGATE, PLANNER, Lineage
-from .tools import Tool, ToolContext, ToolOutcome, ToolRegistry
+from .tools import Tool, ToolContext, ToolOutcome, ToolRegistry, shorter_schema
 from .trace import safe
 
 if TYPE_CHECKING:
@@ -90,6 +90,10 @@ class NewAgent(_Form):
     tools: list[str] | None = Field(
         None, min_length=1, max_length=20, description="Default: every tool a created agent may have."
     )
+
+
+class PieceLimits(DelegateLimits):
+    """How much of what you have left this agent may use."""
 
 
 class Piece(_Form):
@@ -125,8 +129,8 @@ class Piece(_Form):
     checks: list[DeliverableCheck] = Field(
         default_factory=list, max_length=20, description="Extra checks on the deliverables."
     )
-    limits: DelegateLimits = Field(
-        default_factory=DelegateLimits,
+    limits: PieceLimits = Field(
+        default_factory=PieceLimits,
         description="This piece's part of the budget. Left out: an equal part of what the others leave.",
     )
 
@@ -161,6 +165,9 @@ class CreateTeamTool(Tool):
     def __init__(self, *, ask_first: bool = True) -> None:
         # A new team is an ordinary sensitive call: no yes from a person, no team.
         self.risk = "sensitive" if ask_first else "low"
+
+    def input_schema(self) -> dict[str, Any]:
+        return shorter_schema(super().input_schema())
 
     def run(self, args: Any, ctx: ToolContext) -> ToolOutcome:
         raise RuntimeError("create_team is run by the harness itself (see handle_call)")
