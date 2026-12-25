@@ -1,0 +1,71 @@
+54 runs with ollama/orbis-eval-16k, each at most 15 minutes and $0.30.
+All together at most $5.00 (estimated from the price table) and 14 hours.
+pilot many one agent 1: failed, 5 of 10 right
+pilot many one agent 2: timed_out, 3 of 10 right
+pilot many one agent 3: timed_out, 4 of 10 right
+pilot many one agent 1: failed, 1 of 10 right
+pilot many one agent 2: timed_out, 1 of 10 right
+pilot many one agent 3: timed_out, 2 of 10 right
+pilot many one agent 1: timed_out, 0 of 10 right
+pilot many one agent 2: timed_out, 0 of 10 right
+pilot many one agent 3: failed, 1 of 10 right
+size for the test: 60 entries
+runs small fixed team 1: succeeded, 1 of 1 right
+runs small created team 1: succeeded, 1 of 1 right
+runs small one agent 1: succeeded, 1 of 1 right
+runs many fixed team 1: failed, 0 of 10 right
+runs many created team 1: timed_out, 0 of 10 right
+runs many one agent 1: timed_out, 0 of 10 right
+runs chain fixed team 1: timed_out, 0 of 10 right
+runs chain created team 1: timed_out, 0 of 10 right
+runs chain one agent 1: timed_out, 0 of 10 right
+runs small created team 2: succeeded, 1 of 1 right
+runs small one agent 2: succeeded, 1 of 1 right
+runs small fixed team 2: succeeded, 1 of 1 right
+runs many created team 2: timed_out, 0 of 10 right
+runs many one agent 2: timed_out, 0 of 10 right
+runs many fixed team 2: timed_out, 0 of 10 right
+runs chain created team 2: failed, 0 of 10 right
+runs chain one agent 2: timed_out, 0 of 10 right
+runs chain fixed team 2: timed_out, 0 of 10 right
+runs small one agent 3: succeeded, 1 of 1 right
+runs small fixed team 3: failed, 0 of 1 right
+runs small created team 3: succeeded, 1 of 1 right
+runs many one agent 3: failed, 0 of 10 right
+runs many fixed team 3: timed_out, 0 of 10 right
+runs many created team 3: timed_out, 0 of 10 right
+runs chain one agent 3: failed, 2 of 10 right
+runs chain fixed team 3: timed_out, 0 of 10 right
+runs chain created team 3: timed_out, 1 of 10 right
+runs small fixed team 4: succeeded, 1 of 1 right
+runs small created team 4: succeeded, 1 of 1 right
+runs small one agent 4: succeeded, 1 of 1 right
+runs many fixed team 4: timed_out, 0 of 10 right
+54 runs with ollama/orbis-eval-16k, each at most 15 minutes and $0.30.
+All together at most $5.00 (estimated from the price table) and 14 hours.
+size for the test: 60 entries
+runs many created team 4: timed_out, 0 of 10 right
+runs many one agent 4: timed_out, 0 of 10 right
+runs chain fixed team 4: timed_out, 0 of 10 right
+runs chain created team 4: timed_out, 0 of 10 right
+runs chain one agent 4: timed_out, 0 of 10 right
+runs small created team 5: succeeded, 1 of 1 right
+runs small one agent 5: succeeded, 1 of 1 right
+runs small fixed team 5: succeeded, 1 of 1 right
+runs many created team 5: timed_out, 0 of 10 right
+runs many one agent 5: timed_out, 0 of 10 right
+runs many fixed team 5: timed_out, 0 of 10 right
+runs chain created team 5: timed_out, 1 of 10 right
+runs chain one agent 5: timed_out, 0 of 10 right
+runs chain fixed team 5: timed_out, 0 of 10 right
+| Task | Who | Passed | Right lines | Turns | Tokens | Est. cost | Seconds | Agents created |
+|---|---|---|---|---|---|---|---|---|
+| small | one agent | 5 of 5 | 5 of 5 | 3 | 3,680 | $0.0000 | 89 | 0 |
+| small | fixed team | 4 of 5 | 4 of 5 | 3 | 6,702 | $0.0000 | 87 | 0 |
+| small | created team | 5 of 5 | 5 of 5 | 4 | 11,393 | $0.0000 | 119 | 0 |
+| many | one agent | 0 of 5 | 0 of 50 | 3 | 28,564 | $0.0000 | 902 | 0 |
+| many | fixed team | 0 of 5 | 0 of 50 | 6 | 47,349 | $0.0000 | 902 | 0 |
+| many | created team | 0 of 5 | 0 of 50 | 8 | 70,041 | $0.0000 | 902 | 0 |
+| chain | one agent | 0 of 5 | 2 of 50 | 4 | 18,112 | $0.0000 | 902 | 0 |
+| chain | fixed team | 0 of 5 | 0 of 50 | 5 | 26,656 | $0.0000 | 902 | 0 |
+| chain | created team | 0 of 5 | 2 of 50 | 3 | 20,451 | $0.0000 | 902 | 0 |
