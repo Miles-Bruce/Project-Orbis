@@ -15,7 +15,7 @@ Where the build stands and how to continue. Updated with every working step.
 | M7, [skills](milestone-7-skills.md), first part | released in v0.6.0 | `main` |
 | Installing with `pip`, from PyPI: [how](releasing.md) | released in [v0.6.1](releases/v0.6.1.md); [on PyPI](https://pypi.org/project/project-orbis/) | `main` |
 | `orbis new`, a first agent of your own | released in v0.6.1 | `main` |
-| M8, agents that create agents: [plan](milestone-8.md) | released in v0.6.1; scripted agents only, no real model yet | `main` |
+| M8, agents that create agents: [plan](milestone-8.md) | released in v0.6.1; [first test with a small real model](../evaluations/genesis/README.md#results) showed no benefit | `main` |
 | M9, a closed box for agents' programs: [plan and status](milestone-9.md) | in v0.7.0; no real model yet; its Python [is published](https://github.com/Miles-Bruce/Project-Orbis/releases/tag/sandbox-python-3.14.11) | `main` |
 | M10, a page in the browser: [plan and status](milestone-10.md) | steps 1 to 3 in v0.7.0; the owner's own try is left | `main` |
 | M11, agents that ask each other: [plan](milestone-11.md) | proposed; steps 1 and 2 built, off by default, scripted agents only | `m11-questions` |

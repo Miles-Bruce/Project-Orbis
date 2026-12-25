@@ -584,8 +584,8 @@ real model, a team and one agent both passed three short tasks, and the team use
 
 ## Agents that create agents
 
-This is new and has been tested with scripted agents only: no real model has planned a team yet.
-The [test for that](evaluations/genesis/README.md) is written.
+This is new, and no benefit is shown yet. In the [first test with a real model](evaluations/genesis/README.md#results), a
+small free one, large tasks failed with and without a team. For small tasks, the planner rightly created nobody.
 
 A *planner* can split a large task, design a specialist for each piece, and have them build on each other's files.
 You decide in the policy what it may do; by default, nobody can create agents.
