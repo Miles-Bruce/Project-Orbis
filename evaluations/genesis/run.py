@@ -172,6 +172,9 @@ def test(
         for n in range(1, PILOT_RUNS + 1):
             if not go("pilot", "one agent", "many", size, n):
                 return out
+    if not any(r["status"] == "succeeded" for r in out["pilot"]):
+        say("stopped: one agent passed no practice run, so the test would be too hard to show a difference")
+        return out
     size = closest_to_half(out["pilot"])
     say(f"size for the test: {size} entries")
     names = list(SIDES)

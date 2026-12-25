@@ -154,10 +154,12 @@ Each step is its own pull request, and useful or testable by itself.
 | 4 | Live view, `orbis agents`, an example that runs free and offline | You can watch it and keep a good agent |
 | 5 | The real test (below) | Whether it is any good |
 
-**Status, 2026-12-24:** steps 0 to 4 are built and tested with scripted models. 3,000 random plans never went over
+**Status, 2026-12-25:** steps 0 to 4 are built and tested with scripted models. 3,000 random plans never went over
 a limit of the root task, and a repeated one came out the same whoever was faster. The first exit test is
-[examples/genesis](../examples/genesis/README.md). Step 5, the real test, is
-[ready to run](../evaluations/genesis/README.md) and waits for the owner to choose a model.
+[examples/genesis](../examples/genesis/README.md). Step 5, the real test, was
+[run once](../evaluations/genesis/README.md#results) with a small free model. **Exit test 3 is not met:** all large tasks
+failed, with one agent, a fixed team and a created team alike, so no benefit is shown and none is ruled out. The planner
+created nobody for the small tasks, as it should. Created teams stay off unless someone turns them on.
 
 A second review found six problems, for example a task that stopped when a file stood where a folder was needed. They
 are fixed, each with a test.
