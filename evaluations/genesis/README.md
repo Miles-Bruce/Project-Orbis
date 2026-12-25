@@ -75,8 +75,8 @@ Turns, tokens and seconds are medians.
   someone turns them on.
 - **The planner knew when not to create anyone.** It did all 5 small tasks alone, as hoped. Being able to create a team
   still cost about 3 times the tokens of one agent, probably because the long form for teams is sent with every turn.
-- **For the large tasks, it rarely got a team going.** It created agents in 3 of 10 runs. In 7 of 10, ORBIS refused at
-  least one of its plans.
+- **For the large tasks, it rarely got a team going.** It created agents in 3 of 10 runs. In 7 of 10, at least one of its
+  plans was refused by ORBIS's rules or didn't fit the form. The test didn't save the reasons.
 - **Time ran out.** 26 of the 31 failed runs ended at the limit of 15 minutes.
 
 **What it doesn't show**
@@ -92,7 +92,8 @@ Turns, tokens and seconds are medians.
 was wrong about all three sides.
 
 **Changed afterwards, for the next test:** the runner stops after a pilot in which nothing passed, instead of going on
-with a test that can't show anything. A next test needs shorter diaries or fewer of them, or a stronger model.
+with a test that can't show anything. It also saves the reason of every refused or failed tool call. A next test needs
+shorter diaries or fewer of them, or a stronger model.
 
 ## How to run it
 
