@@ -121,6 +121,20 @@ def test_the_runner_from_the_pilot_to_the_table(tmp_path: Path) -> None:
         runner.test(out, "scripted/scripted", adapters=model, **{**options, "repeats": 3})
 
 
+def test_it_stops_if_no_practice_run_passed(tmp_path: Path) -> None:
+    said: list[str] = []
+    found = runner.test(
+        tmp_path / "out.json",
+        "scripted/scripted",
+        adapters=lambda *_: writes({"answers.txt": "I don't know.\n"}),
+        repeats=1,
+        limits=LIMITS,
+        budget=100.0,
+        say=said.append,
+    )
+    assert len(found["pilot"]) == 9 and not found["runs"] and "too hard" in said[-1]
+
+
 def test_it_never_starts_a_run_that_could_go_over_the_budget(tmp_path: Path) -> None:
     said: list[str] = []
     model = Perfect()
