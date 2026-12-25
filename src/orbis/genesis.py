@@ -27,6 +27,7 @@ import queue
 import re
 import threading
 import time
+from collections.abc import Iterator
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
@@ -71,6 +72,7 @@ POLL_SECONDS = 0.2
 STOP_SECONDS = 10.0  # how long Ctrl+C waits for agents to stop by themselves
 MIN_STEPS = 2  # one turn to work, one to say it is done
 MAX_INSTRUCTIONS = 4_000
+MAX_PROBLEMS = 12  # of one plan, told at once
 _CONTROL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f-\x9f]")
 _ID = r"^[a-z0-9][a-z0-9-]{0,31}$"
 
@@ -200,6 +202,28 @@ class TeamOrder:
 class _Names:
     known: dict[str, AgentGenome] = field(default_factory=dict)
     new: set[str] = field(default_factory=set)
+    failed: set[str] = field(default_factory=set)  # described in this form, but not allowed
+
+
+class _Problems(list[str]):
+    """Everything wrong with one form. The planner hears all of it at once: every answer costs it a turn."""
+
+    @contextlib.contextmanager
+    def noted(self) -> Iterator[None]:
+        try:
+            yield
+        except Refused as exc:
+            self.append(str(exc))
+
+    def refuse(self) -> None:
+        """Raise what was found, if anything."""
+        found = list(dict.fromkeys(self))
+        if len(found) == 1:
+            raise Refused(found[0])
+        if found:
+            shown = " ".join(f"({n}) {text}." for n, text in enumerate(found[:MAX_PROBLEMS], 1))
+            more = f" And {len(found) - MAX_PROBLEMS} more." if len(found) > MAX_PROBLEMS else ""
+            raise Refused(f"this plan has {len(found)} mistakes. Correct all of them: {shown}{more}")
 
 
 def prepare_team(run: _Run, args: TeamInput, plan: RunPlan, ctx: ToolContext) -> TeamOrder:
@@ -208,34 +232,48 @@ def prepare_team(run: _Run, args: TeamInput, plan: RunPlan, ctx: ToolContext) ->
     if genesis is None or access is None:
         raise Refused("this run may not create agents")
     pieces = _in_order(args.pieces)
+    problems = _Problems()
     if genesis.ask_planner and any(p.id == PLANNER for p in pieces):
-        raise Refused(f"no piece can be called {PLANNER!r}: that is how the agents ask you")
+        problems.append(f"no piece can be called {PLANNER!r}: that is how the agents ask you")
     reviews = len(run.reviews())
     left = access.max_agents - run.tree.runs - reviews
+    limits: dict[str, dict[str, Any]] = {}
     if len(pieces) > left:
         kept = f" ({reviews} more kept for the review)" if reviews else ""
-        raise Refused(
+        problems.append(
             f"{len(pieces)} pieces are too many: {max(0, left)} agent run(s) are left of the "
             f"{access.max_agents} the policy allows for one task{kept}"
         )
-    limits = divide(run, plan, pieces, genesis.max_share)
-    owners = _owners(run, pieces, ctx.workspace)
+    else:
+        with problems.noted():
+            limits = divide(run, plan, pieces, genesis.max_share)
+    owners, unclear = _owners(run, pieces, ctx.workspace, problems)
     names = _Names(dict(run.tree.created))
     orders: list[PieceOrder] = []
     prints: dict[str, str] = {}
     number = run.tree.rounds + 1
     for piece in pieces:
-        genome = _agent(run, plan, piece, names)
-        tools = _tools(run, plan, genome)
-        texts = _texts(piece, pieces, owners, ctx.workspace)
+        genome = _agent(run, plan, piece, names, problems)
+        tools: list[str] = []
+        if genome is not None:
+            with problems.noted():
+                tools = _tools(run, plan, genome)
+        texts: dict[str, str] = {}
+        if not unclear & {piece.id, *piece.needs}:  # else a file could seem to be missing that isn't
+            texts = _texts(piece, pieces, owners, ctx.workspace, problems)
+        if piece.id not in unclear:
+            _checks(piece, owners[piece.id], problems)
+        if problems or genome is None:
+            continue  # nothing will start; only look for more mistakes
         prints[piece.id] = _fingerprint(piece, genome, tools, texts, owners[piece.id], prints)
         # The same request with another budget is allowed: the first may have been too small.
         asked = hash_document([prints[piece.id], piece.limits.model_dump(mode="json", exclude_none=True)])
         if asked in run.tree.seen:
-            raise Refused(
+            problems.append(
                 f"piece {piece.id!r} was already asked for exactly like this (same agent, request, "
                 "files and limits); use that result, or change the request"
             )
+            continue
         order = PieceOrder(
             piece,
             genome,
@@ -246,8 +284,10 @@ def prepare_team(run: _Run, args: TeamInput, plan: RunPlan, ctx: ToolContext) ->
             texts,
             asked,
         )
-        contract(run, plan, order, number, texts)  # a mistake in the form is found now, not halfway
+        with problems.noted():
+            contract(run, plan, order, number, texts)  # a mistake in the form is found now, not halfway
         orders.append(order)
+    problems.refuse()
     if len(set(prints.values())) != len(prints):
         raise Refused("two pieces ask for exactly the same work")
     return TeamOrder(args.reason, number, orders)
@@ -256,14 +296,16 @@ def prepare_team(run: _Run, args: TeamInput, plan: RunPlan, ctx: ToolContext) ->
 def _in_order(pieces: list[Piece]) -> list[Piece]:
     """The pieces so that each comes after all it needs; otherwise in the order they were given."""
     ids = [p.id for p in pieces]
+    problems = _Problems()
     if double := sorted({i for i in ids if ids.count(i) > 1}):
-        raise Refused(f"the piece ids {double} are used more than once")
+        problems.append(f"the piece ids {double} are used more than once")
     for p in pieces:
         if unknown := sorted(set(p.needs) - set(ids)):
-            raise Refused(
+            problems.append(
                 f"piece {p.id!r} needs {unknown}, which are not in this team. Hand over the files of earlier "
                 "teams with `files`"
             )
+    problems.refuse()  # without an order, nothing else can be checked
     ordered: list[Piece] = []
     done: set[str] = set()
     waiting = list(pieces)
@@ -319,57 +361,75 @@ def divide(run: _Run, plan: RunPlan, pieces: list[Piece], share: float) -> dict[
     return parts
 
 
-def _owners(run: _Run, pieces: list[Piece], ws: Workspace) -> dict[str, list[str]]:
-    """Each piece's deliverables, normalised. A path belongs to one piece only."""
+def _owners(
+    run: _Run, pieces: list[Piece], ws: Workspace, problems: _Problems
+) -> tuple[dict[str, list[str]], set[str]]:
+    """Each piece's deliverables, normalised, and the pieces with a mistake in them. A path belongs to one
+    piece only."""
     found: dict[str, list[str]] = {}
     taken: dict[str, str] = {}
+    unclear: set[str] = set()
     for piece in pieces:
-        try:
-            paths = list(dict.fromkeys(ws.relative(p) for p in piece.deliverables))
-        except WorkspaceError as exc:
-            raise Refused(f"piece {piece.id!r}: {exc}") from None
-        for path in paths:
-            key = path.casefold()  # Windows and macOS don't tell A.md from a.md
-            if key.split("/")[0] in (NOTES, REVIEW_FOLDER):
-                raise Refused(f"piece {piece.id!r}: the folder of {path} is kept for ORBIS")
-            if not within_write_paths(path, run.task.write_paths):
-                raise Refused(f"your task does not allow writing {path}, so it can't be a deliverable")
-            for other, owner in taken.items():
-                if key == other:
-                    raise Refused(f"pieces {owner!r} and {piece.id!r} both produce {path}")
-                if key.startswith(other + "/") or other.startswith(key + "/"):
-                    raise Refused(f"{path} of piece {piece.id!r} is both a file and a folder in this team")
-            taken[key] = piece.id
+        paths: list[str] = []
+        for given in piece.deliverables:
+            try:
+                path = ws.relative(given)
+                if path not in paths:
+                    _deliverable(run, piece, path, taken)
+                    paths.append(path)
+            except (WorkspaceError, Refused) as exc:
+                problems.append(f"piece {piece.id!r}: {exc}" if isinstance(exc, WorkspaceError) else str(exc))
+                unclear.add(piece.id)
         found[piece.id] = paths
-    return found
+    return found, unclear
 
 
-def _agent(run: _Run, plan: RunPlan, piece: Piece, names: _Names) -> AgentGenome:
+def _deliverable(run: _Run, piece: Piece, path: str, taken: dict[str, str]) -> None:
+    key = path.casefold()  # Windows and macOS don't tell A.md from a.md
+    if key.split("/")[0] in (NOTES, REVIEW_FOLDER):
+        raise Refused(f"piece {piece.id!r}: the folder of {path} is kept for ORBIS")
+    if not within_write_paths(path, run.task.write_paths):
+        raise Refused(f"your task does not allow writing {path}, so it can't be a deliverable")
+    for other, owner in taken.items():
+        if key == other:
+            raise Refused(f"pieces {owner!r} and {piece.id!r} both produce {path}")
+        if key.startswith(other + "/") or other.startswith(key + "/"):
+            raise Refused(f"{path} of piece {piece.id!r} is both a file and a folder in this team")
+    taken[key] = piece.id
+
+
+def _agent(run: _Run, plan: RunPlan, piece: Piece, names: _Names, problems: _Problems) -> AgentGenome | None:
+    """The agent for a piece. None: it is not allowed, and ``problems`` says why."""
     assert plan.genesis is not None and run.policy.genesis is not None
     if piece.new_agent is None:
         name = str(piece.agent)
         if name.startswith(CREATED):
-            if name not in names.known:
-                raise Refused(f"piece {piece.id!r}: no agent {name!r} was created; describe it in new_agent")
-            return names.known[name]
+            if name not in names.known and name not in names.failed:
+                problems.append(
+                    f"piece {piece.id!r}: no agent {name!r} was created; describe it in new_agent"
+                )
+            return names.known.get(name)
         existing = [n for n, _ in plan.genesis.helpers]
         genome = run.h.agents.get(name) if name in existing else None
         if genome is None:
-            raise Refused(
+            problems.append(
                 f"piece {piece.id!r}: {name!r} is not one of your agents ({', '.join(existing) or 'none'}); "
                 "describe a new one in new_agent"
             )
         return genome
-    new = piece.new_agent
+    new, before_this = piece.new_agent, len(problems)
     for label, text in (("purpose", new.purpose), ("instructions", new.instructions)):
         # A person reads these before they steer a model. Both must see the same.
         if show_hidden(text) != text or _CONTROL.search(text):
-            raise Refused(f"the {label} of {new.name!r} contain hidden characters")
+            problems.append(f"the {label} of {new.name!r} contain hidden characters")
         if found := run.store.redactor.found(text):
-            raise Refused(f"the {label} of {new.name!r} contain {found[0]}")
+            problems.append(f"the {label} of {new.name!r} contain {found[0]}")
     most = plan.genesis.tools
     if extra := sorted(set(new.tools or ()) - set(most)):
-        raise Refused(f"a created agent can't have {extra} here; it can have {list(most)}")
+        problems.append(f"a created agent can't have {extra} here; it can have {list(most)}")
+    if len(problems) > before_this:
+        names.failed.add(CREATED + new.name)
+        return None
     try:
         genome = AgentGenome.model_validate(
             {
@@ -384,13 +444,16 @@ def _agent(run: _Run, plan: RunPlan, piece: Piece, names: _Names) -> AgentGenome
             }
         )
     except ValidationError as exc:
-        raise Refused(f"{new.name!r} is not a valid agent: {exc.errors()[0]['msg']}") from None
+        problems.append(f"{new.name!r} is not a valid agent: {exc.errors()[0]['msg']}")
+        names.failed.add(CREATED + new.name)
+        return None
     before = names.known.get(genome.name)
     if before is not None and before != genome:
-        raise Refused(
+        problems.append(
             f"another agent is already called {new.name!r}; choose a new name, or use that agent again with "
             f"agent: {genome.name}"
         )
+        return None
     if before is None:
         names.known[genome.name] = genome
         names.new.add(genome.name)
@@ -409,31 +472,47 @@ def _tools(run: _Run, plan: RunPlan, genome: AgentGenome) -> list[str]:
     return tools
 
 
-def _texts(piece: Piece, pieces: list[Piece], owners: dict[str, list[str]], ws: Workspace) -> dict[str, str]:
+def _texts(
+    piece: Piece, pieces: list[Piece], owners: dict[str, list[str]], ws: Workspace, problems: _Problems
+) -> dict[str, str]:
     """The planner's own files for one piece, as they are now."""
     coming = {p.casefold(): need for need in piece.needs for p in owners[need]}
     texts: dict[str, str] = {}
     total = 0
-    try:
-        for path in dict.fromkeys(ws.relative(p) for p in piece.files):
+    for given in piece.files:
+        try:
+            path = ws.relative(given)
+            if path in texts:
+                continue
             if path.casefold().split("/")[0] in (NOTES, REVIEW_FOLDER):
-                raise Refused(f"piece {piece.id!r}: the folder of {path} is kept for ORBIS; use another name")
+                raise Refused(f"the folder of {path} is kept for ORBIS; use another name")
             if path.casefold() in coming:
-                raise Refused(
-                    f"piece {piece.id!r} gets {path} from {coming[path.casefold()]!r}, not from you"
-                )
+                raise Refused(f"it gets {path} from {coming[path.casefold()]!r}, not from you")
             data, size = ws.read_bytes(path, max_bytes=MAX_HANDOVER_BYTES + 1)
             total += size
             if total > MAX_HANDOVER_BYTES:
-                raise Refused(f"the files of piece {piece.id!r} are larger than {MAX_HANDOVER_BYTES} bytes")
+                problems.append(f"the files of piece {piece.id!r} are larger than {MAX_HANDOVER_BYTES} bytes")
+                break
             texts[path] = data.decode("utf-8")
-    except WorkspaceError as exc:
-        maker = next((p.id for p in pieces if set(p.deliverables) & set(piece.files)), None)
-        hint = f". If it comes from {maker!r}, name that piece in needs" if maker else ""
-        raise Refused(f"piece {piece.id!r}: {exc}{hint}") from None
-    except UnicodeDecodeError:
-        raise Refused(f"piece {piece.id!r}: only UTF-8 text files can be handed over") from None
+        except Refused as exc:
+            problems.append(f"piece {piece.id!r}: {exc}")
+        except WorkspaceError as exc:
+            maker = next((p.id for p in pieces if given in p.deliverables), None)
+            hint = f". If it comes from {maker!r}, name that piece in needs" if maker else ""
+            problems.append(f"piece {piece.id!r}: {exc}{hint}")
+        except UnicodeDecodeError:
+            problems.append(
+                f"piece {piece.id!r}: {given} is not a UTF-8 text file, so it can't be handed over"
+            )
     return texts
+
+
+def _checks(piece: Piece, deliverables: list[str], problems: _Problems) -> None:
+    for check in piece.checks:
+        if check.path.removeprefix("./") not in deliverables:
+            problems.append(
+                f"piece {piece.id!r}: the check on {check.path} is not on one of its deliverables"
+            )
 
 
 def _sha(text: str) -> str:
@@ -467,9 +546,7 @@ def contract(run: _Run, plan: RunPlan, order: PieceOrder, number: int, texts: di
     piece = order.piece
     checks: list[dict[str, Any]] = [{"type": "file_exists", "path": p} for p in order.deliverables]
     for check in piece.checks:
-        path = check.path.removeprefix("./")
-        if path not in order.deliverables:
-            raise Refused(f"piece {piece.id!r}: the check on {check.path} is not on one of its deliverables")
+        path = check.path.removeprefix("./")  # one of the deliverables, see _checks
         checks.append({"type": "file_contains", "path": path, "text": check.contains})
     requirements = [
         *piece.requirements,
