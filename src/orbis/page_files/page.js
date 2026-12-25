@@ -112,18 +112,35 @@ function drawTasks(tasks) {
   const focus = document.activeElement && document.activeElement.dataset.key;
   document.title = "ORBIS";
   const rows = tasks.map((t) => el("li", null, el("button", { type: "button", "data-key": `task:${t.id}`, click: () => open(t.id) },
-    el("b", { class: toneClass(t.tone) }, t.state),
+    el("i", { class: `dot t-${t.tone}` }),
     el("span", { class: "what" }, el("b", null, t.objective || t.name || t.id), el("span", { class: "soft" }, `${t.name || t.id}, first agent ${t.agent || "unknown"}`)),
-    el("span", { class: "soft" }, when(t.started)))));
-  main.replaceChildren(el("h1", null, "Your tasks"), el("p", { class: "soft" }, "Tasks that you start in a terminal appear here too."),
-    el("p", null, el("button", { type: "button", class: "plain main", "data-key": "new", click: openStart }, "Start a task")),
+    el("span", { class: "end" }, el("b", { class: toneClass(t.tone) }, t.state), el("span", { class: "soft" }, when(t.started))))));
+  const count = (tones) => tasks.filter((t) => tones.includes(t.tone)).length;
+  const sums = [[count(["ask"]), "waiting for you"], [count(["work", "wait"]), "working"], [count(["good"]), "done"], [count(["bad"]), "need a look"]];
+  main.replaceChildren(
+    el("section", { class: "hero" }, orbits(),
+      el("h1", null, "Your tasks"),
+      el("p", null, tasks.length ? "Tasks that you start in a terminal appear here too." : "Give an agent a job, watch it work, and let ORBIS check the result."),
+      tasks.length ? el("ul", { class: "sums" }, ...sums.filter(([n]) => n).map(([n, what]) => el("li", null, el("b", null, number(n)), ` ${what}`))) : "",
+      el("button", { type: "button", class: "plain main", "data-key": "new", click: openStart }, "Start a task")),
     rows.length ? el("ul", { class: "tasks" }, ...rows)
-      : el("div", { class: "box" }, el("h2", null, "No tasks yet"), el("p", null, "Run this in a terminal to see a small team work, free and offline:"), el("pre", null, "orbis demo")));
+      : el("div", { class: "box empty" }, el("h2", null, "No tasks yet"), el("p", null, "Press Start a task. Or run this in a terminal to see a small team work, free and offline:"), el("pre", null, "orbis demo")));
   settle(focus);
 }
 
+// Only a picture: a planet with its agents.
+function orbits() {
+  const svg = shape("svg", { viewBox: "0 0 420 300", "aria-hidden": "true" });
+  for (const [rx, ry] of [[205, 118], [150, 82], [96, 48]]) svg.append(shape("ellipse", { cx: 210, cy: 150, rx, ry, class: "ring" }));
+  svg.append(shape("circle", { cx: 210, cy: 150, r: 34, class: "sun" }), shape("path", { d: "M233 125A34 34 0 1 1 187 175A44 44 0 0 0 233 125Z", class: "shade" }));
+  for (const [cx, cy, r, tone] of [[74, 62, 15, "sky"], [352, 107, 11, "gold"], [138, 189, 9, "mint"], [327, 247, 18, "coral"], [262, 110, 6, "sky"]]) {
+    svg.append(shape("circle", { cx, cy, r, class: tone }), shape("circle", { cx: cx - r * 0.3, cy: cy - r * 0.3, r: r * 0.35, class: "glint" }));
+  }
+  return svg;
+}
+
 function meter(label, used, most, show = number) {
-  const line = el("label", null, most ? `${label}: ${show(used)} of ${show(most)}` : `${label}: ${show(used)}`);
+  const line = el("label", null, `${label}: `, el("b", null, show(used)), most ? ` of ${show(most)}` : "");
   if (most) { const bar = el("progress", { max: most }); bar.value = Math.min(used, most); line.append(bar); }
   return line;
 }
@@ -137,8 +154,9 @@ function drawTask() {
   const now = v.agents.find((a) => a.tone === "ask") || v.agents.find((a) => a.tone === "work" && !a.root) || v.agents[0];
   const agent = v.agents.find((a) => a.id === chosen) || now;
   document.title = `${v.state}: ${v.name || "task"}`;
-  const team = v.agents.length < 2 ? "" : el("section", { class: "below" }, el("h2", null, `All ${v.agents.length} agents`),
+  const team = v.agents.length < 2 ? "" : el("section", { class: "box below" }, el("h2", null, `All ${v.agents.length} agents`),
     el("ul", { class: "agents" }, ...v.agents.map((a) => el("li", null, pick(a, agent, "list", el("span", null, label(a)), el("span", { class: toneClass(a.tone) }, a.state), el("span", { class: "soft" }, `${number(a.tokens)} tokens`))))));
+  const files = changes && changes.dataset.task === v.id && changes.dataset.version === v.version ? changes : changesBox(v);
   main.replaceChildren(
     el("div", { class: "top" },
       el("div", null, el("h1", null, v.objective.length > 160 ? `${v.objective.slice(0, 157)}...` : v.objective || v.name || v.id),
@@ -146,10 +164,9 @@ function drawTask() {
       el("div", { class: "meters" }, meter("Tokens", v.used.tokens, v.limits.tokens), meter("Model turns", v.used.turns, v.limits.turns),
         v.used.cost > 0 ? meter("Cost, at most", v.used.cost, v.limits.cost, (n) => `$${Number(n).toFixed(4)}`) : null)),
     ...v.questions.map((q) => questionBox(v, q)),
-    el("div", { class: "cols" }, el("div", null, map(v, agent), team), el("div", { class: "side" }, stateBox(v), agentBox(v, agent),
+    el("div", { class: "cols" }, el("div", null, map(v, agent), team, files), el("div", { class: "side" }, stateBox(v), agentBox(v, agent),
       el("section", { class: "box" }, el("h2", null, "What happened"),
-        el("ul", { id: "log", tabindex: "0", "aria-label": "What happened, newest first" }, ...[...v.log].reverse().map((l) => el("li", null, el("span", { class: "soft" }, `${clock(l.at)} `), el("b", null, l.who), ` ${l.text}`)))))),
-    changes && changes.dataset.task === v.id && changes.dataset.version === v.version ? changes : changesBox(v));
+        el("ul", { id: "log", tabindex: "0", "aria-label": "What happened, newest first" }, ...[...v.log].reverse().map((l) => el("li", null, el("span", { class: "soft" }, `${clock(l.at)} `), el("b", null, l.who), ` ${l.text}`)))))));
   for (const d of main.querySelectorAll("details")) if (openDetails.includes(d.dataset.key)) d.open = true;
   $("log").scrollTop = logTop;
   settle(focus);
@@ -170,13 +187,14 @@ function stateBox(v) {
   if (v.stopping) return el("section", { class: "box" }, el("h2", null, "Stopping"), el("p", null, "It stops before its next step. What it has written so far stays in its own folder."));
   if (asks) return el("section", { class: "box ask" }, el("h2", null, `${label(asks)} asks you something`), el("p", null, "Please answer in the terminal where you started this task."));
   const first = v.agents[0], checks = first ? first.checks : [];
-  const box = el("section", { class: "box" }, el("h2", { class: toneClass(v.tone) }, v.state));
+  const box = el("section", { class: `box state-${v.tone}` }, el("h2", { class: toneClass(v.tone) }, v.state));
   if (v.finished && checks.length) box.append(el("p", null, `ORBIS checked the result itself: ${checks.filter((c) => c.passed).length} of ${checks.length} checks passed.`));
   if (v.why && v.tone !== "good") box.append(el("p", { class: "text" }, v.why));
   if (v.questions.length) box.append(el("p", null, "Your answer is needed, at the top of this page."));
   if (v.tone === "work") box.append(el("p", null, "Nothing needs you now."));
   if (v.problems.length) box.append(el("p", { class: "bad" }, "The record of this task was changed after it was written:"), el("ul", null, ...v.problems.map((p) => el("li", null, p))));
   else if (v.finished) box.append(el("p", { class: "soft" }, "The record of this task is intact."));
+  if (v.finished && v.tone === "bad") box.append(el("button", { type: "button", class: "plain", "data-key": "again", click: openStart }, "Start another try"));
   return box;
 }
 
@@ -260,7 +278,7 @@ function map(v, agent) {
   };
   for (const a of others) if (a.parent) line(a.parent, a.id, "from", 1);
   for (const a of others) for (const need of a.needs) line(need, a.id, `need${(v.agents.find((x) => x.id === need) || {}).tone === "good" ? " got" : ""}${a.tone === "work" || [a.id, need].includes(agent.id) ? " near" : ""}`, 1.35);
-  const box = el("div", { id: "map", role: "group", "aria-label": "The agents of this task", class: others.length > 9 ? "many" : null }, svg);
+  const box = el("div", { id: "map", role: "group", "aria-label": "The agents of this task", class: others.length > 9 ? "many" : others.length ? null : "one" }, svg);
   for (const a of [root, ...others]) {
     const [x, y] = place.get(a.id);
     const node = pick(a, agent, "map", el("i"), el("span", null, a.piece || a.name), el("span", { class: "state" }, a.state));
@@ -275,7 +293,7 @@ function map(v, agent) {
 
 const CHANGE = { added: "New", modified: "Changed", deleted: "Deleted" };
 function changesBox(v) {
-  const box = el("section", { class: "changes", "data-task": v.id, "data-version": v.version }, el("h2", null, "Files"));
+  const box = el("section", { class: "box changes", "data-task": v.id, "data-version": v.version }, el("h2", null, "Files"));
   const button = el("button", { type: "button", class: "plain", "data-key": "changes", click: async () => {
     button.disabled = true;
     try { button.replaceWith(fileList(v, await ask(`/api/tasks/${v.id}/changes`))); }

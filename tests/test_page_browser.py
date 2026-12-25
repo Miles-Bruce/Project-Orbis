@@ -216,9 +216,43 @@ def test_the_keyboard_alone_is_enough_and_keeps_its_place(tab: Any, server: Page
 def test_an_agent_without_a_model_needs_answers_written_in_advance(tab: Any, server: PageServer) -> None:
     tab.goto(server.link())
     tab.get_by_role("button", name="Start a task").click()
+    tab.get_by_label("Who answers for the agent?").select_option("")
     tab.get_by_role("button", name="Check it").click()
-    tab.get_by_text("has no AI model of its own").wait_for()
+    tab.locator(".look", has_text="has no AI model of its own").wait_for()
     assert tab.get_by_role("button", name="Start it").count() == 0
+
+
+def test_an_example_brings_its_answers_along(tab: Any, server: PageServer) -> None:
+    """The first person who tried the page started its example on an AI model that wasn't installed."""
+    tab.goto(server.link())
+    tab.get_by_role("button", name="Start a task").click()
+    answers = tab.get_by_label("Who answers for the agent?")
+    assert answers.input_value() == "script.yaml"
+    task = tab.get_by_label("Task", exact=False).first
+    task.select_option(label="Write a new task")
+    assert answers.input_value() == ""  # they wouldn't fit
+    task.select_option("task.yaml")
+    assert answers.input_value() == "script.yaml"
+    answers.select_option("")
+    task.select_option(label="Write a new task")
+    task.select_option("task.yaml")
+    assert answers.input_value() == ""  # a person's own choice stays
+
+
+def test_the_line_at_the_bottom_is_on_every_view(tab: Any, server: PageServer) -> None:
+    star = tab.get_by_role("link", name="Star on GitHub")
+    tab.goto(server.link())
+    tab.get_by_role("button", name="Start a task").click()
+    assert star.is_visible()
+    tab.get_by_role("button", name="Check it").click()
+    tab.get_by_role("button", name="Start it").click()
+    tab.wait_for_function(ENDED)
+    assert star.is_visible()
+    tab.get_by_role("button", name="ORBIS").click()
+    tab.locator(".tasks button").wait_for()
+    assert star.is_visible() and star.get_attribute("rel") == "noopener noreferrer"
+    assert tab.get_by_role("link", name="Buy me a coffee").is_visible()
+    assert tab.get_by_role("link", name="Follow on X").is_visible()
 
 
 def test_every_button_has_a_name_and_nothing_scrolls_sideways_on_a_phone(
