@@ -58,6 +58,7 @@ class ToolResult:
 @dataclass(frozen=True)
 class ToolResultsMessage:
     results: tuple[ToolResult, ...]
+    note: str = ""  # from ORBIS itself, so it is kept apart from the results, which are untrusted data
 
 
 Message = UserMessage | AssistantMessage | ToolResultsMessage

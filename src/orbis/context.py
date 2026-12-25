@@ -173,6 +173,29 @@ def wrap_tool_output(tool_name: str, text: str) -> str:
     return f'<tool_output tool="{tool_name}" trust="untrusted">\n{safe}\n</tool_output>'
 
 
+NEARLY_OUT = 3  # turns or tool calls
+
+
+def nearly_out(turns: int, calls: int) -> str:
+    """What an agent hears when few of its turns or tool calls are left; otherwise nothing. A model can't see
+    its limits, and one that keeps trying until the last turn never says that it is done, so its work would
+    not even be checked."""
+    if turns > NEARLY_OUT and calls > NEARLY_OUT:
+        return ""
+    if turns <= 1 or calls <= 0:
+        return (
+            "Note from ORBIS: you can't use tools any more. Reply now with a one-sentence summary. "
+            "Otherwise the task ends without your work being checked."
+        )
+    left = [f"{turns} turns"] if turns <= NEARLY_OUT else []
+    if calls <= NEARLY_OUT:
+        left.append(f"{calls} tool call{'s' if calls > 1 else ''}")
+    return (
+        f"Note from ORBIS: only {' and '.join(left)} left. Finish the deliverables now. Your last turn must "
+        "be the final reply, without tool calls."
+    )
+
+
 def verification_feedback(checks: list[CheckResult], attempt: int, max_attempts: int) -> str:
     failed = [c for c in checks if not c.passed]
     lines = [

@@ -86,7 +86,7 @@ def _request_chars(request: ModelRequest) -> int:
         elif isinstance(msg, AssistantMessage):
             total += len(msg.text) + sum(len(json.dumps(c.arguments)) for c in msg.tool_calls)
         elif isinstance(msg, ToolResultsMessage):
-            total += sum(len(r.content) for r in msg.results)
+            total += sum(len(r.content) for r in msg.results) + len(msg.note)
     return total
 
 

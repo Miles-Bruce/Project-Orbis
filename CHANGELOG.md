@@ -38,6 +38,9 @@ the browser ([plan](docs/milestone-10.md)).
 
 - Long runs are faster: a text that was already checked for secrets is not searched again at every checkpoint. What gets
   redacted is unchanged.
+- An agent now hears when only three turns or tool calls are left, and that its last turn must be the final reply. Before, it
+  couldn't know. In a test with a small real model, agents used up their turns in 22 of 36 runs, 17 of them with
+  a right program that was then never checked. Recordings from older versions replay as before.
 - When a planner's team has several mistakes, ORBIS now names all of them at once, not only the first. With a slow model, each
   extra round could cost minutes.
 - The form for creating a team, which a planner's model reads with every turn, is a fifth shorter. It also no longer says that
