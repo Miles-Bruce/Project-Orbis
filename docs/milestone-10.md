@@ -1,7 +1,7 @@
 # Milestone 10: a page to watch and steer your agents
 
 > Status: **chosen by the owner on 2026-12-24** (D-032). Steps 1 to 3, watching, answering and starting, are
-> built and in `main`. Step 4 is left: a try by the owner.
+> built and published in v0.7.0. The owner tried the page (step 4) and asked for a clearer look, which came with it.
 
 ## Status: step 1, 2026-12-24
 

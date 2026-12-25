@@ -102,7 +102,7 @@ class Piece(_Form):
         None,
         max_length=68,
         description="An agent that exists: one from the list in your task, or 'new:<name>' for one created "
-        "before. Give either agent or new_agent.",
+        "before. Every piece needs either agent or new_agent.",
     )
     new_agent: NewAgent | None = None
     objective: str = Field(min_length=1, max_length=4000, description="What the agent must achieve.")
@@ -136,8 +136,13 @@ class Piece(_Form):
 
     @model_validator(mode="after")
     def _one_agent(self) -> Piece:
-        if (self.agent is None) == (self.new_agent is None):
-            raise ValueError("give either agent or new_agent")
+        if self.agent is None and self.new_agent is None:
+            raise ValueError(
+                "nobody is named to do this piece. Add new_agent with name, purpose and instructions, or "
+                "agent with the name of an agent that exists"
+            )
+        if self.agent is not None and self.new_agent is not None:
+            raise ValueError("give either agent or new_agent, not both")
         return self
 
 

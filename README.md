@@ -783,6 +783,14 @@ Everyone taking part is expected to follow the [code of conduct](CODE_OF_CONDUCT
 
 Please don't open a public issue. See [SECURITY.md](SECURITY.md) for how to report it privately.
 
+## Follow and support
+
+ORBIS is free and open source, made in India. If it is useful to you:
+
+- a star on [GitHub](https://github.com/Miles-Bruce/Project-Orbis) helps others find it,
+- news about it is on [X (@NavakishorSarma)](https://x.com/NavakishorSarma),
+- and a coffee is always welcome: [buymeacoffee.com/navakishorS](https://buymeacoffee.com/navakishorS).
+
 ## License
 
 [Apache License 2.0](LICENSE). Copyright 2026 The Project ORBIS Authors.

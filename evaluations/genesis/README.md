@@ -95,6 +95,22 @@ was wrong about all three sides.
 with a test that can't show anything. It also saves the reason of every refused or failed tool call. A next test needs
 shorter diaries or fewer of them, or a stronger model.
 
+## A look at refused plans, afterwards
+
+On 2026-12-25, 4 practice runs of `many` with the longest diaries, same model and laptop, at most 10 minutes each, with the
+newer version that tells all mistakes of a plan at once and has a shorter form. [Every turn and plan](results/2026-12-25-plans.md).
+Nothing here was counted or compared.
+
+- **All 4 runs ran out of time**, after 3 or 4 finished turns. Three of them never planned a team: they read diaries, and twice
+  the model wrote a long text without using any tool until it was cut off.
+- **The only plan was a sensible split:** ten pieces, one diary each. It didn't fit the form, because no piece said **who**
+  does it. ORBIS answered with the same short sentence ten times.
+- **Changed because of it:** the form says that every piece needs an agent, and the answer says once what to add and where.
+  Whether that helps a small model is not tested.
+
+One plan can't tell why the plans of the test above were refused. It does show that on this laptop the time limit comes before
+the plan: such tasks need a faster model, shorter diaries or more time.
+
 ## How to run it
 
 From the repository's top folder. Without `--yes` it only shows how many runs it would make and what they can cost:

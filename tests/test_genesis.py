@@ -424,6 +424,16 @@ def test_a_form_that_does_not_fit_is_refused(tmp_path: Path, form: dict[str, Any
     assert result.succeeded and "invalid arguments" in events(result, "tool.failed")[0]["error"]
 
 
+def test_a_plan_that_names_nobody_is_told_once_how_to_name_someone(tmp_path: Path) -> None:
+    """The one plan that a small real model made: sensible pieces, but nobody to do them."""
+    g = Genesis(tmp_path)
+    pieces = [{**piece(id_), "new_agent": None} for id_ in ("a", "b", "c")]
+    result = g.run([turn(team(*pieces)), turn(write()), DONE])
+    error = events(result, "tool.failed")[0]["error"]
+    assert "pieces.0, pieces.1, pieces.2: " in error
+    assert error.count("Add new_agent with name, purpose and instructions") == 1
+
+
 # --------------------------------------------------------------------------------- powers and limits
 
 
