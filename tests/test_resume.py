@@ -13,7 +13,7 @@ from typing import Any
 
 import pytest
 
-from orbis import ApprovalRequest, Harness, HarnessPolicy, ScriptedAdapter
+from orbis import ApprovalRequest, Harness, HarnessPolicy, ScriptedAdapter, __version__
 from orbis.cli import main
 from orbis.errors import ResumeRefused
 from orbis.mcp import tool_pin
@@ -329,6 +329,26 @@ def test_resume_needs_the_same_policy(tmp_path: Path) -> None:
     s.crash([{"tool_calls": [WRITE]}, {"text": "x"}], "model.request", step=2)
     other = Harness(state_dir=s.state, policy=HarnessPolicy.model_validate({"max_file_bytes": 1234}))
     with pytest.raises(ResumeRefused, match="same policy"):
+        other.resume(RUN_ID, adapter=ScriptedAdapter([]))
+    other.close()
+
+
+def test_a_run_of_a_version_with_other_prices_is_refused_with_the_real_reason(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    s = Setup(tmp_path)
+    s.crash([{"tool_calls": [WRITE]}, {"text": "x"}], "model.request", step=2)
+    prices = {"some/new-model": {"input_per_mtok": 1.0, "output_per_mtok": 2.0}}
+    newer = Harness(state_dir=s.state, policy=HarnessPolicy.model_validate({"prices": prices}))
+    with pytest.raises(ResumeRefused, match="same policy file"):  # the same ORBIS: someone changed the file
+        newer.resume(RUN_ID, adapter=ScriptedAdapter([]))
+    started_by = __version__
+    monkeypatch.setattr("orbis.harness.__version__", "99.0.0")
+    with pytest.raises(ResumeRefused, match=f"pip install project-orbis=={started_by}"):
+        newer.resume(RUN_ID, adapter=ScriptedAdapter([]))
+    newer.close()
+    other = Harness(state_dir=s.state, policy=HarnessPolicy.model_validate({"max_file_bytes": 1234}))
+    with pytest.raises(ResumeRefused, match="same policy file"):  # more than the prices is different
         other.resume(RUN_ID, adapter=ScriptedAdapter([]))
     other.close()
 

@@ -580,7 +580,8 @@ review can never be a task's only check.
 times as many tokens for the same result. It took fewer (0.45 times) only when each helper could keep a large
 file to itself ([measurements](docs/milestone-4.md#the-comparison-one-agent-or-a-team)). On a small
 real model, a team and one agent both passed three short tasks, and the team used 3 to 4 times the tokens
-([results](evaluations/team/README.md)). Large tasks are not tested with a real model yet.
+([results](evaluations/team/README.md)). Large tasks were too hard for a small model with and without a team
+([results](evaluations/genesis/README.md#results)).
 
 ## Agents that create agents
 
@@ -635,8 +636,8 @@ orbis sandbox install   # the box's Python, 6 MB, compiled from Python's own sou
 orbis sandbox test      # 28 hostile programs try to get out
 ```
 
-It is a strong wall, not a promise, and it has been used with a scripted agent only. How to use it and what it can't do:
-[docs/sandbox.md](docs/sandbox.md). Example: [examples/sandbox/](examples/sandbox/README.md).
+It is a strong wall, not a promise. In a [test with a small real model](evaluations/programs/README.md#results) it didn't help:
+the agent kept testing until its turns ran out. How to use it and what it can't do: [docs/sandbox.md](docs/sandbox.md). Example: [examples/sandbox/](examples/sandbox/README.md).
 
 ## Watch your agents in the browser
 

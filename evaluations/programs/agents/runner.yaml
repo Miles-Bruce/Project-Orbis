@@ -1,0 +1,10 @@
+# The same agent, but it can run its program.
+orbis_genome: "1"
+name: programmer
+version: 0.2.0
+purpose: Writes small Python programs.
+instructions: >
+  Write the program with write_file. Then run it with run_python on the example and on one difficult input, correct the
+  program if it doesn't meet all the requirements, and finish.
+model: {provider: ollama, model: orbis-eval-4b, max_output_tokens: 4000}
+tools: [read_file, write_file, run_python]
