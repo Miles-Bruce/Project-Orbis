@@ -56,7 +56,7 @@ from .errors import WorkspaceError
 from .memory.agent_tools import MEMORY_TOOLS
 from .paths import within_write_paths
 from .redaction import show_hidden
-from .team import CREATE_TEAM, DELEGATE, Lineage
+from .team import ASK_TEAMMATE, CREATE_TEAM, DELEGATE, Lineage
 from .tools import Tool, ToolContext, ToolOutcome, ToolRegistry, shorter_schema
 from .trace import safe
 
@@ -472,7 +472,7 @@ def _agent(run: _Run, plan: RunPlan, piece: Piece, names: _Names, problems: _Pro
 
 def _tools(run: _Run, plan: RunPlan, genome: AgentGenome) -> list[str]:
     """An agent that exists also gets low-risk tools only: several agents can't wait for a person at once."""
-    never = {DELEGATE, CREATE_TEAM, *MEMORY_TOOLS}
+    never = {DELEGATE, CREATE_TEAM, ASK_TEAMMATE, *MEMORY_TOOLS}
     allowed = (set(genome.tools) & set(run.task.allowed_tools)) - never
     if run.policy.allowed_tools is not None:
         allowed &= set(run.policy.allowed_tools)
@@ -591,7 +591,7 @@ def contract(run: _Run, plan: RunPlan, order: PieceOrder, number: int, texts: di
         raise Refused(f"piece {piece.id!r} does not make a valid task: {where}: {problem['msg']}") from None
 
 
-def describe(order: TeamOrder) -> tuple[str, ...]:
+def describe(order: TeamOrder, questions: int = 0) -> tuple[str, ...]:
     """What a person reads before saying yes: everybody in the team, the full instructions of the new agents,
     and the most it can use. Cleaned for the screen, never shortened."""
 
@@ -604,6 +604,11 @@ def describe(order: TeamOrder) -> tuple[str, ...]:
         f"A team of {len(order.pieces)} agent(s), round {order.number}. Why: {whole(order.reason)}",
         f"Together they can use at most {sum(p['max_steps'] for p in limits)} model turns, "
         f"{sum(p['max_tokens'] for p in limits):,} tokens and ${sum(p['max_cost_usd'] for p in limits):.4f}.",
+        *(
+            [f"Each may ask those it comes after up to {questions} question(s), from its own part of this."]
+            if questions and any(o.piece.needs for o in order.pieces)
+            else []
+        ),
     ]
     told: set[str] = set()
     for n, o in enumerate(order.pieces, start=1):
@@ -832,6 +837,9 @@ def _start(
     seconds = min(order.limits["timeout_seconds"], end_by - time.monotonic())
     task = contract(run, plan, order, team.number, texts)
     child = run.make_child(order.genome, task, lineage, seconds, piece=order.piece.id)
+    if run.policy.genesis is not None and run.policy.genesis.max_questions:
+        done = {need: work.children[need].finished_as for need in order.piece.needs}
+        child.teammates = {need: mate for need, mate in done.items() if mate is not None}
     run.tree.seen.add(order.fingerprint)
     run.tree.workers.add(order.genome.name)
     work.children[order.piece.id] = child

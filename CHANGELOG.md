@@ -7,6 +7,11 @@ file formats, commands or the library API.
 
 ## [Unreleased]
 
+### Added
+
+- In a created team, an agent can ask the agent whose work it builds on (`ask_teammate`). That agent answers from its own
+  conversation. The trace, the live view and the page show the talk. Off unless the policy sets `genesis.max_questions` ([plan](docs/milestone-11.md)).
+
 ### Changed
 
 - If a plan for a team doesn't say who does a piece, ORBIS now explains how to say it. A mistake that is in many places of

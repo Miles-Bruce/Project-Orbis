@@ -133,6 +133,17 @@ def _summarize(event: Event) -> str:
     if t == "team.planned":
         pieces = [f"{safe(x.get('id'), 32)} ({safe(x.get('agent'), 40)})" for x in p.get("pieces") or []]
         return f"round {p.get('round')}: {', '.join(pieces)}: {safe(p.get('reason'), 120)}"
+    if t == "question.asked":
+        who = f"{safe(p.get('agent'), 60)}, who did {safe(p.get('piece'), 32)}"
+        return f"to {who}: {safe(p.get('question'), 200)}"
+    if t == "question.answered":
+        said = (
+            f'"{safe(p.get("text"), 200)}"'
+            if p.get("answered")
+            else f"NO ANSWER: {safe(p.get('problem'), 160)}"
+        )
+        tokens = f"{p.get('input_tokens', 0)}+{p.get('output_tokens', 0)}"
+        return f"{safe(p.get('agent'), 60)}: {said}  tokens {tokens}  ${p.get('cost_usd', 0):.4f}"
     if t == "delegation.started":
         piece = f" {safe(p.get('piece'), 32)}" if p.get("piece") else ""
         return (

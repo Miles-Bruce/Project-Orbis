@@ -29,7 +29,8 @@ Read in this order:
 | 7k | [milestone-10.md](milestone-10.md) | The Milestone 10 plan: a page to watch and steer your agents |
 | 7k | [page.md](page.md) | How to use that page |
 | 7k | [sandbox.md](sandbox.md) | How to use that box, what it protects and what not |
-| 7l | [releasing.md](releasing.md) | How a version is published on GitHub and PyPI |
+| 7l | [milestone-11.md](milestone-11.md) | The Milestone 11 plan (accepted): agents that ask each other |
+| 7m | [releasing.md](releasing.md) | How a version is published on GitHub and PyPI |
 | 8 | [decisions.md](decisions.md) | What the owner decided, and when |
 | 9 | [positioning.md](positioning.md) | Who ORBIS is for, how it is used, how it compares, adoption risks (reviewed; §7 partly adopted) |
 

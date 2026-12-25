@@ -192,17 +192,18 @@ class Unpredictable(ScriptedAdapter):
     """A planner that asks for random teams, within the rules or not, and agents that do random things. Each
     has its own source of chance, so what one does doesn't depend on when the others run."""
 
-    def __init__(self, seed: str, child: bool = False) -> None:
+    def __init__(self, seed: str, child: bool = False, asks: bool = False) -> None:
         super().__init__([])
+        self.asks = asks  # agents ask each other questions (M11), within the rules or not
         self.seed, self.rng, self.child = seed, random.Random(seed), child
         self.born: Counter[str | None] = Counter()
 
     def for_child(self, agent: str, piece: str | None = None) -> ScriptedAdapter:
         self.born[piece] += 1
-        return Unpredictable(f"{self.seed}/{self.born[piece]}/{piece}", child=True)
+        return Unpredictable(f"{self.seed}/{self.born[piece]}/{piece}", child=True, asks=self.asks)
 
     def form(self) -> dict[str, Any]:
-        r, ids = self.rng, "abcdefgh"[: self.rng.choice([1, 2, 3, 5, 8])]
+        r, ids = self.rng, "abcdefgh"[: self.rng.choice([2, 3, 4] if self.asks else [1, 2, 3, 5, 8])]
         amounts = {
             "steps": r.choice([1, 3, 1000]),
             "tool_calls": r.choice([0, 2, 1000]),
@@ -222,7 +223,7 @@ class Unpredictable(ScriptedAdapter):
                 piece(
                     i,
                     objective=f"Job {r.randrange(1000)}",
-                    needs=[p for p in pool if r.random() < 0.3],
+                    needs=[p for p in pool if r.random() < (0.7 if self.asks else 0.3)],
                     limits={k: v for k, v in amounts.items() if r.random() < 0.04},
                     **who,
                 )
@@ -234,15 +235,29 @@ class Unpredictable(ScriptedAdapter):
         mine = next((t for t in "abcdefgh" if f"- {t}.txt" in str(request.messages[0])), "out")
         options = [write(f"{mine}.txt", str(r.random())), call("read_file", path="a.txt"), self.form()]
         weights = [6, 1, 1] if self.child else [2, 1, 5]
-        calls = r.choices(options, weights, k=r.choice([0, 1, 1, 2]))
-        self.turns.append(ScriptTurn.model_validate(turn(*calls, output_tokens=r.randrange(1, 900))))
+        if self.asks and self.child:
+            options.append(call("ask_teammate", piece=r.choice("aaaabbbc"), question=f"Why {r.random()}?"))
+            # Most do their work first, or there would be nobody left to ask.
+            weights = [1, 0, 0, 3] if self.requests else [1, 0, 0, 0]
+        some = r.choice([0, 1, 1, 2])
+        if self.asks and self.child:
+            can = any(t.name == "ask_teammate" for t in request.tools)
+            some = 1 if not self.requests else some if can or r.random() < 0.1 else 0
+        calls = r.choices(options, weights, k=some)
+        text = r.choice(["", "Because."]) if self.asks else ""
+        self.turns.append(
+            ScriptTurn.model_validate(turn(*calls, text=text, output_tokens=r.randrange(1, 900)))
+        )
         return super().complete(request, timeout=timeout)
 
 
-def random_team(state: Path, seed: int) -> list[Any]:
+PAID = ("model.response", "question.answered")
+
+
+def random_team(state: Path, seed: int, questions: int = 0) -> list[Any]:
     """Run one, check every limit, and return the events of all its runs."""
     rng = random.Random(seed)
-    most = rng.choice([4, 12, 30])
+    most = 30 if questions else rng.choice([4, 12, 30])
     policy = HarnessPolicy.model_validate(
         {
             "genesis": {
@@ -252,6 +267,7 @@ def random_team(state: Path, seed: int) -> list[Any]:
                 "max_agents": most,
                 "max_parallel": rng.choice([1, 3, 8]),
                 "max_share": rng.choice([0.3, 0.7, 0.99]),
+                "max_questions": questions,
             },
             "team": {"agents": {"writer": "w", "judge": "j"}, "delegates": {"planner": ["writer"]}},
             "prices": {k: {**v, "output_per_mtok": 25} for k, v in PRICES.items()},
@@ -264,21 +280,26 @@ def random_team(state: Path, seed: int) -> list[Any]:
         "max_cost_usd": rng.choice([0.2, 1.9]),
         "max_attempts": 3,
     }
+    if questions:  # room for a talk; the pieces still get small and strange limits
+        limits |= {"max_steps": 50, "max_tool_calls": 90, "max_cost_usd": 1.9}
     g = Genesis(state)
     with Harness(state_dir=state / "random", policy=policy, agents=g.agents) as h:
         h.store._conn.execute("PRAGMA synchronous=OFF")  # faster; nothing here is about crashes
-        result = h.run(planner_task(limits=limits), planner(), adapter=Unpredictable(str(seed)))
+        result = h.run(
+            planner_task(limits=limits), planner(), adapter=Unpredictable(str(seed), asks=questions > 0)
+        )
         assert "internal error" not in result.reason, result.reason
         runs = h.store.list_runs(200)
         all_events = {r.run_id: h.store.events(r.run_id) for r in runs}
         assert all(h.store.verify_chain(run_id).ok for run_id in all_events)
-        assert all(set(r.effective_tools) <= {"read_file", "write_file"} for r in runs[:-1])
+        tools = {"read_file", "write_file", *(["ask_teammate"] if questions else [])}
+        assert all(set(r.effective_tools) <= tools for r in runs[:-1])
         assert all(r.status not in ("running", "created", "verifying") for r in runs)
         compared = everything(h, result)
     assert result.steps <= limits["max_steps"] and result.tool_calls <= limits["max_tool_calls"]
     assert result.total_tokens <= limits["max_tokens"] and result.cost_usd <= limits["max_cost_usd"] + 1e-9
     assert len(all_events) - 1 <= most
-    replies = [e.payload for run in all_events.values() for e in run if e.type == "model.response"]
+    replies = [e.payload for run in all_events.values() for e in run if e.type in PAID]
     assert len(replies) == result.steps
     assert sum(p["input_tokens"] + p["output_tokens"] for p in replies) == result.total_tokens
     assert sum(p["cost_usd"] for p in replies) == pytest.approx(result.cost_usd, abs=1e-4)

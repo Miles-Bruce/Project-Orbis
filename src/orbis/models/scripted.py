@@ -7,6 +7,7 @@ which keeps that interface honest: it cannot quietly grow provider-specific assu
 from __future__ import annotations
 
 import json
+import threading
 import time
 from collections.abc import Callable, Sequence
 from pathlib import Path
@@ -27,6 +28,8 @@ from .base import (
     ToolResultsMessage,
     UserMessage,
 )
+
+_TAKING = threading.Lock()  # agents that work at the same time share one list of turns (M11)
 
 
 class ScriptToolCall(BaseModel):
@@ -51,7 +54,9 @@ class ScriptChild(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
     agent: str
-    piece: str | None = Field(None, description="For a created team (M8): the id of the piece it works on.")
+    piece: str | None = Field(
+        None, description="For a created team (M8): the piece it works on. 'b?1' answers b's first question."
+    )
     turns: list[ScriptTurn] = Field(min_length=1)
 
 
@@ -120,11 +125,12 @@ class ScriptedAdapter(ModelAdapter):
 
     def for_child(self, agent: str, piece: str | None = None) -> ScriptedAdapter:
         # A piece takes the first turns written for its id; any other child takes the next that name none.
-        n = next((i for i, c in enumerate(self.children) if c.piece == piece), None)
-        if n is None:
-            of = f"{agent!r}" + (f" for the piece {piece!r}" if piece else "")
-            raise ModelError(f"the script has no turns for a child run of {of}")
-        script = self.children.pop(n)
+        with _TAKING:
+            n = next((i for i, c in enumerate(self.children) if c.piece == piece), None)
+            if n is None:
+                of = f"{agent!r}" + (f" for the piece {piece!r}" if piece else "")
+                raise ModelError(f"the script has no turns for a child run of {of}")
+            script = self.children.pop(n)
         if script.agent != agent:
             raise ModelError(f"the script's next child run is for {script.agent!r}, not {agent!r}")
         child = ScriptedAdapter(script.turns, on_request=self.on_request)
