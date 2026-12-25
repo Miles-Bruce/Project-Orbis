@@ -1,7 +1,7 @@
 # Milestone 11: agents that ask each other
 
-> Status: **accepted** 2026-12-25 ([D-034](decisions.md)). Steps 1 to 4 are done, and it is off unless you switch it on. Not in a
-> published version yet.
+> Status: **accepted** 2026-12-25 ([D-034](decisions.md)). Steps 1 to 4 are done, and it is off unless you switch it on. Part of
+> v0.8.0.
 
 ## The idea in one minute
 

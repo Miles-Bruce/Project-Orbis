@@ -14,7 +14,7 @@ Quick start::
     print(result.status, result.run_id)
 """
 
-__version__ = "0.7.0"
+__version__ = "0.8.0"
 
 from .approvals import ApprovalDecision, ApprovalRequest, TerminalApprover
 from .contracts import (

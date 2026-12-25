@@ -45,7 +45,8 @@ result is no longer what you were shown, nothing is copied.
 - The form is simple on purpose: one file to make, and texts that must stand in it. For more, write a task file.
 
 Tested in `tests/test_page.py`, and in four browsers in `tests/test_page_browser.py`: from an empty form to the saved file, with
-the mouse and with the keyboard alone. Not tested: a real AI model.
+the mouse and with the keyboard alone. On 2026-12-26 the owner used the
+page with a real AI model for the first time (`qwen3:4b-instruct`, on a laptop): the task passed its 5 checks at the first try.
 
 ## The idea in one minute
 
