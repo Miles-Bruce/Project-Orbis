@@ -157,16 +157,26 @@ function drawTask() {
   const team = v.agents.length < 2 ? "" : el("section", { class: "box below" }, el("h2", null, `All ${v.agents.length} agents`),
     el("ul", { class: "agents" }, ...v.agents.map((a) => el("li", null, pick(a, agent, "list", el("span", null, label(a)), el("span", { class: toneClass(a.tone) }, a.state), el("span", { class: "soft" }, `${number(a.tokens)} tokens`))))));
   const files = changes && changes.dataset.task === v.id && changes.dataset.version === v.version ? changes : changesBox(v);
-  main.replaceChildren(
+  const stage = flowBox(v, agent), above = [
     el("div", { class: "top" },
       el("div", null, el("h1", null, v.objective.length > 160 ? `${v.objective.slice(0, 157)}...` : v.objective || v.name || v.id),
         el("p", { class: "soft" }, el("span", { id: "clock" }), ` Model: ${v.model}.`), stopBox(v)),
       el("div", { class: "meters" }, meter("Tokens", v.used.tokens, v.limits.tokens), meter("Model turns", v.used.turns, v.limits.turns),
         v.used.cost > 0 ? meter("Cost, at most", v.used.cost, v.limits.cost, (n) => `$${Number(n).toFixed(4)}`) : null)),
     ...v.questions.map((q) => questionBox(v, q)),
-    el("div", { class: "cols" }, el("div", null, map(v, agent), team, files), el("div", { class: "side" }, stateBox(v), agentBox(v, agent),
+  ];
+  const below = [trustBox(v),
+    el("div", { class: "cols" }, el("div", null, files, team), el("div", { class: "side" }, stateBox(v), agentBox(v, agent),
       el("section", { class: "box" }, el("h2", null, "What happened"),
-        el("ul", { id: "log", tabindex: "0", "aria-label": "What happened, newest first" }, ...[...v.log].reverse().map((l) => el("li", null, el("span", { class: "soft" }, `${clock(l.at)} `), el("b", null, l.who), ` ${l.text}`)))))));
+        el("ul", { id: "log", tabindex: "0", "aria-label": "What happened, newest first" }, ...[...v.log].reverse().map((l) => el("li", null, el("span", { class: "soft" }, `${clock(l.at)} `), el("b", null, l.who), ` ${l.text}`))))))];
+  // The stage stays where it is in the page: taken out and put back, its movements would begin again.
+  if (stage.parentNode === main) {
+    while (main.firstChild !== stage) main.firstChild.remove();
+    while (stage.nextSibling) stage.nextSibling.remove();
+    stage.before(...above);
+    stage.after(...below);
+  } else main.replaceChildren(...above, stage, ...below);
+  flow.fit();
   for (const d of main.querySelectorAll("details")) if (openDetails.includes(d.dataset.key)) d.open = true;
   $("log").scrollTop = logTop;
   settle(focus);
@@ -174,6 +184,7 @@ function drawTask() {
 }
 function drawClock() {
   if (!view || !$("clock")) return;
+  flow.fit();
   const end = view.finished || (view.tone === "bad" ? null : Date.now() / 1000 - late);
   $("clock").textContent = end ? `Started ${when(view.started)}, ${view.finished ? "took" : "running for"} ${duration(end - view.started)}.` : `Started ${when(view.started)}.`;
 }
@@ -182,18 +193,29 @@ function pick(a, agent, where, ...inside) {
   return el("button", { type: "button", "data-key": `${where}:${a.id}`, "aria-pressed": String(a === agent), click: () => { chosen = a.id; drawTask(); } }, ...inside);
 }
 
+// What a person can rely on, and only what this task's own record says.
+function trustBox(v) {
+  const checks = v.agents[0] ? v.agents[0].checks : [], passed = checks.filter((c) => c.passed).length;
+  const facts = [
+    [checks.length ? `${passed} of ${checks.length} checks passed` : "Not checked yet", "ORBIS checks the result, not the agent.", checks.length && passed < checks.length ? "bad" : ""],
+    [v.problems.length ? "The record was changed" : v.finished ? "The record is intact" : "Every step is recorded", "A later change to the record would show.", v.problems.length ? "bad" : ""],
+    [v.agents.some((a) => a.tone === "ask") ? "A request waits for you" : v.asked ? `${v.approved} of ${v.asked} requests approved` : "No approval was needed", v.asked ? "Risky steps wait for a person." : "Your rules decide what needs one.", ""],
+    [v.saved ? "Saved where you chose" : "Your own files are untouched", v.saved ? v.saved : "Agents work in a copy.", ""],
+  ];
+  return el("ul", { class: "trust", "aria-label": "What you can rely on" }, ...facts.map(([what, why, tone]) => el("li", null, el("b", { class: tone || null }, what), el("span", { class: "soft" }, why))));
+}
+
 function stateBox(v) {
   const asks = v.agents.find((a) => a.tone === "ask" && !v.questions.some((q) => q.run === a.id));
   if (v.stopping) return el("section", { class: "box" }, el("h2", null, "Stopping"), el("p", null, "It stops before its next step. What it has written so far stays in its own folder."));
   if (asks) return el("section", { class: "box ask" }, el("h2", null, `${label(asks)} asks you something`), el("p", null, "Please answer in the terminal where you started this task."));
   const first = v.agents[0], checks = first ? first.checks : [];
   const box = el("section", { class: `box state-${v.tone}` }, el("h2", { class: toneClass(v.tone) }, v.state));
-  if (v.finished && checks.length) box.append(el("p", null, `ORBIS checked the result itself: ${checks.filter((c) => c.passed).length} of ${checks.length} checks passed.`));
+  if (v.finished && checks.length) box.append(el("p", null, `ORBIS checked the result itself: ${checks.filter((c) => c.passed).length} of ${checks.length} checks passed.${v.tone === "good" ? " Look at the files before you use them." : ""}`));
   if (v.why && v.tone !== "good") box.append(el("p", { class: "text" }, v.why));
   if (v.questions.length) box.append(el("p", null, "Your answer is needed, at the top of this page."));
   if (v.tone === "work") box.append(el("p", null, "Nothing needs you now."));
   if (v.problems.length) box.append(el("p", { class: "bad" }, "The record of this task was changed after it was written:"), el("ul", null, ...v.problems.map((p) => el("li", null, p))));
-  else if (v.finished) box.append(el("p", { class: "soft" }, "The record of this task is intact."));
   if (v.finished && v.tone === "bad") box.append(el("button", { type: "button", class: "plain", "data-key": "again", click: openStart }, "Start another try"));
   return box;
 }
@@ -256,43 +278,6 @@ function agentBox(v, a) {
   })));
   const more = (name, text) => text ? el("details", { "data-key": `more:${name}` }, el("summary", null, name), el("p", { class: "text" }, text)) : "";
   box.append(more("Its job", a.root ? [v.objective, ...v.requirements.map((r) => `- ${r}`)].join("\n") : a.job), more("Its instructions", a.instructions), more("What it may use", a.tools.join(", ")));
-  return box;
-}
-
-const SHOWN = 24;
-function map(v, agent) {
-  const root = v.agents.find((a) => a.root) || v.agents[0];
-  let others = v.agents.filter((a) => a !== root);
-  const hidden = Math.max(0, others.length - SHOWN);
-  if (hidden) { // the ones that have ended are the first to go
-    const keep = new Set([...others].sort((a, b) => ["ask", "work", "wait"].includes(b.tone) - ["ask", "work", "wait"].includes(a.tone)).slice(0, SHOWN));
-    others = others.filter((a) => keep.has(a));
-  }
-  const place = new Map([[root.id, [50, 50]]]);
-  others.forEach((a, i) => {
-    const angle = (2 * Math.PI * i) / others.length - Math.PI / 2, ring = others.length > 9 && i % 2 ? 0.62 : 1;
-    place.set(a.id, [50 + 38 * ring * Math.cos(angle), 47 + 36 * ring * Math.sin(angle)]);
-  });
-  const svg = shape("svg", { viewBox: "0 0 100 100", preserveAspectRatio: "none", "aria-hidden": "true" });
-  svg.append(shape("ellipse", { cx: 50, cy: 47, rx: 38, ry: 36 }));
-  const line = (from, to, kind, bend) => {
-    const [a, b] = [place.get(from), place.get(to)];
-    if (!a || !b) return;
-    const middle = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2].map((x) => 50 + (x - 50) * bend);
-    svg.append(shape("path", { d: `M${a[0]} ${a[1]}Q${middle[0]} ${middle[1]} ${b[0]} ${b[1]}`, class: kind }));
-  };
-  for (const a of others) if (a.parent) line(a.parent, a.id, "from", 1);
-  for (const a of others) for (const need of a.needs) line(need, a.id, `need${(v.agents.find((x) => x.id === need) || {}).tone === "good" ? " got" : ""}${a.tone === "work" || [a.id, need].includes(agent.id) ? " near" : ""}`, 1.35);
-  const box = el("div", { id: "map", role: "group", "aria-label": "The agents of this task", class: others.length > 9 ? "many" : others.length ? null : "one" }, svg);
-  for (const a of [root, ...others]) {
-    const [x, y] = place.get(a.id);
-    const node = pick(a, agent, "map", el("i"), el("span", null, a.piece || a.name), el("span", { class: "state" }, a.state));
-    node.className = `t-${a.tone}${a === root ? " root" : ""}`;
-    node.title = label(a);
-    node.style.left = `${x}%`; node.style.top = `${y}%`;
-    box.append(node);
-  }
-  if (hidden) box.append(el("p", null, `${hidden} more in the list below`));
   return box;
 }
 

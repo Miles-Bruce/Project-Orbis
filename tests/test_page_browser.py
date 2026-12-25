@@ -159,6 +159,58 @@ def test_the_talk_of_two_agents_can_be_read_at_both(tab: Any, server: PageServer
         tab.screenshot(path=f"{folder}/talk.png", full_page=True)
 
 
+AT_THE_END = "() => flow && flow.at === flow.total && !flow.playing"
+
+
+def test_a_finished_task_can_be_watched_again(tab: Any, server: PageServer, tmp_path: Path) -> None:
+    run_genesis(tmp_path / "state")
+    tab.goto(server.link())
+    tab.get_by_role("button", name="chair-offers").click()
+    replay = tab.locator('[data-key="replay"]')
+    tab.wait_for_function(AT_THE_END)  # a task that has just run is shown from its beginning
+    tab.evaluate("window.kept = document.querySelector('#map button')")
+    # It goes back to the start, where nobody has been created yet, and the agents then appear one by one.
+    replay.click()
+    tab.wait_for_function("() => document.querySelectorAll('#map .t-later').length === 8")
+    tab.wait_for_function("() => document.querySelectorAll('.comet').length > 0")
+    assert replay.inner_text() == "Pause"
+    replay.click()
+    here = tab.evaluate("flow.at")
+    tab.wait_for_timeout(300)
+    assert replay.inner_text() == "Play" and tab.evaluate("flow.at") == here
+    # Any moment can be chosen, also with the keyboard. The end shows what the task's own record says.
+    tab.get_by_role("slider", name="Go to a moment of this task").focus()
+    tab.keyboard.press("End")
+    assert tab.locator("#map .t-later").count() == 0 and tab.locator("#map button.t-good").count() == 9
+    assert tab.locator(".ticks .yes").count() == 3
+    # Choosing an agent draws the page again, but not the stage: its movements go on.
+    tab.locator("#map").get_by_role("button", name="totals").click()
+    assert tab.evaluate("window.kept === document.querySelector('#map button') && window.kept.isConnected")
+
+
+def test_whoever_wants_no_movement_gets_none(browser: Any, server: PageServer, tmp_path: Path) -> None:
+    run_genesis(tmp_path / "state")
+    context = browser.new_context(reduced_motion="reduce")
+    tab = context.new_page()
+    tab.goto(server.link())
+    tab.get_by_role("button", name="chair-offers").click()
+    tab.locator("#map button").first.wait_for()
+    assert tab.evaluate(AT_THE_END)
+    tab.locator('[data-key="replay"]').click()  # asked for: the steps, but nothing that moves
+    tab.wait_for_function("() => flow.at > 15 && flow.playing")
+    assert tab.evaluate("document.getAnimations().filter((a) => !(a instanceof CSSTransition)).length") == 0
+    assert tab.locator(".comet, .parcel").count() == 0
+    context.close()
+
+
+def test_what_a_person_can_rely_on_stands_on_the_page(tab: Any, server: PageServer, tmp_path: Path) -> None:
+    run_genesis(tmp_path / "state")
+    tab.goto(server.link())
+    tab.get_by_role("button", name="chair-offers").click()
+    for fact in ("3 of 3 checks passed", "The record is intact", "2 of 2 requests approved"):
+        tab.locator(".trust", has_text=fact).wait_for()
+
+
 def test_stopping_takes_two_presses(tab: Any, server: PageServer) -> None:
     server.start(team_job())
     tab.goto(server.link())
@@ -300,6 +352,7 @@ def test_the_line_at_the_bottom_is_on_every_view(tab: Any, server: PageServer) -
     assert star.is_visible() and star.get_attribute("rel") == "noopener noreferrer"
     assert tab.get_by_role("link", name="Buy me a coffee").is_visible()
     assert tab.get_by_role("link", name="Follow on X").is_visible()
+    assert tab.get_by_role("link", name="Contribute").is_visible()
 
 
 def test_every_button_has_a_name_and_nothing_scrolls_sideways_on_a_phone(

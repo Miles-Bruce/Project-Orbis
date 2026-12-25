@@ -16,11 +16,19 @@ file formats, commands or the library API.
   stays as it is. Only servers that your policy names are asked, and only on this computer.
 - Before a task starts, the page also says if an AI model can't use the tools that the agent needs, or if it works on another
   computer, as Ollama's cloud models do.
+- The page shows a task as a moving flow: from the job, through the agents, to ORBIS's checks and the result. You see files
+  and questions travel, and what each agent does right now. A finished task can be played again, or looked at step by step.
+- Below the flow, the page says what you can rely on: checks passed, an untouched record, approvals, and where your files are.
 
 ### Changed
 
 - If a plan for a team doesn't say who does a piece, ORBIS now explains how to say it. A mistake that is in many places of
   an agent's tool call is explained once, with all the places.
+
+### Fixed
+
+- While a team was at work, the live view and the page showed agents that still waited as "Not started", and showed them in
+  the wrong colour when they worked.
 
 ## [0.7.0] - 2026-12-25
 

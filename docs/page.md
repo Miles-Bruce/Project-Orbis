@@ -39,9 +39,14 @@ your computer. Choose one, and it does this one task. The agent's file stays as 
 
 ## What you see
 
-- **The map.** The first agent is in the middle, and each agent that works for it is around it. A sandy line means that one
-  agent needs another's files: dashed while it waits, solid when they are there. Click an agent to read its job, its instructions
-  and its checks.
+- **The flow.** Your job is at one end, the result at the other. Between them are the agents and ORBIS's checks. Whoever needs
+  another agent's files stands further on. Each movement stands for one step in the task's record: a file that is handed
+  over, a question to a teammate and its answer, a check. Click an agent to read its job, its instructions and its checks.
+- **Replay.** Fast tasks are over in a moment, so the picture runs a little behind and shows every step. Afterwards, **Replay**
+  plays the task again, and the slider goes to any moment of it. Waiting times are shortened. Of a task with more than 400
+  steps, only the newest 400 are shown. If your computer is set to reduce motion, nothing moves.
+- **Four facts** below it say what you can rely on: the checks, whether the record of the task is untouched, what was approved,
+  and where the files are.
 - **A yellow box** is a question. Read it to the end. "Yes" allows this one thing, once. No answer in time means no.
 - **Done** means that the checks of the task passed. ORBIS runs them itself. An agent's own "done" doesn't count.
 - **Stop this task** ends it before its next step. It can't go on afterwards.

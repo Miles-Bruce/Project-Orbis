@@ -112,6 +112,9 @@ from that.
 
 Each step is its own pull request, and useful without the next one. The sizes are guesses.
 
+**Added on 2026-12-26, asked for by the owner:** the map became a moving flow with a replay (`src/orbis/flow.py`). The page
+gets one "beat" for each step in the trace and invents none, so the picture can't show what didn't happen.
+
 ## Exit test
 
 1. The owner starts a task, approves a team and saves the result in the page alone, without help.

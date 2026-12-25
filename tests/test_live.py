@@ -86,6 +86,17 @@ def test_it_says_what_each_agent_is_doing(tmp_path: Path) -> None:
     assert {"thinking", "using delegate", "waiting for builder", "using write_file", "being checked"} <= seen
 
 
+def test_waiting_agents_are_not_given_up_when_a_teammate_uses_a_tool() -> None:
+    view = LiveView("t")
+    pieces = [{"id": "a", "agent": "x"}, {"id": "b", "agent": "x", "needs": ["a"]}]
+    view.update(event("team.planned", pieces=pieces))
+    view.update(event("delegation.started", kind="piece", piece="a", agent="x", child_run="r2"))
+    view.update(event("tool.completed", "r2", name="read_file", summary="read"))
+    assert view.rows["r1/b"].state == "waiting for a" and not view.rows["r1/b"].ended
+    view.update(event("tool.completed", name="create_team", summary="round 1: 1 of 2 pieces done"))
+    assert view.rows["r1/b"].state == "NOT STARTED"  # the round is over
+
+
 def test_refusals_and_questions_stand_out() -> None:
     view = LiveView("t")
     view.update(event("run.created", agent="a@1"))

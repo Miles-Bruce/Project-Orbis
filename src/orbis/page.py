@@ -31,6 +31,7 @@ from typing import Any
 from .contracts import HarnessPolicy
 from .desk import Desk, Job
 from .errors import OrbisError, RunNotFound
+from .flow import Flow
 from .harness import Harness
 from .kit import Kit
 from .live import ENDS, LiveView, Row
@@ -52,6 +53,7 @@ FILES = {
     "/": ("index.html", "text/html; charset=utf-8"),
     "/page.css": ("page.css", "text/css; charset=utf-8"),
     "/page.js": ("page.js", "text/javascript; charset=utf-8"),
+    "/flow.js": ("flow.js", "text/javascript; charset=utf-8"),
     "/start.js": ("start.js", "text/javascript; charset=utf-8"),
 }
 _TASK = re.compile(r"/api/tasks/([0-9A-Za-z-]{1,60})(/changes)?(?:\?seen=([0-9A-Za-z_.-]{1,300}))?")
@@ -178,9 +180,10 @@ def show_task(store: Store, run_id: str, seen: str | None = None, desk: Desk | N
     version = ".".join(map(str, parts)) + "".join(f".{q['id'][:8]}" for q in questions)
     if version == seen:
         return {"version": version, "same": True}
-    view = _View()
+    view, flow = _View(), Flow(_face)
     for event in sorted((e for each in events.values() for e in each), key=lambda e: e.ts):
         view.update(event)
+        flow.add(event, view.rows)
     agents = [_agent(key, row, run_id, runs, events) for key, row in view.rows.items()]
     _link(agents, events)
     turns, tokens, cost = view.used()
@@ -207,9 +210,12 @@ def show_task(store: Store, run_id: str, seen: str | None = None, desk: Desk | N
         },
         "agents": agents,
         "questions": questions,
+        "asked": sum(e.type == "approval.requested" for own in events.values() for e in own),
+        "approved": sum(e.type == "approval.granted" for own in events.values() for e in own),
         "stopping": stopping,
         "can_stop": tone in ("work", "ask") and not stopping,
         "log": list(view.log),
+        **flow.story(agents),
         # Only for a task that has ended: until then a trace has no final hash to compare with.
         "saved": next(
             (text(e.payload.get("folder"), 500) for e in events[run_id] if e.type == "run.applied"), ""
@@ -218,18 +224,19 @@ def show_task(store: Store, run_id: str, seen: str | None = None, desk: Desk | N
     }
 
 
+def _face(row: Row) -> tuple[str, str]:
+    """The state in words, and its colour."""
+    word = row.state
+    if row.ended:
+        return _WORDS.get(word, word), "good" if word in _GOOD else "quiet" if word in _QUIET else "bad"
+    tone = "ask" if word == "NEEDS YOUR YES" else "wait" if row.planned else "work"
+    return _WORDS.get(word, word[:1].upper() + word[1:]), tone
+
+
 def _agent(
     key: str, row: Row, root: str, runs: dict[str, RunRecord], events: dict[str, list[Event]]
 ) -> dict[str, Any]:
-    word = row.state
-    if key in runs and _stopped(runs[key]):
-        state, tone = "Interrupted", "bad"
-    elif row.ended:
-        tone = "good" if word in _GOOD else "quiet" if word in _QUIET else "bad"
-        state = _WORDS.get(word, word)
-    else:
-        tone = "ask" if word == "NEEDS YOUR YES" else "wait" if row.planned else "work"
-        state = _WORDS.get(word, word[:1].upper() + word[1:])
+    state, tone = ("Interrupted", "bad") if key in runs and _stopped(runs[key]) else _face(row)
     own = events.get(key, [])
     task, genome = _documents(own)
     checks = next((e.payload.get("checks") for e in reversed(own) if e.type == "verification.result"), None)
@@ -257,6 +264,7 @@ def _agent(
         ],
         "parent": None,
         "needs": [],
+        "round": 0,
         "why": "",
         "created": False,
         "talk": [],
@@ -268,10 +276,12 @@ def _link(agents: list[dict[str, Any]], events: dict[str, list[Event]]) -> None:
     by_id = {a["id"]: a for a in agents}
     for run_id, own in events.items():
         made = {str(e.payload.get("agent")): e.payload for e in own if e.type == "agent.created"}
+        rounds = 0
         place: dict[Any, str] = {}  # a piece of the current round -> the agent that does it
         for e in own:
             p = e.payload
             if e.type == "team.planned":
+                rounds += 1
                 pieces = [x for x in p.get("pieces") or [] if isinstance(x, dict)]
                 place = {x.get("id"): f"{run_id}/{x.get('id')}" for x in pieces}
                 started = {
@@ -284,7 +294,7 @@ def _link(agents: list[dict[str, Any]], events: dict[str, list[Event]]) -> None:
                     agent = by_id.get(place[x.get("id")])
                     if agent is None:
                         continue
-                    agent["parent"] = run_id
+                    agent["parent"], agent["round"] = run_id, rounds
                     agent["needs"] = [place[n] for n in x.get("needs") or [] if n in place]
                     genesis = made.get(str(x.get("agent")))
                     if genesis is not None:
