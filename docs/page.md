@@ -48,7 +48,8 @@ Then choose it in the form, or write `project: {root: notes}` in the task file. 
 
 ## Good to know
 
-- The link at the bottom of the page opens the project on GitHub in a new tab. Nothing is loaded from there before you click.
+- The links at the bottom of the page (GitHub, Buy me a coffee, X) open in a new tab. Nothing is loaded from there before you
+  click.
 - The address works once. If you closed the page, press Enter in the terminal to open it again.
 - `orbis open` looks for task and agent files in the folder where you run it, or in the one that you name.
 - Tasks that you start with `orbis run` appear on the page too, but ask their questions in their own terminal.

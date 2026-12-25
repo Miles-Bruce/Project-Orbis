@@ -251,6 +251,8 @@ def test_the_line_at_the_bottom_is_on_every_view(tab: Any, server: PageServer) -
     tab.get_by_role("button", name="ORBIS").click()
     tab.locator(".tasks button").wait_for()
     assert star.is_visible() and star.get_attribute("rel") == "noopener noreferrer"
+    assert tab.get_by_role("link", name="Buy me a coffee").is_visible()
+    assert tab.get_by_role("link", name="Follow on X").is_visible()
 
 
 def test_every_button_has_a_name_and_nothing_scrolls_sideways_on_a_phone(

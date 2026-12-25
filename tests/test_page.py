@@ -144,7 +144,12 @@ def test_the_page_loads_nothing_from_the_internet_and_never_inserts_markup() -> 
     links = set(
         re.findall(r'<a class="[a-z]+" href="([^"]+)" target="_blank" rel="noopener noreferrer">', everything)
     )
-    assert links == {"https://github.com/Miles-Bruce/Project-Orbis"} and everything.count("<a ") == len(links)
+    assert links == {
+        "https://github.com/Miles-Bruce/Project-Orbis",
+        "https://buymeacoffee.com/navakishorS",
+        "https://x.com/NavakishorSarma",
+    }
+    assert everything.count("<a ") == len(links)
     addresses = set(re.findall(r"https?://[^\s\"'`)]+", everything))
     assert addresses - links == {"http://www.w3.org/2000/svg"}  # a name, not an address that is fetched
     for risky in ("innerHTML", "outerHTML", "insertAdjacentHTML", "document.write", "eval(", "DOMParser"):

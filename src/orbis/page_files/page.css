@@ -15,10 +15,11 @@ header, footer { background: var(--deep); color: #eef7f5; }
 header .wide { display: flex; flex-wrap: wrap; gap: 4px 20px; align-items: center; justify-content: space-between; padding-block: 8px; }
 header span { font-size: 14px; color: #b9d5d1; } .soft { color: var(--soft); font-size: 14px; }
 footer .wide { display: flex; flex-wrap: wrap; gap: 14px 32px; align-items: center; justify-content: space-between; padding-block: 20px; }
-footer p { margin: 0; max-width: 62ch; color: #c9dfdb; } footer b { color: #fff; }
+footer p { margin: 0; max-width: 62ch; color: #c9dfdb; } footer b { color: #fff; } footer .wide > :first-child { flex: 1 1 300px; }
 footer a { display: inline-flex; gap: 9px; align-items: center; min-height: 44px; padding: 8px 18px; border-radius: 10px; font-weight: 600; text-decoration: none; }
-footer .star { background: #fff; color: #0c2224; } footer .coffee { background: var(--gold); color: #2b1c02; } footer a:hover { filter: brightness(.93); }
-footer svg { width: 20px; height: 20px; fill: #e0a21b; } footer .coffee svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+footer .star { background: #fff; color: #0c2224; } footer .coffee { background: var(--gold); color: #2b1c02; }
+footer .follow { padding-inline: 8px; color: #eef7f5; } footer .follow:hover { text-decoration: underline; } footer a:hover { filter: brightness(.93); }
+footer svg { width: 20px; height: 20px; fill: #e0a21b; } footer .follow svg { width: 16px; height: 16px; fill: currentColor; } footer .coffee svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 h1 { font-size: clamp(24px, 3.2vw, 36px); line-height: 1.12; margin: 0; max-width: 34ch; text-wrap: balance; overflow-wrap: anywhere; }
 h2 { font-size: 19px; line-height: 1.25; margin: 0 0 8px; overflow-wrap: anywhere; }
 p { margin: 0 0 10px; overflow-wrap: anywhere; }
