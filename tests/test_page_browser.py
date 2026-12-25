@@ -109,16 +109,30 @@ def test_from_the_form_to_the_saved_file(tab: Any, server: PageServer, tmp_path:
     assert file.read_text(encoding="utf-8") == "hello world"
 
 
+# Notes in the page itself when the first "Yes" button appears and when it can be pressed. Asking from outside
+# would be too late on a slow computer: the button is off for one second only.
+WATCH = """
+window.seen = null;
+new MutationObserver(() => {
+  const yes = [...document.querySelectorAll("button")].find((b) => b.textContent === "Yes, allow this once");
+  if (!yes) return;
+  window.seen ??= { button: yes, at: performance.now(), off: yes.disabled };
+  if (yes === window.seen.button && !yes.disabled) window.seen.after ??= performance.now() - window.seen.at;
+}).observe(document, { subtree: true, childList: true, attributes: true, attributeFilter: ["disabled"] });
+"""
+
+
 def test_a_question_waits_for_a_real_answer(tab: Any, server: PageServer) -> None:
+    tab.add_init_script(WATCH)
     server.start(team_job())
     tab.goto(server.link())
     yes = tab.get_by_role("button", name="Yes, allow this once")
     yes.wait_for()
-    assert yes.is_disabled()  # whoever clicks in the first second hasn't read it
     for key in ("Enter", "Space", "y"):
         tab.keyboard.press(key)
-    tab.wait_for_timeout(1300)
-    assert yes.is_enabled()
+    tab.wait_for_function("() => window.seen?.after !== undefined")
+    # Whoever clicks in the first second hasn't read it. (Browsers may round their clocks a little.)
+    assert tab.evaluate("window.seen.off") and tab.evaluate("window.seen.after") > 900
     assert "Copy numbers exactly" in tab.locator(".question").inner_text()
     for more in (True, False):  # the planner asks for a second team later
         this = tab.locator(f'[data-key="{yes.get_attribute("data-key")}"]')
