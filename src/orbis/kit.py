@@ -7,6 +7,9 @@ could then give itself rights.
 
 Two steps: ``prepare`` checks everything and shows the whole Task Contract; ``take`` hands out exactly what
 was shown, once. So a file that changes in between can't start something else.
+
+A person may also choose another AI model for one task: one that a server of the policy on this
+computer lists. The agent's file stays as it is.
 """
 
 from __future__ import annotations
@@ -22,20 +25,31 @@ from typing import Any
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from .contracts import AgentGenome, HarnessPolicy, InputFile, TaskContract, load_document, parse_document
+from .contracts import (
+    AgentGenome,
+    HarnessPolicy,
+    InputFile,
+    ModelSpec,
+    TaskContract,
+    load_document,
+    parse_document,
+)
 from .desk import Job
 from .errors import ContractError, ModelError, OrbisError
 from .governance import resolve_plan
 from .harness import Harness
 from .models import ScriptedAdapter, create_adapter
 from .models.openai_compat import OpenAICompatAdapter
-from .team import AgentRegistry
+from .pricing import lookup_price
+from .redaction import show_hidden
+from .team import DELEGATE, AgentRegistry
 
 MAX_FILES = 300
 MAX_FOLDERS = 2000  # enough for a project; a whole home folder would take minutes
 MAX_DEPTH = 4
 MAX_BYTES = 2_000_000
 MAX_DRAFTS = 20
+MAX_MODELS = 100
 SKIPPED = {"node_modules", "__pycache__", "venv", "site-packages"}
 KINDS = {"orbis_task:": "tasks", "orbis_genome:": "agents", "orbis_script:": "scripts"}
 
@@ -58,7 +72,8 @@ class Wish(_Sent):
     agent: str
     task: str = ""  # a file of the folder, or
     form: Form | None = None
-    script: str = ""  # answers written in advance, instead of the agent's model
+    script: str = ""  # answers written in advance, instead of the agent's model, or
+    model: str = ""  # another model on this computer, as "provider/model"
 
 
 @dataclass
@@ -125,6 +140,38 @@ class Kit:
             "broken": broken,
         }
 
+    def models(self) -> dict[str, Any]:
+        """The AI models on this computer that the policy allows, and why there may be none."""
+        found: list[dict[str, Any]] = []
+        why: list[str] = []
+        here: list[str] = []  # the providers on this computer, which were asked
+        for provider, endpoint in self.policy.endpoints.items():
+            if provider not in self.policy.allowed_providers:
+                continue
+            try:
+                there = OpenAICompatAdapter(provider, "any", endpoint).installed()
+            except ModelError as exc:
+                why.append(str(exc))
+                here.append(provider)
+                continue
+            if there is None:
+                continue
+            here.append(provider)
+            for model in there:
+                price = lookup_price(self.policy.price_table(), provider, model.name)
+                if not model.chat or model.works_at or price is None or not _is_name(provider, model.name):
+                    continue
+                found.append(
+                    {
+                        "name": f"{provider}/{model.name}",
+                        "size": model.size,
+                        "tools": model.tools,
+                        "free": not any(price),
+                    }
+                )
+        found.sort(key=lambda m: not m["tools"])  # otherwise in the server's order
+        return {"models": found[:MAX_MODELS], "why": " ".join(why), "here": here}
+
     def prepare(self, sent: Any) -> dict[str, Any]:
         """Everything a person should see before a task starts. Raises ContractError if it can't start."""
         try:
@@ -137,6 +184,8 @@ class Kit:
         agent = load_document(_pick(found["agents"], wish.agent, "agent"))
         if not isinstance(agent, AgentGenome):
             raise ContractError(f"{wish.agent} is not an agent")
+        if wish.model:
+            agent = self._with_model(agent, wish)
         if wish.form is not None:
             task = _written(wish.form, agent)
         else:
@@ -158,8 +207,11 @@ class Kit:
             plan = resolve_plan(
                 task, agent, self.policy, harness.registry, provider=provider, model=model, agents=self.agents
             )
+        notes = list(plan.notes)
         if script is None:  # after the policy's own answer, so that no model is asked that it forbids
-            _can_answer(agent, self.policy)
+            notes += _can_answer(agent, self.policy, tools=bool(plan.tools))
+        if wish.model and {DELEGATE, "create_team"} & set(plan.tools):
+            notes.append("You chose the AI model for this agent only. Its helpers use their own.")
         job = Job(task, agent, self.policy, self.agents, (lambda: script) if script is not None else None)
         draft = secrets.token_urlsafe(16)
         with self._lock:
@@ -177,7 +229,8 @@ class Kit:
             "agent": agent.name,
             "model": f"{provider}/{model}",
             "tools": list(plan.tools),
-            "notes": list(plan.notes),
+            "notes": notes,
+            "free": not any(lookup_price(self.policy.price_table(), provider, model) or (1,)),
             "limits": {
                 "turns": plan.limits.max_steps,
                 "tokens": plan.limits.max_tokens,
@@ -186,21 +239,45 @@ class Kit:
             },
         }
 
+    def _with_model(self, agent: AgentGenome, wish: Wish) -> AgentGenome:
+        if wish.script:
+            raise ContractError("choose either an AI model or answers written in advance")
+        if wish.model not in {m["name"] for m in self.models()["models"]}:
+            raise ContractError("choose one of the AI models on this computer")
+        provider, _, name = wish.model.partition("/")
+        limit = agent.model.max_output_tokens
+        return agent.model_copy(
+            update={"model": ModelSpec(provider=provider, model=name, max_output_tokens=limit)}
+        )
+
     def take(self, draft: str) -> Job | None:
         with self._lock:
             return self._drafts.pop(draft, None)
 
 
-def _can_answer(agent: AgentGenome, policy: HarnessPolicy) -> None:
-    """Better now than a failed task a second later."""
+def _can_answer(agent: AgentGenome, policy: HarnessPolicy, *, tools: bool) -> list[str]:
+    """Better now than a failed task a second later. Returns what a person should know about the model."""
     try:
         adapter = create_adapter(agent.model, policy)
-    except (ContractError, ModelError) as exc:
-        why = str(exc)
-    else:
-        why = adapter.trouble() if isinstance(adapter, OpenAICompatAdapter) else ""
-    if why:
-        raise ContractError(why)
+        if not isinstance(adapter, OpenAICompatAdapter):
+            return []
+        if why := adapter.trouble(tools=tools):
+            raise ContractError(why)
+        place = next((m.works_at for m in adapter.installed() or [] if m.name == adapter.model), "")
+    except ModelError as exc:
+        raise ContractError(str(exc)) from None
+    if not place:
+        return []
+    where = f"{adapter.model} works at {show_hidden(place)[:200]}, not on this computer."
+    return [f"{where} What the agent reads is sent there."]
+
+
+def _is_name(provider: str, model: str) -> bool:
+    try:
+        ModelSpec(provider=provider, model=model)
+    except ValidationError:
+        return False
+    return True
 
 
 def _kind(path: Path) -> str | None:

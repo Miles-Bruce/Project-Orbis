@@ -13,8 +13,8 @@ orbis open my-agent --policy my-agent/policy.yaml
 ```
 
 1. Press **Start a task**. The task is chosen already.
-2. Under "Who answers for the agent?", the answers written in advance are chosen already. If you choose the agent's own AI
-   model instead, ORBIS looks first whether it is installed.
+2. Under "Who answers for the agent?", the answers written in advance are chosen already. To see a real AI model at work,
+   choose one of [those on your computer](#a-real-ai-model) instead.
 3. Press **Check it**. You see the whole task, what the agent may use, and the most it can cost.
 4. Press **Start it**. When it is done, press **Show what the agents wrote**, then **Download**.
 
@@ -24,6 +24,18 @@ To see a team that asks you before it starts, from a copy of the repository:
 orbis open examples/genesis/task.yaml --agent examples/genesis/agents/planner.yaml \
   --policy examples/genesis/policy.yaml --script examples/genesis/script.yaml
 ```
+
+## A real AI model
+
+With [Ollama](https://ollama.com) running, the list "Who answers for the agent?" also shows the AI models that are installed on
+your computer. Choose one, and it does this one task. The agent's file stays as it is.
+
+- **No model in the list?** Start Ollama, or install a model, for example with `ollama pull qwen3.5:4b` (about 3.3 GB).
+- **Not every model can use tools,** and most agents need them. The page says so before the start.
+- **Ollama's cloud models are left out,** because they send the task to another computer. If an agent's own file names one, the
+  page says where it works before you start.
+- Your policy decides which servers are asked. The one that `orbis new` writes has Ollama in it already.
+- Small models make mistakes. ORBIS checks the result itself, so a wrong one is not called a success.
 
 ## What you see
 

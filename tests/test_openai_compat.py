@@ -345,6 +345,59 @@ def test_http_errors_are_clear(server: _Server) -> None:
     assert "ollama pull qwen-test" in str(ollama._http_error(404, ""))
 
 
+def test_ollama_tells_more_about_its_models(server: _Server, monkeypatch: pytest.MonkeyPatch) -> None:
+    def adapter(model: str) -> OpenAICompatAdapter:
+        made = OpenAICompatAdapter("ollama", model, _endpoint(server.url))
+        monkeypatch.setattr(made, "_ollama", True)  # known by its port, which a test can't use
+        return made
+
+    listed = {
+        "models": [
+            {"name": "able:4b", "size": 2_500_000_000, "capabilities": ["completion", "tools"]},
+            {"name": "talker:1b", "size": 800_000_000, "capabilities": ["completion", "vision"]},
+            {"name": "finder:latest", "capabilities": ["embedding"]},
+            {
+                "name": "huge:cloud",
+                "remote_host": "https://ollama.com:443",
+                "capabilities": ["completion", "tools"],
+            },
+            {"name": "old:7b", "size": None},
+            {"size": 5},
+        ]
+    }
+    server.reply(listed)
+    able, talker, finder, huge, old = adapter("able:4b").installed() or []
+    assert server.requests[0]["path"].endswith("/api/tags")
+    assert (able.name, able.size, able.chat, able.tools, able.works_at) == (
+        "able:4b",
+        2_500_000_000,
+        True,
+        True,
+        "",
+    )
+    assert (talker.chat, talker.tools, finder.chat, huge.works_at) == (
+        True,
+        False,
+        False,
+        "https://ollama.com:443",
+    )
+    assert old.chat and old.tools  # an older Ollama doesn't say, so the run itself has to tell
+
+    def trouble(model: str, tools: bool) -> str:
+        server.reply(listed)
+        return adapter(model).trouble(tools=tools)
+
+    assert trouble("able:4b", True) == "" == trouble("talker:1b", False)
+    assert "can't use tools" in trouble("talker:1b", True)
+    assert "can't hold a conversation" in trouble("finder", False)
+    gone = trouble("big:9b", True)
+    assert "ollama pull big:9b" in gone and "finder" not in gone
+
+    server.reply({"error": "no such page"}, status=404)  # another program behind the same port
+    server.reply({"data": [{"id": "small:1b"}]})
+    assert [m.name for m in adapter("any").installed() or []] == ["small:1b"]
+
+
 def test_a_missing_model_is_noticed_before_the_start(server: _Server) -> None:
     def trouble(model: str, listed: Any, status: int = 200) -> str:
         server.reply(listed, status=status)

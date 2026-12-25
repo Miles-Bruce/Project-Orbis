@@ -26,7 +26,7 @@ from orbis.desk import Job
 from orbis.errors import OrbisError
 from orbis.harness import Harness, RunResult
 from orbis.kit import Kit
-from orbis.models.openai_compat import OpenAICompatAdapter
+from orbis.models.openai_compat import Installed, OpenAICompatAdapter
 from orbis.models.scripted import ScriptedAdapter
 from orbis.page import FILES, PageServer, _talk, show_task
 from orbis.store import Event, Store
@@ -524,12 +524,7 @@ def test_what_there_is_to_start(desk: Browser, tmp_path: Path) -> None:
     assert [b["file"] for b in offered["broken"]] == ["broken.yaml"]
 
 
-def test_a_model_that_can_not_answer_is_told_before_the_start(
-    desk: Browser, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    agent = AGENT.replace("{provider: scripted, model: scripted}", "{provider: ollama, model: 'big:9b'}")
-    (tmp_path / "tasks" / "agent.yaml").write_text(agent, encoding="utf-8")
-    monkeypatch.setattr(OpenAICompatAdapter, "trouble", lambda self: f"{self.model} isn't installed")
+def allow_ollama(desk: Browser, **more: Any) -> None:
     assert desk.page.service.kit is not None
     desk.page.service.kit.policy = HarnessPolicy.model_validate(
         {
@@ -537,8 +532,76 @@ def test_a_model_that_can_not_answer_is_told_before_the_start(
             "allowed_providers": ["scripted", "ollama"],
             "endpoints": {"ollama": {"kind": "openai_compatible", "base_url": "http://localhost:11434/v1"}},
             "prices": {"ollama/*": {"input_per_mtok": 0, "output_per_mtok": 0}},
+            **more,
         }
     )
+
+
+def test_an_ai_model_of_this_computer_is_chosen_for_one_task(
+    desk: Browser, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    there = [
+        Installed("talker:1b", tools=False),
+        Installed("able:4b", size=5),
+        Installed("finder", chat=False),
+        Installed("huge:cloud", works_at="https://ollama.com"),
+        Installed("a name\u202e"),
+    ]
+    monkeypatch.setattr(OpenAICompatAdapter, "installed", lambda self: there)
+    assert desk.get("/api/models") == {"models": [], "why": "", "here": []}  # the policy names no server
+    wish = {"agent": "agent.yaml", "task": "task.yaml", "model": "ollama/able:4b"}
+    assert desk.post("/api/prepare", wish)[0] == 400
+
+    allow_ollama(desk)
+    offered = desk.get("/api/models")
+    assert offered["here"] == ["ollama"] and offered["why"] == ""
+    assert offered["models"] == [
+        {"name": "ollama/able:4b", "size": 5, "tools": True, "free": True},
+        {"name": "ollama/talker:1b", "size": 0, "tools": False, "free": True},
+    ]
+    before = (tmp_path / "tasks" / "agent.yaml").read_text(encoding="utf-8")
+    status, plan = desk.post("/api/prepare", wish)
+    assert status == 200 and plan["model"] == "ollama/able:4b" and plan["free"] is True
+    assert desk.page.service.kit is not None
+    job = desk.page.service.kit.take(plan["draft"])
+    assert job is not None and job.adapter is None
+    assert (job.agent.model.provider, job.agent.model.model) == ("ollama", "able:4b")
+    assert (tmp_path / "tasks" / "agent.yaml").read_text(encoding="utf-8") == before
+
+    for wrong in (
+        "ollama/other:1b",
+        "ollama/huge:cloud",
+        "ollama/finder",
+        "anthropic/claude-opus-5-5",
+        "able:4b",
+    ):
+        assert desk.post("/api/prepare", {**wish, "model": wrong})[0] == 400
+    assert "can't use tools" in desk.post("/api/prepare", {**wish, "model": "ollama/talker:1b"})[1]["error"]
+    assert desk.post("/api/prepare", {**wish, "script": "deep/script.yaml"})[0] == 400  # one or the other
+
+    allow_ollama(desk, allowed_providers=["scripted"])
+    assert desk.get("/api/models")["models"] == [] and desk.post("/api/prepare", wish)[0] == 400
+
+
+def test_a_model_that_works_elsewhere_is_named_before_the_start(
+    desk: Browser, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    agent = AGENT.replace("{provider: scripted, model: scripted}", "{provider: ollama, model: 'huge:cloud'}")
+    (tmp_path / "tasks" / "agent.yaml").write_text(agent, encoding="utf-8")
+    there = [Installed("huge:cloud", works_at="https://ollama.com")]
+    monkeypatch.setattr(OpenAICompatAdapter, "installed", lambda self: there)
+    allow_ollama(desk)
+    status, plan = desk.post("/api/prepare", {"agent": "agent.yaml", "task": "task.yaml"})
+    assert status == 200 and any("https://ollama.com, not on this computer" in n for n in plan["notes"])
+
+
+def test_a_model_that_can_not_answer_is_told_before_the_start(
+    desk: Browser, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    agent = AGENT.replace("{provider: scripted, model: scripted}", "{provider: ollama, model: 'big:9b'}")
+    (tmp_path / "tasks" / "agent.yaml").write_text(agent, encoding="utf-8")
+    monkeypatch.setattr(OpenAICompatAdapter, "trouble", lambda self, tools: f"{self.model} isn't installed")
+    allow_ollama(desk)
     wish = {"agent": "agent.yaml", "task": "task.yaml"}
     status, answer = desk.post("/api/prepare", wish)
     assert status == 400 and answer["error"] == "big:9b isn't installed"

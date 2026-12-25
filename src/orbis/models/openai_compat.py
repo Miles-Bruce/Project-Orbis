@@ -22,6 +22,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from dataclasses import dataclass
 from typing import Any
 
 from ..contracts import Endpoint
@@ -51,6 +52,29 @@ _FINISH_REASONS: dict[str, StopReason] = {
     "length": "max_tokens",
     "content_filter": "refusal",
 }
+
+
+@dataclass(frozen=True)
+class Installed:
+    """A model that a server lists. What the server doesn't say is taken as good: the run itself will tell."""
+
+    name: str
+    size: int = 0  # bytes on the disk, 0 if unknown
+    chat: bool = True
+    tools: bool = True
+    works_at: str = ""  # another computer that does the work, for example Ollama's cloud
+
+
+def _from_ollama(model: dict[str, Any]) -> Installed:
+    size, can = model.get("size"), model.get("capabilities") or []
+    known = isinstance(can, list) and bool(can)  # older versions of Ollama don't say
+    return Installed(
+        model["name"],
+        size=size if isinstance(size, int) else 0,
+        chat=not known or "completion" in can,
+        tools=not known or "tools" in can,
+        works_at=str(model.get("remote_host") or ""),
+    )
 
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -188,36 +212,61 @@ class OpenAICompatAdapter(ModelAdapter):
             return ModelError(message.strip())
         return ModelError(f"the model server returned HTTP {status}: {snippet}")
 
-    def trouble(self) -> str:
-        """Why a model on this computer can't answer, asked before a task starts. "" if it can, and also if
-        nobody can tell: another computer's server is never asked, and not every server lists its models."""
-        if urllib.parse.urlsplit(self.url).hostname not in ("localhost", "127.0.0.1", "::1"):
-            return ""
+    def installed(self) -> list[Installed] | None:
+        """The models of a server on this computer, in its own order. None if nobody can tell: another
+        computer's server is never asked, and not every server lists its models. ModelError if the server
+        isn't running."""
+        base = self.endpoint.base_url.rstrip("/")
+        if urllib.parse.urlsplit(base).hostname not in ("localhost", "127.0.0.1", "::1"):
+            return None
+        if self._ollama and base.endswith("/v1"):  # Ollama's own list says more
+            listed = self._list(base.removesuffix("/v1") + "/api/tags", "models", "name")
+            if listed is not None:
+                return [_from_ollama(m) for m in listed]
+        listed = self._list(base + "/models", "data", "id")
+        return None if listed is None else [Installed(m["id"]) for m in listed]
+
+    def _list(self, url: str, key: str, name: str) -> list[dict[str, Any]] | None:
         request = urllib.request.Request(  # noqa: S310 (http or https only, by the policy's schema)
-            self.endpoint.base_url.rstrip("/") + "/models",
-            headers={"Authorization": f"Bearer {self._key}"} if self._key else {},
+            url, headers={"Authorization": f"Bearer {self._key}"} if self._key else {}
         )
         try:
             with self._opener.open(request, timeout=LOOK_SECONDS) as resp:
-                listed = json.loads(resp.read(MAX_RESPONSE_BYTES))["data"]
-            names = {str(m["id"]) for m in listed}
+                listed = json.loads(resp.read(MAX_RESPONSE_BYTES))[key]
+            models = [m for m in listed if isinstance(m, dict) and isinstance(m.get(name), str)]
+            return models if models or not listed else None  # an answer in another form says nothing
         except urllib.error.HTTPError:
-            return ""
+            return None
         except OSError as exc:
             if not isinstance(getattr(exc, "reason", exc), ConnectionRefusedError):
-                return ""
-            what = "Ollama" if self._ollama else f"The program for {self.model}"
-            return f"{what} isn't running on this computer. Start it, then try again."
+                return None
+            what = "Ollama" if self._ollama else f"The program for the AI models of {self.provider}"
+            raise ModelError(f"{what} isn't running on this computer. Start it, then try again.") from None
         except (ModelError, ValueError, KeyError, TypeError):
+            return None
+
+    def trouble(self, *, tools: bool = False) -> str:
+        """Why a model on this computer can't do the work, asked before a task starts. "" if it can, and
+        also if nobody can tell. ``tools`` says that the agent needs them."""
+        try:
+            there = self.installed()
+        except ModelError as exc:
+            return str(exc)
+        if there is None:
             return ""
-        if not names & {self.model, f"{self.model}:latest"}:
+        mine = next((m for m in there if m.name in (self.model, f"{self.model}:latest")), None)
+        if mine is None:
             why = f"The AI model {self.model} isn't installed on this computer."
             if self._ollama:
                 why += f" To install it, run: ollama pull {self.model}"
-            if names:
-                there = ", ".join(sorted(show_hidden(n)[:60] for n in names)[:5])
-                why += f"\nInstalled here: {there}. To use one, name it as the model in the agent's file."
-            return why
+            names = sorted(show_hidden(m.name)[:60] for m in there if m.chat)
+            return f"{why}\nInstalled here: {', '.join(names[:5])}." if names else why
+        if not mine.chat:
+            return f"The AI model {self.model} can't hold a conversation, so no agent can use it."
+        if tools and not mine.tools:
+            return (
+                f"The AI model {self.model} can't use tools, and this agent needs them. Choose another one."
+            )
         return ""
 
     # ------------------------------------------------------------------------------ response
