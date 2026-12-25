@@ -19,14 +19,14 @@ decided something. It answers once, in text; it can't use a tool or change its f
 from __future__ import annotations
 
 import time
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any
 
 from pydantic import Field
 
 from .context import wrap_tool_output
-from .contracts import AgentGenome, HarnessPolicy
+from .contracts import CREATED, AgentGenome, HarnessPolicy
 from .delegation import MAX_SUMMARY_CHARS, Refused, _Form
 from .errors import ContractError, ModelError, ReplayDiverged
 from .models import (
@@ -116,9 +116,12 @@ def ask(
     """Put the question to the agent. Raises Refused, with a reason, before anything is paid for."""
     genesis = run.policy.genesis
     most = genesis.max_questions if genesis is not None else 0
-    mate = run.teammates.get(args.piece)
-    if mate is None:
-        raise Refused(f"you can ask only {sorted(run.teammates)}")
+    called = _piece_called(args.piece, run.teammates)
+    if called is None:
+        raise Refused(
+            f"you can ask only {sorted(run.teammates)}. Give one of these as piece, letter by letter"
+        )
+    mate, args = run.teammates[called], args.model_copy(update={"piece": called})
     if run.questions >= most:
         raise Refused(f"you have asked {most} question(s), the most the policy allows")
     limits = plan.limits
@@ -191,6 +194,20 @@ def ask(
         {**who, "answered": bool(text), "text": text, **({"problem": problem} if problem else {}), **used},
     )
     return ToolOutcome(text, f"{args.piece} answered") if text else _nothing(args.piece)
+
+
+def _piece_called(name: str, teammates: Mapping[str, Teammate]) -> str | None:
+    """The piece that an agent means. A real model wrote the name of the agent or of its note (``read.txt``)
+    instead of the piece's id. That is accepted if it can mean only one of those it may ask."""
+    if name in teammates:
+        return name
+    note = name.removeprefix("orbis-notes/").removesuffix(".txt")
+    meant = {
+        piece
+        for piece, mate in teammates.items()
+        if note == piece or name in (mate.genome.name, mate.genome.name.removeprefix(CREATED))
+    }
+    return meant.pop() if len(meant) == 1 else None
 
 
 def _nothing(piece: str) -> ToolOutcome:

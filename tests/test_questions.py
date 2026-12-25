@@ -163,6 +163,27 @@ def test_only_agents_it_builds_on_can_be_asked(tmp_path: Path) -> None:
     assert "only ['a']" in refusal_of(asking(tmp_path), form, wrong, OUT)
 
 
+@pytest.mark.parametrize("name", ["new:reader", "reader", "a.txt", "orbis-notes/a.txt"])
+def test_a_teammate_can_be_called_by_the_name_of_its_agent_or_note(tmp_path: Path, name: str) -> None:
+    g = asking(tmp_path)
+    question = turn(call("ask_teammate", piece=name, question="Which year is it from?"))
+    result = g.run([FORM, DONE], [works("a"), works("out", question, OUT), answer()])
+    assert result.succeeded, result.reason
+    asked = [e.payload for e in asker(g, result) if e.type == "question.asked"]
+    assert [e["piece"] for e in asked] == ["a"]
+
+
+@pytest.mark.parametrize("name", ["new:reader", "reader", "A", "a/b", "out", "", "a.txt.txt"])
+def test_a_name_that_fits_two_teammates_or_none_is_refused(tmp_path: Path, name: str) -> None:
+    g = asking(tmp_path)
+    form = turn(team(piece("a"), piece("b", agent="new:reader"), piece("out", needs=["a", "b"])))
+    wrong = turn(call("ask_teammate", piece=name, question="Hello?"))
+    result = g.run([form, DONE], [works("a"), works("b"), works("out", wrong, OUT)])
+    assert result.succeeded, result.reason
+    denied = [e.payload["reason"] for e in asker(g, result) if e.type == "tool.denied"]
+    assert len(denied) == 1 and "Give one of these as piece" in denied[0]
+
+
 def test_an_agent_that_builds_on_nobody_has_no_such_tool(tmp_path: Path) -> None:
     form = turn(team(piece("a"), piece("out")))
     assert "is not permitted" in refusal_of(asking(tmp_path), form, ASKED, OUT)
