@@ -7,6 +7,13 @@ file formats, commands or the library API.
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-26
+
+Release notes: [docs/releases/v0.8.0.md](docs/releases/v0.8.0.md).
+
+Milestone 11, agents that ask each other ([plan](docs/milestone-11.md)), and a page that shows agents at work as a moving flow
+([guide](docs/page.md)).
+
 ### Added
 
 - In a created team, an agent can ask the agent whose work it builds on (`ask_teammate`). That agent answers from its own
@@ -357,7 +364,8 @@ Release notes: [docs/releases/v0.3.0.md](docs/releases/v0.3.0.md).
 - The trace is tamper-evident, not tamper-proof. Evidence bundles are not signed.
 - Not on PyPI; install from GitHub.
 
-[Unreleased]: https://github.com/Miles-Bruce/Project-Orbis/compare/v0.7.0...HEAD
+[Unreleased]: https://github.com/Miles-Bruce/Project-Orbis/compare/v0.8.0...HEAD
+[0.8.0]: https://github.com/Miles-Bruce/Project-Orbis/releases/tag/v0.8.0
 [0.7.0]: https://github.com/Miles-Bruce/Project-Orbis/releases/tag/v0.7.0
 [0.6.1]: https://github.com/Miles-Bruce/Project-Orbis/releases/tag/v0.6.1
 [0.6.0]: https://github.com/Miles-Bruce/Project-Orbis/releases/tag/v0.6.0

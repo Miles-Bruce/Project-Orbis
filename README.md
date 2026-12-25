@@ -647,8 +647,9 @@ the agent kept testing until its turns ran out. How to use it and what it can't 
 orbis open
 ```
 
-A page opens with your tasks: which agents work on what, who waits for whose files, the checks and the results. Only your own
-computer can open it, and nothing is sent anywhere. Start a task with it, and you answer the agents' questions there too:
+A page opens with your tasks. Each one is a moving flow, from the job through the agents to ORBIS's checks and the result, and
+you can replay it afterwards. With [Ollama](https://ollama.com), you also choose a free AI model there with a click. Only your own
+computer can open the page, and ORBIS sends nothing anywhere. Start a task with it, and you answer the agents' questions there too:
 
 ```bash
 orbis open examples/genesis/task.yaml --agent examples/genesis/agents/planner.yaml \
