@@ -7,10 +7,17 @@
 <link rel="stylesheet" href="/page.css">
 </head>
 <body>
-<header><button id="home" type="button">ORBIS</button><span>Only on this computer.</span></header>
+<header><div class="wide">
+<button id="home" type="button"><svg viewBox="0 0 48 48" aria-hidden="true"><ellipse class="back" cx="24" cy="24" rx="22" ry="8"/><circle cx="24" cy="24" r="12"/><path class="front" d="M3.300 28.800A22 8 0 0 0 44.700 19.200"/><circle class="moon" cx="41" cy="14" r="3.500"/></svg>ORBIS</button>
+<span>Runs only on this computer</span>
+</div></header>
 <p id="notice" role="status" hidden></p>
 <main id="main"><p>Loading your tasks</p></main>
 <noscript><p>This page needs JavaScript.</p></noscript>
+<footer><div class="wide">
+<p><b>ORBIS is free and open source, made in India.</b> If it is useful to you, a star helps others find it.</p>
+<p class="row"><a class="star" href="https://github.com/Miles-Bruce/Project-Orbis" target="_blank" rel="noopener noreferrer"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.500l2.900 6.100 6.600.9-4.800 4.600 1.200 6.700L12 17.600l-5.900 3.200 1.200-6.700L2.500 9.500l6.600-.9z"/></svg>Star on GitHub</a></p>
+</div></footer>
 <script src="/start.js"></script>
 <script src="/page.js"></script>
 </body>
