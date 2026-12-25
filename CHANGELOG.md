@@ -42,6 +42,9 @@ the browser ([plan](docs/milestone-10.md)).
 
 ### Fixed
 
+- If one agent of a team couldn't start, for example because the computer's disk was busy, the results of the whole team
+  were lost, with a misleading message. Now only that piece fails, with the real reason. Starting also no longer waits
+  for others that are writing, and other waits may take 30 seconds instead of 10.
 - Claude Haiku 5.5 costs five times as much when a request is longer than 100,000 tokens. ORBIS now counts that, in the
   estimate and in the cost limit.
 - If Claude Opus 5.6 or Fable 5.2 declines a request, Anthropic may let one more model answer than ORBIS knew. The cost

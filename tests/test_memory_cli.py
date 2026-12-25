@@ -43,10 +43,16 @@ def test_add_get_list_stats_verify_forget(tmp_path: Path, capsys: pytest.Capture
 
     assert run(state, "stats") == 0
     out = capsys.readouterr().out
-    assert "database file:" in out and "all overhead counted" in out
+    assert "database file:" in out and "none so far" in out  # one small note
     assert run(state, "stats", "--json") == 0
     stats = json.loads(capsys.readouterr().out)
     assert stats["logical_bytes"] == note.stat().st_size and stats["scopes"][0]["scope"] == "project:docs"
+
+    note.write_text("The same line again and again.\n" * 20_000, encoding="utf-8")
+    assert run(state, "add", "project:docs", "big.md", str(note)) == 0
+    assert run(state, "stats") == 0 and "all overhead counted" in capsys.readouterr().out
+    assert run(state, "forget", "project:docs", "big.md", "--yes") == 0
+    capsys.readouterr()
 
     assert run(state, "verify") == 0
     assert ": ok" in capsys.readouterr().out
