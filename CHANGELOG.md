@@ -26,13 +26,14 @@ the browser ([plan](docs/milestone-10.md)).
 - `orbis sandbox install` gets the box's Python and checks it. `orbis sandbox test` runs 28 hostile programs in the box and
   says whether it holds.
 - The optional extra `sandbox` (`pip install "project-orbis[sandbox]"`), which adds the package `wasmtime`.
-
 - Prices for the newest Claude models: Opus 5.6, Sonnet 5.6 and Fable 5.1.
 
 ### Changed
 
 - Long runs are faster: a text that was already checked for secrets is not searched again at every checkpoint. What gets
   redacted is unchanged.
+- When a planner's team has several mistakes, ORBIS now names all of them at once, not only the first. With a slow model, each
+  extra round could cost minutes.
 - Commands start a little faster: the parts for JSON Schema are loaded only when something needs them.
 
 ### Fixed
