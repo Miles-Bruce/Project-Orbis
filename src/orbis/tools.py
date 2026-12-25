@@ -88,6 +88,24 @@ class Tool(ABC):
             raise ToolInputError(f"{self.name}: invalid arguments: {problems}") from None
 
 
+def shorter_schema(schema: dict[str, Any]) -> dict[str, Any]:
+    """The same form in fewer words. A model reads its tools' forms again with every turn, so a long one costs
+    a lot. Left out: titles, which repeat the names, and "or null" for what may be left out anyway. Both are
+    still accepted when the form comes back."""
+    out: dict[str, Any] = {}
+    for key, value in schema.items():
+        if key in ("properties", "$defs"):
+            out[key] = {name: shorter_schema(part) for name, part in value.items()}
+        elif key == "items":
+            out[key] = shorter_schema(value)
+        elif key == "anyOf":
+            real = [shorter_schema(part) for part in value if part != {"type": "null"}]
+            out |= real[0] if len(real) == 1 else {key: [shorter_schema(part) for part in value]}
+        elif key != "title" and (key, value) != ("default", None):
+            out[key] = value
+    return out
+
+
 class ToolRegistry:
     def __init__(self, tools: list[Tool] | None = None) -> None:
         self._tools: dict[str, Tool] = {}
