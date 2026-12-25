@@ -171,7 +171,7 @@ the browser, on your computer only, and lets you answer their questions.
 
 ## M11: agents that ask each other
 
-**Plan (proposed 2026-12-25):** [milestone-11.md](milestone-11.md). In a created team, an agent can ask the one whose
+**Plan (accepted 2026-12-25):** [milestone-11.md](milestone-11.md). In a created team, an agent can ask the one whose
 work it builds on. Off by default until a real model has shown that it helps.
 
 ## Standing rules for every milestone
