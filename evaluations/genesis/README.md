@@ -59,3 +59,11 @@ python evaluations/genesis/run.py results.json --model anthropic/<name>    # pai
 
 A local model needs room for about 16,000 tokens at once (`num_ctx` in Ollama). It writes after every run. After an
 interruption, start it again with the same command: finished runs are kept.
+
+`--keep <folder>` keeps the full record of every run; otherwise only the results stay, with the reason of every refused or
+failed tool call. To see *why* plans are refused, there is a separate look that counts nothing: it makes a few practice runs
+and writes every plan, in full, with ORBIS's answer into `<folder>/plans.md`.
+
+```bash
+python evaluations/genesis/plans.py <folder> --model ollama/<name>
+```
