@@ -11,11 +11,12 @@ Writes after every run. Start it again with the same command after an interrupti
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
 import sys
 import tempfile
 import time
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from pathlib import Path
 from statistics import median
 from typing import Any
@@ -52,6 +53,31 @@ def load(model: str, max_tokens: int) -> tuple[HarnessPolicy, dict[str, AgentGen
     return policy, agents, AgentRegistry({"helper": with_model("helper")})
 
 
+@contextlib.contextmanager
+def state_folder(keep: Path | None) -> Iterator[Path]:
+    """A run's own state folder, so that no run can be affected by another. Deleted afterwards, unless there
+    is a folder to keep it in."""
+    if keep is None:
+        with tempfile.TemporaryDirectory(prefix="orbis-genesis-eval-", ignore_cleanup_errors=True) as tmp:
+            yield Path(tmp)
+    else:
+        keep.mkdir(parents=True, exist_ok=True)
+        yield Path(tempfile.mkdtemp(prefix="run-", dir=keep))
+
+
+def refusals(events: list[Any]) -> list[dict[str, str]]:
+    """Every tool call that ORBIS refused or that failed, with the reason the model was told."""
+    return [
+        {
+            "tool": str(e.payload.get("name")),
+            "how": "refused" if e.type == "tool.denied" else "failed",
+            "why": str(e.payload.get("reason") or e.payload.get("error"))[:1000],
+        }
+        for e in events
+        if e.type in ("tool.denied", "tool.failed")
+    ]
+
+
 def one_run(
     harness: Harness,
     agent: AgentGenome,
@@ -71,7 +97,7 @@ def one_run(
         text = file.read_text(encoding="utf-8", errors="replace") if file.is_file() else ""
         found += sum(line in text for line in lines)
     events = result.events()
-    refused = [e for e in events if e.type in ("tool.denied", "tool.failed")]
+    problems = refusals(events)
     return {
         "status": result.status,
         "reason": result.reason[:300],
@@ -84,7 +110,9 @@ def one_run(
         "agents_created": sum(e.type == "agent.created" for e in events),
         "helpers_used": len(result.children),
         "rounds": sum(e.type == "team.planned" for e in events),
-        "plans_refused": sum(e.payload.get("name") in ("create_team", "delegate") for e in refused),
+        "plans_refused": sum(p["tool"] in ("create_team", "delegate") for p in problems),
+        "problems": problems,
+        "run": result.run_id,
     }
 
 
@@ -131,6 +159,7 @@ def test(
     max_tokens: int = 4000,
     adapters: Adapters = lambda _agent, _kind, _entries: None,
     say: Callable[[str], None] = print,
+    keep: Path | None = None,
 ) -> dict[str, Any]:
     policy, agents, registry = load(model, max_tokens)
     setup = {
@@ -156,10 +185,9 @@ def test(
             say(f"stopped: ${spent:.2f} is spent, and another run could go over the budget of ${budget:.2f}")
             return False
         seed = "practice" if where == "pilot" else f"test-{repeat}"
-        # Its own state folder, so that no run can be affected by another.
         with (
-            tempfile.TemporaryDirectory(prefix="orbis-genesis-eval-", ignore_cleanup_errors=True) as tmp,
-            Harness(state_dir=Path(tmp), policy=policy, agents=registry) as harness,
+            state_folder(keep) as folder,
+            Harness(state_dir=folder, policy=policy, agents=registry) as harness,
         ):
             adapter = adapters(SIDES[side], kind, entries)
             found = one_run(harness, agents[side], kind, entries, seed, limits, adapter)
@@ -172,6 +200,9 @@ def test(
         for n in range(1, PILOT_RUNS + 1):
             if not go("pilot", "one agent", "many", size, n):
                 return out
+    if not any(r["status"] == "succeeded" for r in out["pilot"]):
+        say("stopped: one agent passed no practice run, so the test would be too hard to show a difference")
+        return out
     size = closest_to_half(out["pilot"])
     say(f"size for the test: {size} entries")
     names = list(SIDES)
@@ -192,6 +223,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--max-cost", type=float, default=0.30, help="most one run may cost, in USD")
     parser.add_argument("--minutes", type=float, default=15, help="most one run may take")
     parser.add_argument("--yes", action="store_true", help="really start the runs, which can cost money")
+    parser.add_argument("--keep", type=Path, help="keep every run's full record in this folder")
     args = parser.parse_args(argv)
     limits = {
         "max_tokens": 400_000,
@@ -208,7 +240,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     if not args.yes:
         print("Nothing was run. Add --yes to do it.")
         return 2
-    out = test(args.output, args.model, repeats=args.repeats, limits=limits, budget=args.budget)
+    out = test(
+        args.output, args.model, repeats=args.repeats, limits=limits, budget=args.budget, keep=args.keep
+    )
     print(table(out["runs"]))
     return 0
 
