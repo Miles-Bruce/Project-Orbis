@@ -34,6 +34,8 @@ the browser ([plan](docs/milestone-10.md)).
   redacted is unchanged.
 - When a planner's team has several mistakes, ORBIS now names all of them at once, not only the first. With a slow model, each
   extra round could cost minutes.
+- The form for creating a team, which a planner's model reads with every turn, is a fifth shorter. It also no longer says that
+  a limit left out means "half": it means an equal part.
 - Commands start a little faster: the parts for JSON Schema are loaded only when something needs them.
 
 ### Fixed
