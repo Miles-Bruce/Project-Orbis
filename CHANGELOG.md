@@ -56,6 +56,8 @@ the browser ([plan](docs/milestone-10.md)).
   estimate and in the cost limit.
 - If Claude Opus 5.6 or Fable 5.2 declines a request, Anthropic may let one more model answer than ORBIS knew. The cost
   limit now covers it.
+- `orbis resume` refused a run that an older ORBIS had started, and said that the policy file was another one. The real
+  reason is that the built-in prices of models have changed. It still refuses, but now says so, and which version can finish it.
 - Two ORBIS programs that opened a new state folder at the same moment could fail with a database error.
 - ORBIS now needs pydantic 2.12 or newer, and `pip` takes care of it. v0.6.1 and older accepted versions from 2.7, but with
   those the fingerprints of task and policy files came out differently, so a recording from another computer was refused,

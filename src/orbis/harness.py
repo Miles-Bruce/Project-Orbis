@@ -453,11 +453,10 @@ class Harness:
             raise ResumeRefused(
                 "the saved checkpoint does not match the run's trace (it may have been edited)"
             )
-        if hash_document(document_data(self.policy)) != record.policy_hash:
-            raise ResumeRefused(
-                "the operator policy is not the one this run started with; resume with the same policy file"
-            )
         documents = events[0].payload.get("documents") if events[0].type == "run.created" else None
+        policy = document_data(self.policy)
+        if hash_document(policy) != record.policy_hash:
+            raise ResumeRefused(_other_policy(policy, documents, events[0].payload.get("orbis_version")))
         try:
             assert isinstance(documents, dict)
             task = TaskContract.model_validate_json(json.dumps(documents["task"]))
@@ -481,6 +480,23 @@ class Harness:
             )
         run.approver = approver
         return run.resume(record, checkpoint, events)
+
+
+def _other_policy(now: dict[str, Any], documents: Any, version: Any) -> str:
+    """Why the policy isn't the one the run started with. An update of ORBIS may bring other built-in prices,
+    and then the same policy file means different cost limits."""
+    then = documents.get("policy") if isinstance(documents, dict) else None
+    if (
+        isinstance(then, dict)
+        and version != __version__
+        and {**then, "prices": None} == {**now, "prices": None}
+    ):
+        return (
+            f"it was started by ORBIS {version}, and this is ORBIS {__version__}, which has other built-in "
+            f"prices of models. The run's cost limit was checked with the old prices, so finish it with "
+            f"ORBIS {version} (pip install project-orbis=={version}) or start the task again"
+        )
+    return "the operator policy is not the one this run started with; resume with the same policy file"
 
 
 class _Stop(Exception):
