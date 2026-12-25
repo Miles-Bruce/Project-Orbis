@@ -2,6 +2,11 @@
 
 Each entry records what was decided, by whom, when, and why. Newest first.
 
+## D-034: plan for Milestone 11 accepted, agents that ask each other (owner, 2026-12-25)
+
+The [plan](milestone-11.md) is accepted, after a first test with a small real model. It comes into the main version after
+v0.7.0 is published. **Questions stay off by default,** until a test with tasks that weren't built for them shows that they help.
+
 ## D-033: a real browser tests the page (owner, 2026-12-24)
 
 **Playwright** opens the page of `orbis open` in a real browser on GitHub's computers, with every change. It is a tool for that
