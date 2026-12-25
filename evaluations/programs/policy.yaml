@@ -1,0 +1,9 @@
+# One free local model, through Ollama on this computer. Programs run in the sandbox, and nobody is asked: hundreds
+# of runs can't wait for a person, and the box gives a program nothing but a copy of its own task's files.
+orbis_policy: "1"
+allowed_providers: [ollama]
+endpoints:
+  ollama: {kind: openai_compatible, base_url: "http://localhost:11434/v1"}
+prices:
+  "ollama/*": {input_per_mtok: 0, output_per_mtok: 0}
+sandbox: {run_risk: low, max_seconds: 10}

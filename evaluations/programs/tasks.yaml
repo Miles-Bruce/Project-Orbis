@@ -1,0 +1,85 @@
+# Six small programs. "example" is shown to the agent; "cases" are what ORBIS checks, and the agent never sees them.
+# Every case follows from the requirements alone.
+duration:
+  does: reads a whole number of seconds from its input (stdin) and prints it in words
+  requirements:
+    - Use hours, minutes and seconds. Leave out a part that is 0.
+    - "Write 1 hour but 2 hours, 1 minute but 2 minutes, 1 second but 2 seconds."
+    - "Three parts are joined like this: 2 hours, 5 minutes and 1 second. Two parts are joined with 'and'."
+    - For 0 it prints 0 seconds.
+  example: ["7501", "2 hours, 5 minutes and 1 second"]
+  cases:
+    - ["0", "0 seconds"]
+    - ["3600", "1 hour"]
+    - ["3601", "1 hour and 1 second"]
+    - ["120", "2 minutes"]
+    - ["93784", "26 hours, 3 minutes and 4 seconds"]
+ranges:
+  does: reads whole numbers from one line of its input (stdin), separated by spaces, and prints them as ranges
+  requirements:
+    - Sort the numbers and count a repeated number once.
+    - Three or more numbers in a row become first-last. One or two in a row are printed as single numbers.
+    - Separate the parts with a comma and a space.
+  example: ["8 1 2 3 5 6 3", "1-3, 5, 6, 8"]
+  cases:
+    - ["4", "4"]
+    - ["10 9 8 7", "7-10"]
+    - ["1 2 4 5 6 8 9", "1, 2, 4-6, 8, 9"]
+    - ["20 3 100 3 21 22", "3, 20-22, 100"]
+    - ["0 1 1 2 11 10", "0-2, 10, 11"]
+ranking:
+  does: reads lines of its input (stdin), each with a name and a whole number of points, and prints a ranking
+  requirements:
+    - "Print one line for each name, like this: 1. Ada 30"
+    - The most points come first. Names with equal points are in alphabetical order.
+    - "Equal points give the same place, and the next place is skipped: 1, 2, 2, 4."
+    - A name can have several words. The points are the last word of the line. Skip empty lines.
+  example: ["Bo 20\nAda 30\nCy 20\nDee 5", "1. Ada 30\n2. Bo 20\n2. Cy 20\n4. Dee 5"]
+  cases:
+    - ["Ann 1", "1. Ann 1"]
+    - ["Zoe 9\nAmy 9\nBob 10", "1. Bob 10\n2. Amy 9\n2. Zoe 9"]
+    - ["Mary Ann 7\n\nLi 70", "1. Li 70\n2. Mary Ann 7"]
+    - ["d 1\nc 1\nb 1\na 0", "1. b 1\n1. c 1\n1. d 1\n4. a 0"]
+    - ["x 100\ny 20\nz 3", "1. x 100\n2. y 20\n3. z 3"]
+brackets:
+  does: reads one line of its input (stdin) and prints whether its brackets match
+  requirements:
+    - "The brackets are ( ) [ ] { }. Each opening one needs its own closing one, in the right order."
+    - Ignore every bracket between two double quotes.
+    - Print ok if they match. Otherwise print the position of the first closing bracket that is wrong, counted from 1.
+    - If only a closing bracket is missing at the end, print open.
+  example: ["a(b]c", "4"]
+  cases:
+    - ["f(x[1], {2})", "ok"]
+    - ["(()", "open"]
+    - ["x)", "2"]
+    - ["(\")\")", "ok"]
+    - ["[a](b}", "6"]
+roman:
+  does: reads a Roman number from its input (stdin) and prints it as an ordinary number, or the other way round
+  requirements:
+    - "I is 1, V is 5, X is 10, L is 50, C is 100, D is 500, M is 1000. 4 is IV, 9 is IX, 40 is XL, 90 is XC, 400 is CD, 900 is CM."
+    - Ordinary numbers are from 1 to 3999.
+    - Roman numbers may come in small letters. Print them in capital letters.
+    - Print invalid for a Roman number that isn't written in the usual way, such as IIII or VX.
+  example: ["1994", "MCMXCIV"]
+  cases:
+    - ["3999", "MMMCMXCIX"]
+    - ["mcmxciv", "1994"]
+    - ["IIII", "invalid"]
+    - ["44", "XLIV"]
+    - ["IM", "invalid"]
+sums:
+  does: reads a table in CSV form from its input (stdin) and prints the total amount of each customer
+  requirements:
+    - The first line names the columns. Use the columns customer and amount, wherever they are.
+    - A value in double quotes may contain commas.
+    - "Print one line for each customer in alphabetical order, like this: Ada: 12.50. Always print two decimals."
+    - An empty amount counts as 0.
+  example: ["customer,amount\nBo,2\nAda,10.25\nBo,1.5", "Ada: 10.25\nBo: 3.50"]
+  cases:
+    - ["customer,amount\nAda,1", "Ada: 1.00"]
+    - ["id,amount,city,customer\n1,5,Rome,Bo\n2,7.5,Bonn,Bo", "Bo: 12.50"]
+    - ["customer,amount\n\"Smith, Jo\",3\nAl,4", "Al: 4.00\nSmith, Jo: 3.00"]
+    - ["customer,amount\nAl,\nAl,2.25", "Al: 2.25"]
+    - ["customer,amount\nZed,0.1\nZed,0.2\nAda,100", "Ada: 100.00\nZed: 0.30"]
