@@ -17,8 +17,10 @@ A first real test of [Milestone 11](../../docs/milestone-11.md). **It is ready b
   | `missing` | The list needs the years of warranty. Nobody told the reader to write them down | Whether the writer notices, asks, and gets the right answer |
   | `complete` | The facts have everything | Whether the writer keeps quiet when nothing is missing |
 
+- **Practice first:** 3 runs of `complete` without questions, with other suppliers. If none passes, the test stops there: the
+  first real test of [created teams](../genesis/README.md) taught us that tasks no side can do show nothing.
 - **Repeats:** 10 for each task and side, with other suppliers and numbers in each. Both sides get the same ones. That is
-  40 runs. The side that goes first changes.
+  40 runs, 43 with the practice. The side that goes first changes.
 - **Limits:** one run takes at most 10 minutes and costs at most $0.10.
 - **Counted by a machine check:** passed runs first. Then the years of warranty that are right, left open or **wrong**, the runs
   with a question, tokens and time.
@@ -51,3 +53,6 @@ python evaluations/questions/run.py results.json --model ollama/<name>
 ```
 
 It writes after every run. After an interruption, start it again with the same command: finished runs are kept.
+
+`--keep <folder>` also keeps the full record of every run. Without it only the results stay, with the reason of every refused
+or failed tool call.

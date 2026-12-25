@@ -81,13 +81,29 @@ def test_the_runner_measures_and_goes_on_after_an_interruption(runner: ModuleTyp
 
     def children(kind: str, side: str) -> list[dict[str, Any]]:
         n["runs"] += 1
-        repeat = (n["runs"] - 1) // 4 + 1
+        if n["runs"] <= 3:  # practice: only the last one is right
+            lines = lines_of(runner.make(kind, "practice-3", LIMITS)[0])
+            return [*agents(lines, False)[:1], {**agents(lines, True)[1], "turns": practice(lines)}]
+        repeat = (n["runs"] - 4) // 4 + 1
         return agents(lines_of(runner.make(kind, f"test-{repeat}", LIMITS)[0]), side == "may ask")
 
+    def practice(lines: list[str]) -> list[dict[str, Any]]:
+        return [writes("../list.txt", "x"), writes("list.txt", "\n".join(lines)), {"text": "Done."}]
+
     file = tmp_path / "results.json"
-    options: dict[str, Any] = {"limits": LIMITS, "children": children, "say": lambda _text: None}
+    records = tmp_path / "records"
+    options: dict[str, Any] = {
+        "limits": LIMITS,
+        "children": children,
+        "say": lambda _text: None,
+        "keep": records,
+    }
     out = runner.test(file, "scripted/scripted", repeats=2, budget=5.0, **options)
-    assert n["runs"] == 8 == len(out["runs"])
+    assert n["runs"] == 11 and len(out["runs"]) == 8
+    assert [r["status"] for r in out["practice"]] == ["failed", "failed", "succeeded"]
+    problem = out["practice"][0]["problems"][0]
+    assert (problem["agent"], problem["tool"]) == ("list", "write_file") and "list.txt" in problem["why"]
+    assert len(list(records.glob("*/runs/*/recording.jsonl"))) >= 11
     for run in out["runs"]:
         asks = run["side"] == "may ask"
         assert (run["status"] == "succeeded") == asks, run["reason"]
@@ -95,9 +111,24 @@ def test_the_runner_measures_and_goes_on_after_an_interruption(runner: ModuleTyp
             (4, 0, 0, 1) if asks else (0, 4, 0, 0)
         )
     assert "| missing | may ask | 2 of 2 | 8 | 0 | 0 | 2 |" in runner.table(out["runs"])
-    assert runner.test(file, "scripted/scripted", repeats=2, budget=5.0, **options) == out and n["runs"] == 8
+    assert runner.test(file, "scripted/scripted", repeats=2, budget=5.0, **options) == out and n["runs"] == 11
     with pytest.raises(SystemExit):
         runner.test(file, "scripted/scripted", repeats=3, budget=5.0, **options)
+
+
+def test_it_stops_if_no_practice_run_passes(runner: ModuleType, tmp_path: Path) -> None:
+    said: list[str] = []
+    wrong = agents(["Nobody: 1 euros, 1 weeks, 1 years"], False)
+    out = runner.test(
+        tmp_path / "r.json",
+        "scripted/scripted",
+        repeats=2,
+        budget=5.0,
+        limits=LIMITS,
+        children=lambda _kind, _side: wrong,
+        say=said.append,
+    )
+    assert len(out["practice"]) == 3 and not out["runs"] and "no practice run passed" in said[-1]
 
 
 def test_what_a_list_says(runner: ModuleType) -> None:
@@ -119,4 +150,4 @@ def test_real_agents_get_the_chosen_model_and_nothing_starts_without_a_yes(
     team = runner.make("missing", "x", LIMITS)[1]
     assert runner.Planner(team, None).for_child("new:reader", "read") is None
     assert runner.main([str(tmp_path / "r.json"), "--model", "ollama/some-model"]) == 2
-    assert "40 runs" in capsys.readouterr().out and not (tmp_path / "r.json").exists()
+    assert "43 runs" in capsys.readouterr().out and not (tmp_path / "r.json").exists()
