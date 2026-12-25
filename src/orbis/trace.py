@@ -102,6 +102,8 @@ def _summarize(event: Event) -> str:
             f"step {p.get('step')}: reply limit {p.get('max_output_tokens')} tokens "
             f"(configured {p.get('configured')}) so the {safe(p.get('reason'), 10)} limit cannot be exceeded"
         )
+    if t == "budget.nearly_out":
+        return f"told the agent: {p.get('turns_left')} turns and {p.get('tool_calls_left')} tool calls left"
     if t == "model.response":
         calls = p.get("tool_calls") or []
         bits = []

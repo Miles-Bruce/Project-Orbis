@@ -50,7 +50,8 @@ def message_to_json(m: Message) -> dict[str, Any]:
     if isinstance(m, UserMessage):
         return {"role": "user", "text": m.text}
     if isinstance(m, ToolResultsMessage):
-        return {"role": "tool_results", "results": [result_to_json(r) for r in m.results]}
+        note = {"note": m.note} if m.note else {}
+        return {"role": "tool_results", "results": [result_to_json(r) for r in m.results], **note}
     out: dict[str, Any] = {
         "role": "assistant",
         "text": m.text,
@@ -66,7 +67,7 @@ def message_from_json(d: dict[str, Any]) -> Message:
     if role == "user":
         return UserMessage(str(d["text"]))
     if role == "tool_results":
-        return ToolResultsMessage(tuple(result_from_json(r) for r in d["results"]))
+        return ToolResultsMessage(tuple(result_from_json(r) for r in d["results"]), str(d.get("note", "")))
     if role == "assistant":
         calls = tuple(ToolCall(str(c["id"]), str(c["name"]), c.get("arguments")) for c in d["tool_calls"])
         return AssistantMessage(str(d.get("text", "")), calls, d.get("provider_content"))

@@ -138,7 +138,8 @@ class AnthropicAdapter(ModelAdapter):
                         "is_error": r.is_error,
                     }
                     for r in msg.results
-                ],
+                ]
+                + ([{"type": "text", "text": msg.note}] if msg.note else []),
             }
         raise TypeError(f"unsupported message type {type(msg).__name__}")
 
