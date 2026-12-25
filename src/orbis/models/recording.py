@@ -86,6 +86,7 @@ def normalize_request(request: ModelRequest) -> dict[str, Any]:
                         {"call_id": r.call_id, "content": r.content, "is_error": r.is_error}
                         for r in m.results
                     ],
+                    **({"note": m.note} if m.note else {}),
                 }
             )
     return {
@@ -205,6 +206,7 @@ class RecordingAdapter(ModelAdapter):
                 "fallback_models": list(inner.fallback_models()),
                 "run_id": run_id,
                 "document_hashes": document_hashes or {},
+                "tells_limits": True,  # the agent hears when few of its turns are left (since 0.7.0)
                 "recorded_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
             },
             mode="w",
@@ -270,6 +272,7 @@ class ReplayAdapter(ModelAdapter):
         self.source = source
         self.provider = str(header["provider"])
         self.model = str(header["model"])
+        self.tells_limits = header.get("tells_limits") is True
         self.served = 0
         self.children_left = list(self.extras["child_run"])
         self.children_served = 0

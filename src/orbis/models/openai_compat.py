@@ -104,6 +104,8 @@ class OpenAICompatAdapter(ModelAdapter):
                 for r in msg.results:
                     content = f"ERROR: {r.content}" if r.is_error else r.content
                     messages.append({"role": "tool", "tool_call_id": r.call_id, "content": content})
+                if msg.note:
+                    messages.append({"role": "user", "content": msg.note})
         body: dict[str, Any] = {
             "model": self.model,
             "messages": messages,
