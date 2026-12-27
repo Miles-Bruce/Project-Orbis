@@ -9,6 +9,7 @@ do, what they did, and whether the result passed.**
 [![PyPI](https://img.shields.io/pypi/v/project-orbis)](https://pypi.org/project/project-orbis/)
 [![Python 3.11 or newer](https://img.shields.io/badge/python-3.11%2B-1b857c)](#try-it-in-two-minutes)
 [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-1b857c)](LICENSE)
+[![Buy me a coffee](https://img.shields.io/badge/buy%20me%20a%20coffee-ffd58a?logo=buymeacoffee&logoColor=2b1c02)](https://buymeacoffee.com/navakishorS)
 
 <picture>
   <source media="(prefers-reduced-motion: reduce)" srcset="docs/media/agents-at-work.png">
@@ -105,8 +106,11 @@ on limits and proof. [The vision](docs/vision.md)
 
 ## Follow and support
 
-If ORBIS is useful to you, a star helps others find it. News is on [X (@NavakishorSarma)](https://x.com/NavakishorSarma), and a
-coffee is always welcome: [buymeacoffee.com/navakishorS](https://buymeacoffee.com/navakishorS).
+ORBIS is free and is built in the open. If it is useful to you:
+
+- **[A star](https://github.com/Miles-Bruce/Project-Orbis)** helps others find it.
+- **[A coffee](https://buymeacoffee.com/navakishorS)** is always welcome, and never needed to use ORBIS.
+- **[X (@NavakishorSarma)](https://x.com/NavakishorSarma)** has the news.
 
 ## License
 
