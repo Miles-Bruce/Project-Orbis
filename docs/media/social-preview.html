@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="en"><meta charset="utf-8"><title>ORBIS social preview</title>
+<style>
+*{box-sizing:border-box;margin:0}
+body{width:1280px;height:640px;overflow:hidden;background:#081719;color:#eef7f5;font-family:"Segoe UI Variable Display","Segoe UI",system-ui,sans-serif}
+svg{position:absolute;inset:0}
+.t{position:absolute;left:72px;top:0;height:640px;width:640px;display:flex;flex-direction:column;justify-content:center}
+.n{font-size:44px;font-weight:700;letter-spacing:.01em;margin-bottom:30px}
+h1{font-size:68px;line-height:1.06;font-weight:700;letter-spacing:-.022em}
+p{font-size:29px;line-height:1.38;color:#b9d2ce;margin-top:30px}
+text{font-family:"Segoe UI Variable Text","Segoe UI",system-ui,sans-serif;font-weight:600;font-size:23px;fill:#eef7f5;text-anchor:middle}
+</style>
+<svg viewBox="0 0 1280 640" width="1280" height="640" aria-hidden="true">
+<defs>
+<radialGradient id="bg" cx="945" cy="320" r="620" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#165a5a"/><stop offset=".5" stop-color="#0d3639"/><stop offset="1" stop-color="#081719"/></radialGradient>
+<radialGradient id="mint" cx=".35" cy=".3" r=".8"><stop offset="0" stop-color="#d3fbe9"/><stop offset=".45" stop-color="#7fd9b5"/><stop offset="1" stop-color="#2f8f78"/></radialGradient>
+<radialGradient id="white" cx=".35" cy=".3" r=".85"><stop offset="0" stop-color="#fff"/><stop offset=".55" stop-color="#e6f1ee"/><stop offset="1" stop-color="#8fb3ad"/></radialGradient>
+<radialGradient id="gold" cx=".35" cy=".3" r=".85"><stop offset="0" stop-color="#fff3d6"/><stop offset=".5" stop-color="#ffd58a"/><stop offset="1" stop-color="#d79a3c"/></radialGradient>
+</defs>
+<rect width="1280" height="640" fill="url(#bg)"/>
+<g fill="none">
+<circle cx="945" cy="320" r="205" stroke="#4f9b95" stroke-width="2.5"/>
+<g stroke="#8fcfc4" stroke-width="2.5" stroke-dasharray="2 9" stroke-linecap="round" id="spokes"></g>
+</g>
+<g id="agents"></g>
+</svg>
+<div class="t"><div class="n">ORBIS</div><h1>AI agents that<br>can’t mark their<br>own work as done.</h1><p>Limits enforced in code. Every step on record.<br>Results checked independently.</p></div>
+<script>
+const N="http://www.w3.org/2000/svg",mk=(p,t,a)=>{const e=document.createElementNS(N,t);for(const k in a)e.setAttribute(k,a[k]);p.append(e);return e};
+const cx=945,cy=320,R=205,sp=document.getElementById("spokes"),g=document.getElementById("agents");
+for(const [deg,name,r] of [[-125,"read",30],[-55,"write",30],[125,"test",30],[55,"review",30]]){
+ const a=deg*Math.PI/180,x=cx+R*Math.cos(a),y=cy+R*Math.sin(a);
+ mk(sp,"line",{x1:cx+78*Math.cos(a),y1:cy+78*Math.sin(a),x2:x-44*Math.cos(a),y2:y-44*Math.sin(a)});
+ mk(g,"circle",{cx:x,cy:y,r:r+13,fill:"#0d3639"});mk(g,"circle",{cx:x,cy:y,r,fill:"url(#mint)"});
+ const t=mk(g,"text",{x,y:deg<0?y-56:y+72});t.textContent=name;
+}
+mk(g,"circle",{cx,cy,r:58,fill:"url(#white)"});
+const p=mk(g,"text",{x:cx,y:cy+92});p.textContent="planner";
+const q=mk(g,"text",{x:cx+R,y:cy+96});q.textContent="ORBIS checks";q.setAttribute("style","paint-order:stroke;stroke:#104346;stroke-width:14px;stroke-linejoin:round");
+// the gate that every result must pass: the only gold thing in the picture
+const X=cx+R,Y=cy;
+mk(g,"circle",{cx:X,cy:Y,r:66,fill:"#0d3639"});
+mk(g,"path",{d:`M${X} ${Y-54}l44 16v32c0 30-19 49-44 60c-25-11-44-30-44-60v-32z`,fill:"url(#gold)"});
+mk(g,"path",{d:`M${X-19} ${Y}l14 15 26-30`,fill:"none",stroke:"#0b3336","stroke-width":9,"stroke-linecap":"round","stroke-linejoin":"round"});
+</script></html>
