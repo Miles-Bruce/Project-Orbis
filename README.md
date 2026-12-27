@@ -93,14 +93,12 @@ ORBIS is made in India and open to everyone. You don't need to be an AI expert:
 
 ## Documentation
 
-| | |
-|---|---|
-| [Manual](docs/guide.md) | Every feature, with commands: examples, real models, MCP tools, memory, teams, the library |
-| [The page](docs/page.md) | Start, watch, steer and replay tasks in the browser |
-| [The closed box](docs/sandbox.md) | Let agents run their own Python programs |
-| [How it is built](docs/architecture.md) | The parts of ORBIS and why they are separate |
-| [Where it stands](docs/progress.md) | What is done, tested and open |
-| [Changes](CHANGELOG.md) | What each version brought |
+- [Manual](docs/guide.md): every feature, with commands: examples, real models, MCP tools, memory, teams, the library
+- [The page](docs/page.md): start, watch, steer and replay tasks in the browser
+- [The closed box](docs/sandbox.md): let agents run their own Python programs
+- [How it is built](docs/architecture.md): the parts of ORBIS and why they are separate
+- [Where it stands](docs/progress.md): what is done, tested and open
+- [Changes](CHANGELOG.md): what each version brought
 
 **The long-term goal** is a universe of agents that create helpers, work together, remember and improve. It is built step by step
 on limits and proof. [The vision](docs/vision.md)
