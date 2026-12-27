@@ -27,7 +27,8 @@ not be named. Please give us a reasonable chance to fix a problem before you tal
 
 ## Supported versions
 
-ORBIS has no releases yet. Only the latest code on the `main` branch gets security fixes.
+Only the newest [release](https://github.com/Miles-Bruce/Project-Orbis/releases) and the `main` branch get security fixes. There are no
+fixes for older versions, so please update.
 
 ## What counts
 

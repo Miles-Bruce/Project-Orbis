@@ -2,6 +2,7 @@
 
 Thank you for helping. ORBIS is early (pre-alpha), so the most useful contributions right now are bug
 reports, tests for failure cases, documentation fixes, and small, focused improvements to the harness.
+**New here? Pick one of the [first tasks](docs/first-tasks.md).**
 
 Ideas and bugs go in [issues](https://github.com/Miles-Bruce/Project-Orbis/issues); the issue forms ask
 for what we need. Security problems go through [SECURITY.md](SECURITY.md) instead.

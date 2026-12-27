@@ -24,7 +24,7 @@ MCP protocol versions.
 ## Try it in Claude Code (free, offline)
 
 Run these from the repository's top folder, in a terminal where ORBIS is installed (see the main
-[README](../../README.md#install)). Use full paths: Claude Code starts the server from its own folder.
+[README](../../docs/guide.md#install)). Use full paths: Claude Code starts the server from its own folder.
 
 1. Add the server to Claude Code, using the scripted model so nothing is spent:
 
