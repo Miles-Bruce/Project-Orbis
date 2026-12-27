@@ -7,6 +7,11 @@ file formats, commands or the library API.
 
 ## [Unreleased]
 
+### Changed
+
+- The front page on GitHub is short now, with a moving picture of agents at work. The long description of every feature is the
+  [manual](docs/guide.md). New: [first tasks](docs/first-tasks.md) for people who want to help.
+
 ## [0.8.0] - 2026-12-26
 
 Release notes: [docs/releases/v0.8.0.md](docs/releases/v0.8.0.md).

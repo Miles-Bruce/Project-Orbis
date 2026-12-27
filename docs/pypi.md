@@ -36,7 +36,7 @@ orbis new my-agent
 
 ## Next steps
 
-- [Quick start and all features](https://github.com/Miles-Bruce/Project-Orbis#readme)
+- [Quick start and all features](https://github.com/Miles-Bruce/Project-Orbis/blob/main/docs/guide.md)
 - [Examples](https://github.com/Miles-Bruce/Project-Orbis/tree/main/examples) (files in the repository; they are not part
   of the installed package)
 - [Changes](https://github.com/Miles-Bruce/Project-Orbis/blob/main/CHANGELOG.md)

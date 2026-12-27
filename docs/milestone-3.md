@@ -516,7 +516,7 @@ them on Linux (Python 3.11 to 3.14) and Windows (3.11 and 3.14).
 | 9. Every memory action is in the trace | **Partly** | Every *agent* action is, refusals included. **Owner commands** (`add`, `copy`, `forget`) run outside any run and are in no trace: `add` and `copy` leave provenance on the item, and `forget` leaves nothing |
 | 10. One command, no downloads, results name machine, Python and commit | Yes | `python -m orbis.memory.bench --machine <label>`; the header of each results file; `test_the_smoke_report_is_complete` |
 | 11. Every number comes from a committed results file | **Mostly** | The three results files and two search results; savings is defined at the top of each benchmark report, and small notes have their own table. Exceptions, now marked where they appear: two informal timings above, and the step 4 index's sizes, which come from the committed [index design comparison](../evaluations/memory/index-designs/README.md) |
-| 12. README and threat model describe it, limits included | Yes | [README](../README.md#the-memory-store), [threat-model.md](threat-model.md) T40 to T44 |
+| 12. README and threat model describe it, limits included | Yes | [manual](guide.md#the-memory-store), [threat-model.md](threat-model.md) T40 to T44 |
 
 **Not met, in one place:** criterion 9 for owner commands; the size goal for notes of 200 to 300 B (+70% over
 raw, so tiny notes cost more than they weigh); and no real model has used the memory tools yet.

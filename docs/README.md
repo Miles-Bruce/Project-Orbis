@@ -5,6 +5,9 @@ implemented ([acceptance status](milestone-1.md#acceptance-status-2026-12-11)). 
 ([status](milestone-2.md); the live Claude run is deferred, D-013). Milestone 3 is built
 ([acceptance status](milestone-3.md#acceptance-status-2026-12-23)). A feature counts as implemented only when the code and tests that prove it exist.
 
+To **use** ORBIS, read the [manual](guide.md). To **help**, pick one of the [first tasks](first-tasks.md). The rest is how ORBIS
+is planned and built.
+
 Read in this order:
 
 | # | Document | What it answers |
