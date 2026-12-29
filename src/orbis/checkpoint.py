@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import hashlib
 import os
+import threading
 from pathlib import Path
 from typing import Any
 
@@ -82,20 +83,65 @@ def file_sha256(path: Path) -> str:
     return digest.hexdigest()
 
 
+# A checkpoint is saved 2+ times per step, and most workspace files do not change between
+# checkpoints, so re-reading and re-hashing every file every time makes checkpoint cost
+# O(steps x workspace). This cache remembers a file's hash under its identity
+# (device, inode, size, mtime_ns, ctime_ns): any ordinary write, replace or ``utime``
+# changes at least one of those (ctime cannot be set from user space on POSIX), so a
+# changed file is always re-hashed. ``file_sha256`` itself stays uncached: bundle and
+# delegation integrity checks must read the bytes they are checking.
+_HASH_CACHE: dict[tuple[int, int, int, int, int], str] = {}
+_HASH_CACHE_LOCK = threading.Lock()
+_HASH_CACHE_MAX = 10_000
+
+
+def _cached_file_sha256(path: Path) -> str:
+    try:
+        before = path.stat()
+    except OSError:
+        return file_sha256(path)  # let the open raise the real error, as before
+    key = (before.st_dev, before.st_ino, before.st_size, before.st_mtime_ns, before.st_ctime_ns)
+    with _HASH_CACHE_LOCK:
+        hit = _HASH_CACHE.get(key)
+    if hit is not None:
+        return hit
+    digest = file_sha256(path)
+    try:
+        after = path.stat()
+    except OSError:
+        return digest
+    # Only remember the hash if the file stood still while it was read; a file that
+    # changed mid-read is hashed again next time instead of caching a torn result.
+    if (after.st_dev, after.st_ino, after.st_size, after.st_mtime_ns, after.st_ctime_ns) == key:
+        with _HASH_CACHE_LOCK:
+            if len(_HASH_CACHE) >= _HASH_CACHE_MAX:
+                _HASH_CACHE.clear()
+            _HASH_CACHE[key] = digest
+    return digest
+
+
 def workspace_hashes(root: Path) -> dict[str, str]:
     """``{relative/posix/path: sha256}`` for every file under ``root``. Links are never followed; one is
-    recorded as ``"link"`` so that adding or swapping a link still shows up as a change."""
+    recorded as ``"link"`` so that adding or swapping a link still shows up as a change. Unchanged
+    files are not re-read: their hash is remembered under the file's identity (see ``_HASH_CACHE``),
+    so repeated checkpoints cost a directory walk, not a full workspace read."""
     out: dict[str, str] = {}
-    for dirpath, dirs, files in os.walk(root, followlinks=False):
-        dirs.sort()
-        for name in sorted(files):
-            path = Path(dirpath) / name
-            rel = path.relative_to(root).as_posix()
-            out[rel] = "link" if path.is_symlink() else file_sha256(path)
-        for name in dirs:
-            path = Path(dirpath) / name
-            if path.is_symlink():
-                out[path.relative_to(root).as_posix() + "/"] = "link"
+    if not root.is_dir():
+        return out
+
+    def walk(folder: Path, prefix: str) -> None:
+        with os.scandir(folder) as entries:
+            ordered = sorted(entries, key=lambda e: e.name)
+        for entry in ordered:
+            rel = prefix + entry.name
+            if entry.is_symlink():
+                out[rel + "/" if entry.is_dir(follow_symlinks=True) else rel] = "link"
+            elif entry.is_dir(follow_symlinks=False):
+                walk(Path(entry.path), rel + "/")
+            else:
+                out[rel] = _cached_file_sha256(Path(entry.path))
+
+    walk(root, "")
     return out
 
 
