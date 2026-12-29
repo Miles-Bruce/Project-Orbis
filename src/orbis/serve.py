@@ -389,8 +389,9 @@ class TaskService:
         """What happened, for the caller, without the deliverables' content."""
         result, changed = outcome.result, outcome.changed
         passed = sum(1 for c in result.checks if c.passed)
+        why = result.reason or result.note
         lines = [
-            f"ORBIS run {result.run_id}: {result.status}" + (f" ({result.reason})" if result.reason else ""),
+            f"ORBIS run {result.run_id}: {result.status}" + (f" ({why})" if why else ""),
             f"Verifiers: {passed}/{len(result.checks)} passed. {VERIFIER_NOTE}",
             *(f"  {'PASS' if c.passed else 'FAIL'} {c.check}: {c.detail}" for c in result.checks),
             f"Steps {result.steps}, tool calls {result.tool_calls}, tokens {result.total_tokens:,}, "

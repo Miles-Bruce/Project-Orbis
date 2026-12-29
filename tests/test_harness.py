@@ -198,7 +198,7 @@ def test_step_limit(tmp_path: Path) -> None:
 def test_tool_call_limit(tmp_path: Path) -> None:
     task = make_task(limits={"max_steps": 10, "max_tool_calls": 2})
     result, _, _ = _run(tmp_path, [{"tool_calls": [WRITE_HELLO, WRITE_HELLO, WRITE_HELLO]}], task=task)
-    assert result.status == "budget_exceeded"
+    assert result.succeeded and "tool call limit of 2 reached" in result.note  # the file was there, and right
     assert result.tool_calls == 2
     assert sum(1 for e in result.events() if e.type == "tool.completed") == 2
 

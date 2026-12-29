@@ -172,7 +172,7 @@ def test_used_budgets_are_never_reset(tmp_path: Path) -> None:
     s = Setup(tmp_path, task={"limits": {"max_steps": 2, "max_tool_calls": 5, "max_cost_usd": 0.10}})
     s.crash([{"tool_calls": [WRITE]}, {"text": "never answered"}], "model.request", step=2)
     result, adapter, h = s.resume([{"text": "Done."}])
-    assert result.status == "budget_exceeded" and "step limit of 2" in result.reason
+    assert result.succeeded and "step limit of 2" in result.note  # the file from step 1 is right
     assert adapter.requests == []  # no model call: the lost step 2 used the last step
     h.close()
 
@@ -396,7 +396,7 @@ def test_with_a_tight_budget_a_lost_call_uses_up_what_was_left(tmp_path: Path) -
     s = Setup(tmp_path, priced=True)  # $0.10: each reply limit is sized so its worst case just fits
     s.crash([{"tool_calls": [WRITE]}, {"text": "never answered"}], "model.request", step=2)
     result, adapter, h = s.resume([{"text": "Done."}])
-    assert result.status == "budget_exceeded" and "cost limit" in result.reason
+    assert result.succeeded and "cost limit" in result.note  # the file from step 1 is right
     assert adapter.requests == [] and result.cost_conservative
     assert result.cost_usd <= 0.10 + 1e-9  # charged up to the limit, never past it
     h.close()

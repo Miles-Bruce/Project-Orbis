@@ -205,6 +205,8 @@ function trustBox(v) {
   return el("ul", { class: "trust", "aria-label": "What you can rely on" }, ...facts.map(([what, why, tone]) => el("li", null, el("b", { class: tone || null }, what), el("span", { class: "soft" }, why))));
 }
 
+const sentence = (s) => `${s.charAt(0).toUpperCase()}${s.slice(1)}.`;
+
 function stateBox(v) {
   const asks = v.agents.find((a) => a.tone === "ask" && !v.questions.some((q) => q.run === a.id));
   if (v.stopping) return el("section", { class: "box" }, el("h2", null, "Stopping"), el("p", null, "It stops before its next step. What it has written so far stays in its own folder."));
@@ -212,6 +214,7 @@ function stateBox(v) {
   const first = v.agents[0], checks = first ? first.checks : [];
   const box = el("section", { class: `box state-${v.tone}` }, el("h2", { class: toneClass(v.tone) }, v.state));
   if (v.finished && checks.length) box.append(el("p", null, `ORBIS checked the result itself: ${checks.filter((c) => c.passed).length} of ${checks.length} checks passed.${v.tone === "good" ? " Look at the files before you use them." : ""}`));
+  if (first && first.note) box.append(el("p", { class: "text" }, sentence(first.note)));
   if (v.why && v.tone !== "good") box.append(el("p", { class: "text" }, v.why));
   if (v.questions.length) box.append(el("p", null, "Your answer is needed, at the top of this page."));
   if (v.tone === "work") box.append(el("p", null, "Nothing needs you now."));
@@ -268,6 +271,7 @@ function agentBox(v, a) {
   if (!a) return "";
   const parent = v.agents.find((x) => x.id === a.parent);
   const box = el("section", { class: "box" }, el("h2", null, label(a)), el("p", { class: toneClass(a.tone) }, `${a.state}.`));
+  if (a.note && a !== v.agents[0]) box.append(el("p", { class: "text" }, sentence(a.note)));
   if (a.purpose) box.append(el("p", { class: "text" }, a.purpose));
   if (parent) box.append(el("p", { class: "soft" }, `${a.created ? "Created" : "Started"} by ${label(parent)}${a.why ? `, because: ${a.why}` : "."}`));
   if (a.checks.length) box.append(el("ul", null, ...a.checks.map((c) => el("li", null, el("b", { class: c.passed ? "good" : "bad" }, c.passed ? "Passed" : "Failed"), ` ${c.what}`, c.passed || !c.detail ? null : el("div", { class: "soft text" }, c.detail)))));

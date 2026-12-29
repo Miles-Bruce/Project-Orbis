@@ -877,7 +877,7 @@ def _finish(
         "id": order.piece.id,
         "agent": order.genome.name,
         "status": child.status if problem is None else "failed",
-        "reason": child.reason[:500],
+        "reason": (child.reason or child.note)[:500],
         "checks": [{"check": c.check, "passed": c.passed, "detail": c.detail[:300]} for c in child.checks],
         "files_copied_to_your_workspace": {p: len(t.encode("utf-8")) for p, t in texts.items()},
         **({"files_it_did_not_change": same} if (same := unchanged(child, texts)) else {}),

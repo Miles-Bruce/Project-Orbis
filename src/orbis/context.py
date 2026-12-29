@@ -176,16 +176,17 @@ def wrap_tool_output(tool_name: str, text: str) -> str:
 NEARLY_OUT = 3  # turns or tool calls
 
 
-def nearly_out(turns: int, calls: int) -> str:
+def nearly_out(turns: int, calls: int, *, before_0_9: bool = False) -> str:
     """What an agent hears when few of its turns or tool calls are left; otherwise nothing. A model can't see
-    its limits, and one that keeps trying until the last turn never says that it is done, so its work would
-    not even be checked."""
+    its limits, and one that keeps trying until the last turn never says that it is done. ``before_0_9``: the
+    words of older versions, for a replay of what they recorded."""
     if turns > NEARLY_OUT and calls > NEARLY_OUT:
         return ""
     if turns <= 1 or calls <= 0:
+        otherwise = "without your work being checked" if before_0_9 else "without your final reply"
         return (
             "Note from ORBIS: you can't use tools any more. Reply now with a one-sentence summary. "
-            "Otherwise the task ends without your work being checked."
+            f"Otherwise the task ends {otherwise}."
         )
     left = [f"{turns} turns"] if turns <= NEARLY_OUT else []
     if calls <= NEARLY_OUT:

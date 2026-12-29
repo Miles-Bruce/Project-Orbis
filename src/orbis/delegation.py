@@ -405,7 +405,7 @@ def run_delegate(
         result = {
             "agent": order.genome.name,
             "status": child.status,
-            "reason": child.reason[:500],
+            "reason": (child.reason or child.note)[:500],
             "checks": [
                 {"check": c.check, "passed": c.passed, "detail": c.detail[:300]} for c in child.checks
             ],

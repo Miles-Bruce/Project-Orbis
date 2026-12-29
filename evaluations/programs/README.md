@@ -74,7 +74,8 @@ So I checked the last program of every run afterwards, in the same box with the 
 
 - **The programs were about equally good.** 23 against 20 can easily be luck, so this doesn't show that running them helps.
 - **What was lost was the finish.** ORBIS now tells an agent when only three turns are left. Whether a small model
-  listens is not tested yet.
+  listens is not tested yet. Since then, ORBIS also checks the work of an agent that has run out of turns
+  ([why](../../docs/decisions.md)). The numbers above are from before that and stay as they are.
 
 **Against what I expected:** the pilot found enough tasks, and the tokens rose as expected (2.2 times at the
 median). I didn't expect

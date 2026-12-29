@@ -2,6 +2,14 @@
 
 Each entry records what was decided, by whom, when, and why. Newest first.
 
+## D-035: work is checked even if the agent never said it was done (owner, 2026-12-30)
+
+In [a test](../evaluations/programs/README.md#why), 22 of 36 runs of a small model used up their turns without saying that they
+were done, and 17 of those programs were right. ORBIS had counted them all as failed. Now a run that stops **before it goes over
+a limit** of turns, tool calls, tokens or cost is checked once more. Only the checks decide, as before, and the record says that the
+agent did not finish by itself. Two things stay strict: a run that went over a limit doesn't pass, and a reviewer's
+verdict counts only if the reviewer finished. Recordings made before this replay as they did then.
+
 ## D-034: plan for Milestone 11 accepted, agents that ask each other (owner, 2026-12-25)
 
 The [plan](milestone-11.md) is accepted, after a first test with a small real model. It comes into the main version after

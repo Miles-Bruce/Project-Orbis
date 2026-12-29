@@ -671,6 +671,11 @@ validate them too. Key ideas:
   `file_matches` and `json_schema` run in a separate process that is stopped after 10 seconds, because
   some patterns can take practically forever on the wrong text. A schema's references to other schemas
   are never downloaded.
+
+  **If an agent runs out before it says it is done** (turns, tool calls, or tokens and money for one more model call),
+  ORBIS checks its work anyway. If every check passes, the run `succeeded`, with a note that the agent did not finish by
+  itself. If not, it ends as `budget_exceeded` and says what was wrong. There is no such check after the time limit, after a run
+  went over its tokens or cost, or for a reviewer: its verdict counts only if it finished.
 - Input files go **inline** in the task (`inputs: [{path, content}]`), so a task file can never pull files
   from your computer into a prompt.
 - An operator **policy** (`.orbis/policy.yaml`, optional) sets hard ceilings, allowed providers and tools,
@@ -686,6 +691,7 @@ validate them too. Key ideas:
 | It changes your real files | It only ever has a copy; `orbis apply` asks you, and refuses if your files changed meanwhile |
 | It loops forever or overspends | Turn, tool, token, cost and time limits stop it |
 | It says "done" when it isn't | Independent verifiers decide; failures are retried only within limits |
+| It is done and never says so | Its work is checked when its turns run out, and the record says that it did not finish by itself |
 | Agents create helpers without end, or spend through them | Caps on depth and runs, one budget for the whole team, and your yes before a planner's new agents start |
 | Someone edits the log afterwards | The hash chain no longer verifies |
 | An API key leaks into the log | Configured secrets and common key shapes are redacted before storage |
