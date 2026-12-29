@@ -1,0 +1,40 @@
+# One small job for a real AI team: three short texts, and the last one builds on the first two.
+orbis_task: "1"
+task_id: tea-shop-opening
+objective: Prepare the opening day of the tea shop Blue Kettle. Write a poster, a menu and an invitation.
+deliverables: [poster.md, menu.md, invitation.md]
+requirements:
+  - Every fact comes from facts.md. Invent no other dates, times, places, teas or prices.
+  - Copy names, dates, times, the address and prices exactly as they are written in facts.md.
+  - poster.md has at most 60 words, with the shop's name, the date, the time and the address.
+  - menu.md is a list of all four teas, each with its price, written as in facts.md.
+  - invitation.md is a friendly letter of at most 120 words to the neighbours. It is written last, from the finished poster
+    and menu, with the date, the time, the address, and one tea with its price.
+inputs:
+  - path: facts.md
+    content: |
+      # Blue Kettle, a new tea shop
+      - Opening day: Saturday 8 May 2027
+      - Time: 10:00 to 18:00
+      - Address: 12 Park Street
+      - The first 50 guests get a free cup of tea
+
+      Teas and prices for one cup:
+      - Masala chai: 40 rupees
+      - Green tea: 35 rupees
+      - Lemon ginger: 45 rupees
+      - Darjeeling: 60 rupees
+allowed_tools: [read_file, write_file, create_team]
+autonomy: supervised
+limits:                   # for everyone together: the planner and all agents it creates
+  max_steps: 40
+  max_tool_calls: 60
+  max_tokens: 300000
+  max_cost_usd: 0.10
+  timeout_seconds: 1200
+  max_attempts: 2
+verification:
+  - {type: file_contains_all, path: poster.md, texts: ["Blue Kettle", "8 May", "10:00", "Park Street"]}
+  - {type: file_contains_all, path: menu.md, texts: ["Masala chai", "40", "Green tea", "35", "Lemon ginger", "45", "Darjeeling", "60"]}
+  - {type: file_contains_all, path: invitation.md, texts: ["Blue Kettle", "8 May", "10:00", "Park Street", "rupees"]}
+  - {type: files_unchanged, paths: [facts.md]}

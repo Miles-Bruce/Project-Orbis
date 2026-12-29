@@ -1,0 +1,16 @@
+# The operator's side. run.py puts the chosen model into the planner and into the template.
+orbis_policy: "1"
+allowed_providers: [ollama, scripted]
+endpoints:
+  ollama: {kind: openai_compatible, base_url: "http://localhost:11434/v1"}
+prices:
+  "ollama/*": {input_per_mtok: 0, output_per_mtok: 0}
+genesis:
+  planners: [planner]
+  template:
+    model: {provider: scripted, model: scripted}
+    tools: [read_file, write_file]
+  max_agents: 6
+  max_parallel: 2
+  max_share: 0.8
+  ask_first: false          # only here: nobody sits through all tries. The texts are made up, and it costs nothing
