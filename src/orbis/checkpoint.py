@@ -83,66 +83,76 @@ def file_sha256(path: Path) -> str:
     return digest.hexdigest()
 
 
-# A checkpoint is saved 2+ times per step, and most workspace files do not change between
-# checkpoints, so re-reading and re-hashing every file every time makes checkpoint cost
-# O(steps x workspace). This cache remembers a file's hash under its identity
-# (device, inode, size, mtime_ns, ctime_ns): any ordinary write, replace or ``utime``
-# changes at least one of those (ctime cannot be set from user space on POSIX), so a
-# changed file is always re-hashed. ``file_sha256`` itself stays uncached: bundle and
-# delegation integrity checks must read the bytes they are checking.
-_HASH_CACHE: dict[tuple[int, int, int, int, int], str] = {}
-_HASH_CACHE_LOCK = threading.Lock()
-_HASH_CACHE_MAX = 10_000
+class WorkspaceHasher:
+    """``workspace_hashes()`` with a per-instance cache, for the checkpoint hot path.
 
+    A checkpoint is saved 2+ times per step, and most workspace files do not change
+    between checkpoints, so re-reading and re-hashing every file every time makes
+    checkpoint cost O(steps x workspace). This remembers each file's hash under its
+    identity (device, inode, size, mtime_ns, ctime_ns): any ordinary write, replace
+    or ``utime`` changes at least one of those (ctime cannot be set from user space
+    on POSIX), so a changed file is re-hashed. The cache is per instance -- one per
+    run -- and holds only paths seen in the latest scan. Callers that make a
+    security decision (resume refusal, files_unchanged, apply) must use the plain
+    ``workspace_hashes()``, which always reads the bytes; a stale checkpoint hash
+    then fails closed as a resume refusal, never as a silent pass.
+    """
 
-def _cached_file_sha256(path: Path) -> str:
-    try:
-        before = path.stat()
-    except OSError:
-        return file_sha256(path)  # let the open raise the real error, as before
-    key = (before.st_dev, before.st_ino, before.st_size, before.st_mtime_ns, before.st_ctime_ns)
-    with _HASH_CACHE_LOCK:
-        hit = _HASH_CACHE.get(key)
-    if hit is not None:
-        return hit
-    digest = file_sha256(path)
-    try:
-        after = path.stat()
-    except OSError:
-        return digest
-    # Only remember the hash if the file stood still while it was read; a file that
-    # changed mid-read is hashed again next time instead of caching a torn result.
-    if (after.st_dev, after.st_ino, after.st_size, after.st_mtime_ns, after.st_ctime_ns) == key:
-        with _HASH_CACHE_LOCK:
-            if len(_HASH_CACHE) >= _HASH_CACHE_MAX:
-                _HASH_CACHE.clear()
-            _HASH_CACHE[key] = digest
-    return digest
+    def __init__(self) -> None:
+        self._cache: dict[str, tuple[tuple[int, int, int, int, int], str]] = {}
+        self._lock = threading.Lock()
+
+    def hashes(self, root: Path) -> dict[str, str]:
+        out: dict[str, str] = {}
+        if not root.is_dir():
+            return out
+        seen: dict[str, tuple[tuple[int, int, int, int, int], str]] = {}
+        with self._lock:
+            previous = self._cache
+
+        def digest(path: Path) -> str:
+            try:
+                before = path.stat()
+            except OSError:
+                return file_sha256(path)  # let the open raise the real error
+            key = (before.st_dev, before.st_ino, before.st_size, before.st_mtime_ns, before.st_ctime_ns)
+            known = previous.get(str(path))
+            if known is not None and known[0] == key:
+                seen[str(path)] = known
+                return known[1]
+            result = file_sha256(path)
+            try:
+                after = path.stat()
+            except OSError:
+                return result
+            # Only remember the hash if the file stood still while it was read.
+            if (after.st_dev, after.st_ino, after.st_size, after.st_mtime_ns, after.st_ctime_ns) == key:
+                seen[str(path)] = (key, result)
+            return result
+
+        def walk(folder: Path, prefix: str) -> None:
+            with os.scandir(folder) as entries:
+                ordered = sorted(entries, key=lambda e: e.name)
+            for entry in ordered:
+                rel = prefix + entry.name
+                if entry.is_symlink():
+                    out[rel + "/" if entry.is_dir(follow_symlinks=True) else rel] = "link"
+                elif entry.is_dir(follow_symlinks=False):
+                    walk(Path(entry.path), rel + "/")
+                else:
+                    out[rel] = digest(Path(entry.path))
+
+        walk(root, "")
+        with self._lock:
+            self._cache = seen  # only paths from this scan; a failed scan keeps the old cache
+        return out
 
 
 def workspace_hashes(root: Path) -> dict[str, str]:
-    """``{relative/posix/path: sha256}`` for every file under ``root``. Links are never followed; one is
-    recorded as ``"link"`` so that adding or swapping a link still shows up as a change. Unchanged
-    files are not re-read: their hash is remembered under the file's identity (see ``_HASH_CACHE``),
-    so repeated checkpoints cost a directory walk, not a full workspace read."""
-    out: dict[str, str] = {}
-    if not root.is_dir():
-        return out
-
-    def walk(folder: Path, prefix: str) -> None:
-        with os.scandir(folder) as entries:
-            ordered = sorted(entries, key=lambda e: e.name)
-        for entry in ordered:
-            rel = prefix + entry.name
-            if entry.is_symlink():
-                out[rel + "/" if entry.is_dir(follow_symlinks=True) else rel] = "link"
-            elif entry.is_dir(follow_symlinks=False):
-                walk(Path(entry.path), rel + "/")
-            else:
-                out[rel] = _cached_file_sha256(Path(entry.path))
-
-    walk(root, "")
-    return out
+    """``{relative/posix/path: sha256}`` for every file under ``root``, always read fresh.
+    Links are never followed; one is recorded as ``"link"`` so that adding or swapping a
+    link still shows up as a change."""
+    return WorkspaceHasher().hashes(root)
 
 
 def same_path(a: str, b: str) -> bool:

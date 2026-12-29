@@ -226,15 +226,15 @@ def run_verifiers(
     start: Mapping[str, str] | None = None,
     programs: ProgramRunner | None = None,
 ) -> list[CheckResult]:
-    """Run every verifier, in the order given. Read-only checks run in parallel (bounded):
-    pattern and schema checks each spawn an isolated worker process, so running them one
-    after another pays that process-start cost once per check. Program output and agent
-    review stay sequential: one runs the agent's code in the sandbox, the other needs a
-    model, and neither is safe to fan out."""
+    """Run every verifier, in the order given. Pattern and schema checks each spawn an
+    isolated worker process, so those run in a bounded thread pool instead of paying
+    that process-start cost one after another. Everything else stays sequential:
+    cheap in-process checks gain nothing from threads, and program output runs the
+    agent's code in the sandbox while agent review needs a model."""
     results: list[CheckResult | None] = [None] * len(specs)
-    parallel = [i for i, spec in enumerate(specs) if not isinstance(spec, ProgramOutput | AgentReview)]
+    parallel = [i for i, spec in enumerate(specs) if isinstance(spec, FileMatches | JsonMatchesSchema)]
     if len(parallel) > 1:
-        with ThreadPoolExecutor(max_workers=min(8, len(parallel))) as pool:
+        with ThreadPoolExecutor(max_workers=min(4, os.cpu_count() or 1, len(parallel))) as pool:
             done = pool.map(lambda i: check_one(specs[i], ws, start, programs), parallel)
             for i, result in zip(parallel, done, strict=True):
                 results[i] = result
