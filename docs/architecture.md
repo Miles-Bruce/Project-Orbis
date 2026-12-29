@@ -173,7 +173,9 @@ stateDiagram-v2
     verifying --> running : verifiers fail and<br/>attempts remain (feedback given)
     verifying --> failed : verifiers fail,<br/>no attempts left
     running --> failed : unrecoverable error
-    running --> budget_exceeded : steps, tokens, tool calls<br/>or cost limit hit
+    running --> verifying : no turns, tool calls or budget<br/>left for another model call
+    verifying --> budget_exceeded : verifiers fail after<br/>such a limit
+    running --> budget_exceeded : went over the tokens<br/>or cost limit
     running --> timed_out : wall-clock deadline hit
     running --> cancelled : orbis cancel or Ctrl+C
     running --> interrupted : process died<br/>(detected on next start)
@@ -187,7 +189,7 @@ stateDiagram-v2
 ```
 
 Key point: **only the verifier can move a run to `succeeded`.** The agent saying "done" only moves it to
-`verifying`.
+`verifying`. So does running out of turns, since D-035: what the agent has done by then is checked once more.
 
 `interrupted`: if the machine crashes mid-run, the run's state and every event up to the crash are
 already on disk. On the next start ORBIS marks such runs `interrupted` so nothing is left falsely

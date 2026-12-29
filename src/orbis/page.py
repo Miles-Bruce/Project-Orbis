@@ -240,6 +240,7 @@ def _agent(
     own = events.get(key, [])
     task, genome = _documents(own)
     checks = next((e.payload.get("checks") for e in reversed(own) if e.type == "verification.result"), None)
+    note = next((e.payload.get("note") for e in reversed(own) if e.type == "run.finished"), None)
     return {
         "id": key,
         "name": row.name,
@@ -249,6 +250,7 @@ def _agent(
         "tone": tone,
         "turns": row.turns,
         "tokens": row.tokens,
+        "note": text(note, 600),
         "job": text(task.get("objective")),
         "purpose": text(genome.get("purpose"), 1000),
         "instructions": text(genome.get("instructions")),

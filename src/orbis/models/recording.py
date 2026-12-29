@@ -207,6 +207,7 @@ class RecordingAdapter(ModelAdapter):
                 "run_id": run_id,
                 "document_hashes": document_hashes or {},
                 "tells_limits": True,  # the agent hears when few of its turns are left (since 0.7.0)
+                "checks_at_limits": True,  # a limit ends the run with a check of the work (since 0.9.0)
                 "recorded_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
             },
             mode="w",
@@ -273,6 +274,7 @@ class ReplayAdapter(ModelAdapter):
         self.provider = str(header["provider"])
         self.model = str(header["model"])
         self.tells_limits = header.get("tells_limits") is True
+        self.checks_at_limits = header.get("checks_at_limits") is True
         self.served = 0
         self.children_left = list(self.extras["child_run"])
         self.children_served = 0

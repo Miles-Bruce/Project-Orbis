@@ -498,7 +498,9 @@ def test_a_greedy_team_stays_inside_the_roots_limits(tmp_path: Path) -> None:
     assert result.succeeded and result.steps <= 40 and result.tool_calls <= 40
     parts = [p["limits"] for p in events(result, "delegation.started")]
     assert [p["max_steps"] for p in parts] == [9, 9, 9]  # 70% of the 39 turns left, in three
-    assert [p["status"] for p in told(g)["pieces"]] == ["budget_exceeded"] * 3
+    assert all("step limit of 9 reached" in p["reason"] for p in told(g)["pieces"])
+    # Only the first wrote the file of its own piece.
+    assert [p["status"] for p in told(g)["pieces"]] == ["succeeded", "budget_exceeded", "budget_exceeded"]
     assert sum(c["steps"] for c in result.children) == 27
 
 

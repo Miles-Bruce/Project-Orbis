@@ -161,6 +161,8 @@ class LiveView:
             row.state = self.team_state()
         elif t == "verification.started":
             row.state = "being checked"
+            if p.get("after"):
+                self.say(row, f"did not finish ({clean(p.get('after'), 120)}); its work is checked anyway")
         elif t == "verification.result":
             checks = [c for c in p.get("checks") or [] if isinstance(c, dict)]
             passed = sum(bool(c.get("passed")) for c in checks)

@@ -207,6 +207,7 @@ class RunResult:
     _store: Store = field(repr=False)
     recording: Path | None = None  # set when the run was recorded (record=True)
     children: list[dict[str, Any]] = field(default_factory=list)  # what each child run used (included above)
+    note: str = ""  # how a run that succeeded ended, if the agent did not finish by itself
 
     @property
     def succeeded(self) -> bool:
@@ -500,10 +501,14 @@ def _other_policy(now: dict[str, Any], documents: Any, version: Any) -> str:
 
 
 class _Stop(Exception):
-    def __init__(self, status: str, reason: str) -> None:
+    """The run ends here. ``within_limits``: it stopped before it went over a limit, so what the agent has
+    done so far still counts, if it passes the checks."""
+
+    def __init__(self, status: str, reason: str, *, within_limits: bool = False) -> None:
         super().__init__(reason)
         self.status = status
         self.reason = reason
+        self.within_limits = within_limits
 
 
 @dataclass
@@ -636,6 +641,8 @@ class _Run:
         self.status = "failed"  # how the run ended, once finish() has run
         self.reason = ""
         self.last_words = ""  # the agent's latest claim that it is done
+        self.note = ""  # see RunResult.note
+        self.myself: Callable[[], Teammate] | None = None  # this agent as it is now, for a later question
         self.time_limit = 0.0  # the run's timeout_seconds, set when the loop starts
         # Tools whose next call needs a person's yes even if low risk: a call of theirs was interrupted
         # with an unknown result (T30). Saved in checkpoints.
@@ -662,7 +669,7 @@ class _Run:
             write_paths=self.task.write_paths,
         )
 
-    def finish(self, status: str, reason: str = "") -> RunResult:
+    def finish(self, status: str, reason: str = "", note: str = "") -> RunResult:
         changes: dict[str, str | None] | None = None
         if self.start_files is not None and self.workspace_dir.is_dir():
             # What the run changed, so `orbis apply` can tell whether the workspace was edited afterwards.
@@ -674,6 +681,7 @@ class _Run:
                 "status": status,
                 "changes": changes,
                 "reason": reason,
+                **({"note": note} if note else {}),
                 "steps": self.steps,
                 "tool_calls": self.tool_calls,
                 "attempts": self.attempts,
@@ -703,7 +711,7 @@ class _Run:
             },
         )
         record = self.store.get_run(self.run_id)
-        self.status, self.reason = status, record.error or ""
+        self.status, self.reason, self.note = status, record.error or "", note
         return RunResult(
             run_id=self.run_id,
             status=status,
@@ -720,6 +728,7 @@ class _Run:
             _store=self.store,
             recording=self.recording_path,
             children=list(self.children),
+            note=note,
         )
 
     # ---------------------------------------------------------------------------------- execute
@@ -839,7 +848,7 @@ class _Run:
             self.tree.reviewers = {v.agent for v in self.reviews()}
             self.tree.most = plan.genesis.max_agents if plan.genesis is not None else None
         try:
-            return self.loop(plan, workspace, state)
+            return self.work(plan, workspace, state)
         except _Stop as stop:
             return self.finish(stop.status, stop.reason)
         except KeyboardInterrupt:
@@ -1088,7 +1097,9 @@ class _Run:
         self.check_stopped(plan)
         if self.steps >= plan.limits.max_steps:
             self.limit_exceeded("max_steps", self.steps, plan.limits.max_steps)
-            raise _Stop("budget_exceeded", f"step limit of {plan.limits.max_steps} reached")
+            raise _Stop(
+                "budget_exceeded", f"step limit of {plan.limits.max_steps} reached", within_limits=True
+            )
 
     def check_stopped(self, plan: RunPlan) -> None:
         if self.cancel_requested():
@@ -1100,6 +1111,60 @@ class _Run:
 
     def limit_exceeded(self, name: str, used: Any, allowed: Any) -> None:
         self.emit("limit.exceeded", "governance", {"limit": name, "used": used, "allowed": allowed})
+
+    def work(self, plan: RunPlan, workspace: Workspace, state: _LoopState) -> RunResult:
+        """The loop, and a last check of the work if a limit ended it before the agent said it was done."""
+        try:
+            return self.loop(plan, workspace, state)
+        except _Stop as stop:
+            if not self.can_check_after(stop):
+                raise
+            failed = self.check_work(plan, workspace, after=stop.reason)
+            if failed is not None:
+                self.check_stopped(plan)  # a check that was cancelled or ran out of time isn't a "no"
+                reason = f"{stop.reason}; ORBIS checked the work anyway, and it did not pass: {failed}"
+                raise _Stop(stop.status, reason) from None
+            why = stop.reason
+        if self.piece is not None and self.myself is not None:
+            self.can_answer_as = self.myself()
+        note = f"the agent did not finish by itself ({why}), but its work passed every check"
+        return self.finish("succeeded", note=note)
+
+    def can_check_after(self, stop: _Stop) -> bool:
+        """Not a reviewer: a verdict counts only if the reviewer finished. And not a recording made before
+        0.9.0, which holds nothing that such a check may need."""
+        if not stop.within_limits or (self.lineage is not None and self.lineage.kind == "review"):
+            return False
+        return not isinstance(self.adapter, ReplayAdapter) or self.adapter.checks_at_limits
+
+    def check_work(self, plan: RunPlan, workspace: Workspace, *, after: str = "") -> str | None:
+        """Run the task's checks. None if every one passed; otherwise what failed. ``after``: the limit that
+        ended the run, if the agent never said that it was done."""
+        self.attempts += 1
+        self.store.update_run(self.run_id, status="verifying")
+        started = {"checks": len(self.task.verification), **({"after": after} if after else {})}
+        self.emit("verification.started", "verifier", started)
+        self.checks = self.verify(plan, workspace)
+        self.report_divergences()
+        passed = all(c.passed for c in self.checks)
+        self.emit(
+            "verification.result",
+            "verifier",
+            {
+                "attempt": self.attempts,
+                "passed": passed,
+                "checks": [
+                    {
+                        "check": c.check,
+                        "passed": c.passed,
+                        "detail": c.detail,
+                        **({"findings": list(c.findings)} if c.findings else {}),
+                    }
+                    for c in self.checks
+                ],
+            },
+        )
+        return None if passed else "; ".join(f"{c.check}: {c.detail}" for c in self.checks if not c.passed)
 
     def loop(self, plan: RunPlan, workspace: Workspace, state: _LoopState) -> RunResult:
         assert self.adapter is not None
@@ -1144,6 +1209,7 @@ class _Run:
             messages.append(message)
             context += _message_bytes(message) + MESSAGE_OVERHEAD_TOKENS
 
+        self.myself = lambda: self.as_teammate(system, messages, specs, context)
         while True:
             if pending is None:
                 self.check_before_step(plan)
@@ -1240,38 +1306,16 @@ class _Run:
                 continue
 
             # The agent claims it is done. Only the verifiers decide.
-            self.attempts += 1
             self.last_words = reply.text
-            self.emit("agent.claimed_done", "agent", {"attempt": self.attempts, "text": _preview(reply.text)})
-            self.store.update_run(self.run_id, status="verifying")
-            self.emit("verification.started", "verifier", {"checks": len(self.task.verification)})
-            self.checks = self.verify(plan, workspace)
-            self.report_divergences()
-            passed = all(c.passed for c in self.checks)
-            self.emit(
-                "verification.result",
-                "verifier",
-                {
-                    "attempt": self.attempts,
-                    "passed": passed,
-                    "checks": [
-                        {
-                            "check": c.check,
-                            "passed": c.passed,
-                            "detail": c.detail,
-                            **({"findings": list(c.findings)} if c.findings else {}),
-                        }
-                        for c in self.checks
-                    ],
-                },
-            )
-            if passed:
+            claim = {"attempt": self.attempts + 1, "text": _preview(reply.text)}
+            self.emit("agent.claimed_done", "agent", claim)
+            failed = self.check_work(plan, workspace)
+            if failed is None:
                 if self.piece is not None:
-                    self.can_answer_as = self.as_teammate(system, messages, specs, context)
+                    self.can_answer_as = self.myself()
                 return self.finish("succeeded")
             if self.reviews() or self.programs is not None:
                 self.check_stopped(plan)  # a check that was cancelled or ran out of time isn't a "no"
-            failed = "; ".join(f"{c.check}: {c.detail}" for c in self.checks if not c.passed)
             if self.attempts >= limits.max_attempts:
                 return self.finish("failed", f"verification failed: {failed}")
             self.store.update_run(self.run_id, status="running")
@@ -1283,8 +1327,9 @@ class _Run:
         replay says the same. An agent recorded before 0.7.0 was not told, so its replay isn't either."""
         if isinstance(self.adapter, ReplayAdapter) and not self.adapter.tells_limits:
             return ""
+        old = isinstance(self.adapter, ReplayAdapter) and not self.adapter.checks_at_limits
         turns, calls = limits.max_steps - self.steps, limits.max_tool_calls - self.tool_calls
-        if turns > 0 and (note := nearly_out(turns, calls)) and self.pending_stop is None:
+        if turns > 0 and (note := nearly_out(turns, calls, before_0_9=old)) and self.pending_stop is None:
             self.emit("budget.nearly_out", "governance", {"turns_left": turns, "tool_calls_left": calls})
             return note
         return ""
@@ -1325,12 +1370,14 @@ class _Run:
                     "budget_exceeded",
                     f"cost limit of ${limits.max_cost_usd} could be exceeded by the next model call "
                     f"(spent ${self.cost:.4f}; worst case for one more call ${worst:.4f})",
+                    within_limits=True,
                 )
             self.limit_exceeded("max_tokens", self.input_tokens + self.output_tokens, limits.max_tokens)
             raise _Stop(
                 "budget_exceeded",
                 f"token limit of {limits.max_tokens} could be exceeded by the next model call "
                 f"(used {self.input_tokens + self.output_tokens}; next request is up to ~{context} tokens)",
+                within_limits=True,
             )
         if allowed < wanted:
             self.emit(
@@ -1821,7 +1868,9 @@ class _Run:
             if self.tool_calls >= limits.max_tool_calls:
                 self.limit_exceeded("max_tool_calls", self.tool_calls + 1, limits.max_tool_calls)
                 self.pending_stop = _Stop(
-                    "budget_exceeded", f"tool call limit of {limits.max_tool_calls} reached"
+                    "budget_exceeded",
+                    f"tool call limit of {limits.max_tool_calls} reached",
+                    within_limits=True,
                 )
                 return ToolResult(call.id, "Refused: tool call limit reached.", is_error=True)
             self.tool_calls += 1

@@ -194,7 +194,10 @@ def _summarize(event: Event) -> str:
             f"tokens={p.get('total_tokens')} cost=${p.get('cost_usd', 0):.4f}"
             + (" (conservative estimate)" if p.get("cost_conservative") else "")
             + (f" reason: {safe(p.get('reason'), 120)}" if p.get("reason") else "")
+            + (f" note: {safe(p.get('note'), 160)}" if p.get("note") else "")
         )
+    if t == "verification.started" and p.get("after"):
+        return f"{p.get('checks')} check(s), although the agent did not finish: {safe(p.get('after'), 160)}"
     return safe(p, 200)
 
 

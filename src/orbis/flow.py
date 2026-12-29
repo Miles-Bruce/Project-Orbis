@@ -125,7 +125,8 @@ def _told(event: Event) -> dict[str, Any] | None:
         kind = "hand" if begins else "back"
         return {"kind": kind, "text": said, "to": str(p.get("child_run")), "files": _names(p.get("files"))}
     if t == "verification.started":
-        return {"kind": "check", "text": "ORBIS checks the result"}
+        anyway = "The agent ran out before it was done. ORBIS checks its work anyway"
+        return {"kind": "check", "text": anyway if p.get("after") else "ORBIS checks the result"}
     if t == "verification.result":
         passed = [c.get("passed") is True for c in p.get("checks") or [] if isinstance(c, dict)]
         said = f"{sum(passed)} of {len(passed)} checks passed"

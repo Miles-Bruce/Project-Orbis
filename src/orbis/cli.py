@@ -433,6 +433,7 @@ def _report(result: RunResult, as_json: bool) -> None:
                     "run_id": result.run_id,
                     "status": result.status,
                     "reason": result.reason,
+                    **({"note": result.note} if result.note else {}),
                     "steps": result.steps,
                     "tool_calls": result.tool_calls,
                     "input_tokens": result.input_tokens,
@@ -459,6 +460,8 @@ def _report(result: RunResult, as_json: bool) -> None:
     )
     if result.reason:
         _print(f"reason: {safe(result.reason, 500)}")
+    if result.note:
+        _print(f"note: {safe(result.note, 500)}")
     _print(f"run id: {result.run_id}")
     _print(f"workspace: {result.workspace}")
     _print(f"final trace hash: {result.final_hash}")

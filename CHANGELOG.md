@@ -9,6 +9,11 @@ file formats, commands or the library API.
 
 ### Changed
 
+- **An agent that runs out of turns, tool calls or budget without saying that it is done is checked anyway.** If every check
+  passes, the run now ends as `succeeded`, with a note that the agent did not finish by itself; before, it always ended as
+  `budget_exceeded`. `orbis run --json` shows the note as `note`. A run that went over its tokens, cost or time still doesn't pass,
+  and a reviewer still has to finish. Recordings made by older versions replay as they did then
+  ([D-035](docs/decisions.md)).
 - The front page on GitHub is short now, with a moving picture of agents at work. The long description of every feature is the
   [manual](docs/guide.md). New: [first tasks](docs/first-tasks.md) for people who want to help.
 
