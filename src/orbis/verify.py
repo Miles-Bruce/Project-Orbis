@@ -11,6 +11,7 @@ import os
 import subprocess
 import sys
 from collections.abc import Mapping, Sequence
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -225,4 +226,22 @@ def run_verifiers(
     start: Mapping[str, str] | None = None,
     programs: ProgramRunner | None = None,
 ) -> list[CheckResult]:
-    return [check_one(spec, ws, start, programs) for spec in specs]
+    """Run every verifier, in the order given. Read-only checks run in parallel (bounded):
+    pattern and schema checks each spawn an isolated worker process, so running them one
+    after another pays that process-start cost once per check. Program output and agent
+    review stay sequential: one runs the agent's code in the sandbox, the other needs a
+    model, and neither is safe to fan out."""
+    results: list[CheckResult | None] = [None] * len(specs)
+    parallel = [i for i, spec in enumerate(specs) if not isinstance(spec, ProgramOutput | AgentReview)]
+    if len(parallel) > 1:
+        with ThreadPoolExecutor(max_workers=min(8, len(parallel))) as pool:
+            done = pool.map(lambda i: check_one(specs[i], ws, start, programs), parallel)
+            for i, result in zip(parallel, done, strict=True):
+                results[i] = result
+    elif parallel:
+        i = parallel[0]
+        results[i] = check_one(specs[i], ws, start, programs)
+    for i, spec in enumerate(specs):
+        if results[i] is None:
+            results[i] = check_one(spec, ws, start, programs)
+    return [r for r in results if r is not None]
