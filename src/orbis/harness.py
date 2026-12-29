@@ -28,6 +28,7 @@ from .approvals import ApprovalDecision, ApprovalRequest, Approver
 from .bundle import BundleError, export_bundle
 from .checkpoint import (
     CHECKPOINT_FORMAT,
+    WorkspaceHasher,
     changed_files,
     file_sha256,
     message_from_json,
@@ -600,6 +601,8 @@ class _Run:
         self.provider = adapter.provider if adapter else genome.model.provider
         self.model = adapter.model if adapter else genome.model.model
         self.workspace_dir = harness.state_dir / "runs" / run_id / "workspace"
+        # Checkpoint hashing only; security checks use fresh workspace_hashes().
+        self._workspace_hasher = WorkspaceHasher()
         self.originals_dir = harness.state_dir / "runs" / run_id / "original"  # for `orbis diff`
         self.steps = 0
         self.tool_calls = 0
@@ -792,7 +795,7 @@ class _Run:
                 input_sizes = {
                     f.path: workspace.write_text(f.path, f.content, preparing=True) for f in self.task.inputs
                 }
-            self.start_files = workspace_hashes(workspace.root)
+            self.start_files = self._workspace_hasher.hashes(workspace.root)
             save_originals(self.start_files, workspace, self.task.write_paths, self.originals_dir)
             self.connect_mcp(plan)
             self.connect_memory(plan)
@@ -1408,7 +1411,7 @@ class _Run:
             else None,
             "reapprove": sorted(self.reapprove),
             "precounted": sorted(self.precounted),
-            "workspace": workspace_hashes(self.workspace_dir.resolve()),
+            "workspace": self._workspace_hasher.hashes(self.workspace_dir.resolve()),
         }
         payload = {
             "stage": stage,

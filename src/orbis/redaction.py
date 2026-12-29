@@ -12,9 +12,12 @@ from typing import Any
 from .secret_shapes import TEXT_PATTERNS
 
 MIN_SECRET_LENGTH = 8
-# How many characters a Redactor remembers (texts and their redacted forms). A conversation is far shorter;
-# past the limit it starts afresh, which costs time but changes no result.
-MAX_REMEMBERED_CHARS = 4_000_000
+# How many characters a Redactor remembers (texts and their redacted forms). Past the limit it starts
+# afresh, which costs time but changes no result. The limit must stay well past the largest
+# conversation: checkpoints re-redact the whole conversation, so a cap the conversation outgrows
+# means every checkpoint pays full redaction again (measured ~1.5 s per checkpoint at 4M chars).
+# Remembered texts are mostly references to strings the conversation already holds.
+MAX_REMEMBERED_CHARS = 64_000_000
 _BROKEN = re.compile(r"[\ud800-\udfff]")  # half of a surrogate pair: JSON can carry it, UTF-8 can't
 
 # Well-known credential shapes, redacted even if they are not in a configured environment variable. The

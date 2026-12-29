@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import hashlib
 import os
+import threading
 from pathlib import Path
 from typing import Any
 
@@ -82,21 +83,76 @@ def file_sha256(path: Path) -> str:
     return digest.hexdigest()
 
 
+class WorkspaceHasher:
+    """``workspace_hashes()`` with a per-instance cache, for the checkpoint hot path.
+
+    A checkpoint is saved 2+ times per step, and most workspace files do not change
+    between checkpoints, so re-reading and re-hashing every file every time makes
+    checkpoint cost O(steps x workspace). This remembers each file's hash under its
+    identity (device, inode, size, mtime_ns, ctime_ns): any ordinary write, replace
+    or ``utime`` changes at least one of those (ctime cannot be set from user space
+    on POSIX), so a changed file is re-hashed. The cache is per instance -- one per
+    run -- and holds only paths seen in the latest scan. Callers that make a
+    security decision (resume refusal, files_unchanged, apply) must use the plain
+    ``workspace_hashes()``, which always reads the bytes; a stale checkpoint hash
+    then fails closed as a resume refusal, never as a silent pass.
+    """
+
+    def __init__(self) -> None:
+        self._cache: dict[str, tuple[tuple[int, int, int, int, int], str]] = {}
+        self._lock = threading.Lock()
+
+    def hashes(self, root: Path) -> dict[str, str]:
+        out: dict[str, str] = {}
+        if not root.is_dir():
+            return out
+        seen: dict[str, tuple[tuple[int, int, int, int, int], str]] = {}
+        with self._lock:
+            previous = self._cache
+
+        def digest(path: Path) -> str:
+            try:
+                before = path.stat()
+            except OSError:
+                return file_sha256(path)  # let the open raise the real error
+            key = (before.st_dev, before.st_ino, before.st_size, before.st_mtime_ns, before.st_ctime_ns)
+            known = previous.get(str(path))
+            if known is not None and known[0] == key:
+                seen[str(path)] = known
+                return known[1]
+            result = file_sha256(path)
+            try:
+                after = path.stat()
+            except OSError:
+                return result
+            # Only remember the hash if the file stood still while it was read.
+            if (after.st_dev, after.st_ino, after.st_size, after.st_mtime_ns, after.st_ctime_ns) == key:
+                seen[str(path)] = (key, result)
+            return result
+
+        def walk(folder: Path, prefix: str) -> None:
+            with os.scandir(folder) as entries:
+                ordered = sorted(entries, key=lambda e: e.name)
+            for entry in ordered:
+                rel = prefix + entry.name
+                if entry.is_symlink():
+                    out[rel + "/" if entry.is_dir(follow_symlinks=True) else rel] = "link"
+                elif entry.is_dir(follow_symlinks=False):
+                    walk(Path(entry.path), rel + "/")
+                else:
+                    out[rel] = digest(Path(entry.path))
+
+        walk(root, "")
+        with self._lock:
+            self._cache = seen  # only paths from this scan; a failed scan keeps the old cache
+        return out
+
+
 def workspace_hashes(root: Path) -> dict[str, str]:
-    """``{relative/posix/path: sha256}`` for every file under ``root``. Links are never followed; one is
-    recorded as ``"link"`` so that adding or swapping a link still shows up as a change."""
-    out: dict[str, str] = {}
-    for dirpath, dirs, files in os.walk(root, followlinks=False):
-        dirs.sort()
-        for name in sorted(files):
-            path = Path(dirpath) / name
-            rel = path.relative_to(root).as_posix()
-            out[rel] = "link" if path.is_symlink() else file_sha256(path)
-        for name in dirs:
-            path = Path(dirpath) / name
-            if path.is_symlink():
-                out[path.relative_to(root).as_posix() + "/"] = "link"
-    return out
+    """``{relative/posix/path: sha256}`` for every file under ``root``, always read fresh.
+    Links are never followed; one is recorded as ``"link"`` so that adding or swapping a
+    link still shows up as a change."""
+    return WorkspaceHasher().hashes(root)
 
 
 def same_path(a: str, b: str) -> bool:

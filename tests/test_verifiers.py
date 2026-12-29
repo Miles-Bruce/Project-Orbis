@@ -291,3 +291,16 @@ def test_a_task_file_with_every_new_verifier_loads(tmp_path: Path) -> None:
         "file_contains_all",
         "file_matches",
     ]
+
+
+def test_run_verifiers_keeps_order_and_failures_when_parallel(tmp_path: Path) -> None:
+    ws = _ws(tmp_path, **{"out.txt": "Title\n## Version 1.2.3\n"})
+    specs = [
+        _spec(type="file_matches", path="out.txt", pattern=r"Version \d+\.\d+\.\d+"),
+        _spec(type="file_contains", path="out.txt", text="not there"),
+        _spec(type="file_matches", path="missing.txt", pattern="x"),
+        _spec(type="file_exists", path="out.txt"),
+    ]
+    results = verify.run_verifiers(specs, ws)
+    assert [r.passed for r in results] == [True, False, False, True]
+    assert [r.check for r in results] == [f"{s.type} {s.path}" for s in specs]
